@@ -371,7 +371,10 @@ def _buff_card_lines(buff, hq=False):
     lines = []
     for stat in buff.get("stats", []):
         value = stat["hqValue"] if hq else stat["value"]
+        cap = stat["hqMax"] if hq else stat["max"]
         text = stat["name"] + " " + (f"+{value}%" if stat["relative"] else f"+{value}")
+        if cap:
+            text += f"（上限 {cap}）"
         lines.append([stat["name"], text])
     for effect in buff.get("restore", []):
         if "flat" in effect:
@@ -379,7 +382,11 @@ def _buff_card_lines(buff, hq=False):
             lines.append(["恢复" + effect["name"], f"{effect['name']} +{value}"])
         else:
             value = effect.get("hqPercent" if hq else "percent", 0)
-            lines.append(["恢复" + effect["name"], f"{effect['name']} {value}%"])
+            cap = effect.get("hqMax" if hq else "max", 0)
+            text = f"{effect['name']} {value}%"
+            if cap:
+                text += f"（上限 {cap}）"
+            lines.append(["恢复" + effect["name"], text])
     for cure in buff.get("cures", []):
         lines.append(["解除" + cure, "解除" + cure])
     if buff.get("exp"):

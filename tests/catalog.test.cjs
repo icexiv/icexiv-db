@@ -61,14 +61,14 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
             15:{hq:true, values:{'耐力':[8,100,10,200], '经验+3%':[3,0,3,0]}}
           },
           cardBuffs:{
-            13:[['耐力','耐力 +8%'],['经验+3%','经验 +3%']],
-            14:[['力量','力量 +8%']],
-            15:[['耐力','耐力 +8%'],['经验+3%','经验 +3%']]
+            13:[['耐力','耐力 +8%（上限 40）'],['经验+3%','经验 +3%']],
+            14:[['力量','力量 +8%（上限 280）']],
+            15:[['耐力','耐力 +8%（上限 100）'],['经验+3%','经验 +3%']]
           },
           cardBuffsHq:{
-            13:[['耐力','耐力 +10%'],['经验+3%','经验 +3%']],
-            14:[['力量','力量 +10%']],
-            15:[['耐力','耐力 +10%'],['经验+3%','经验 +3%']]
+            13:[['耐力','耐力 +10%（上限 50）'],['经验+3%','经验 +3%']],
+            14:[['力量','力量 +10%（上限 351）']],
+            15:[['耐力','耐力 +10%（上限 200）'],['经验+3%','经验 +3%']]
           },
           cardDurations:{13:'30分', 14:'30秒', 15:'30分'},
           buffCounts:{'力量':[0,1], '耐力':[2,0], '经验+3%':[2,0]},
@@ -220,17 +220,17 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       const foodLink = grid.children[0].children[0].children[0];
       const foodBuffs = foodLink.children[1].children[3];
       assert.equal(foodBuffs.className, 'card-buffs');
-      assert.equal(foodBuffs.children[0].textContent, '耐力 +10%');
+      assert.equal(foodBuffs.children[0].textContent, '耐力 +10%（上限 50）');
       assert.equal(foodBuffs.children[1].textContent, '经验 +3%');
       assert.equal(foodBuffs.children[2].textContent, '30分');
       const medicineLink = grid.children[1].children[0].children[0];
       const medicineBuffs = medicineLink.children[1].children[3];
-      assert.equal(medicineBuffs.children[0].textContent, '力量 +10%');
+      assert.equal(medicineBuffs.children[0].textContent, '力量 +10%（上限 351）');
       assert.equal(medicineBuffs.children[1].textContent, '30秒');
       location.search = '?view=consumable&layout=cards&versions=0&sort=id&hq=0';
       listeners.popstate();
       assert.equal(grid.children[0].children[0].children[0].children[1].children[3].children[0].textContent,
-        '耐力 +8%');
+        '耐力 +8%（上限 40）');
       location.search = '?view=consumable&layout=cards&versions=0&sort=id&buffs=耐力';
       listeners.popstate();
       const highlighted = grid.children[0].children[0].children[0].children[1].children[3].children;
