@@ -160,7 +160,9 @@ td .item-icon {margin-right:8px}
 .layout-switch button {display:grid;place-items:center;width:2rem;height:2rem;padding:0;background:transparent;border:1px solid transparent}
 .layout-switch [aria-pressed=true] {background:var(--paper);color:var(--accent);border-color:var(--line)}
 .item-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:8px;margin:0;padding:0;list-style:none}
-.item-grid a {display:flex;align-items:center;gap:12px;height:100%;padding:12px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.item-grid>li {display:flex;min-width:0}
+.item-grid>li>.item-card {display:flex;width:100%}
+.item-grid a {display:flex;align-items:center;gap:12px;width:100%;padding:12px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}
 .item-grid a:hover {border-color:var(--accent);background:var(--rail);text-decoration:none}
 .item-grid img {width:44px;height:44px;flex:none}
 .card-body {align-self:start;flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;overflow-wrap:anywhere}
@@ -168,6 +170,7 @@ td .item-icon {margin-right:8px}
 .card-body strong,.card-body small:last-child:not(.card-id) {grid-column:1/-1}
 .card-body strong {font-size:.94rem;font-weight:590}
 .card-body small {color:var(--dim);font-size:.8rem}
+.card-body .card-detail {-webkit-line-clamp:2;-webkit-box-orient:vertical;display:-webkit-box;overflow:hidden}
 .card-id {font: .75rem/1.6 ui-monospace,monospace;white-space:nowrap}
 .pagination,.page-links {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
 .pagination {margin:24px 0;color:var(--dim);font-size:.9rem;font-variant-numeric:tabular-nums}
@@ -207,6 +210,11 @@ td .item-icon {margin-right:8px}
   color:var(--ink);box-shadow:0 3px 12px #0002}
 .portrait-tip img {width:12rem;height:7.5rem}
 .description {white-space:pre-wrap;max-width:70ch;color:#525252}
+.consumable-effects {margin-top:1.75rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.consumable-effects h2 {margin-bottom:.75rem;font-size:1.35rem}
+.consumable-effects .description,.consumable-effects p {max-width:70ch;color:#525252}
+.consumable-effects p + p {margin-top:.3rem}
+.buff-fields {margin:1rem 0 1.5rem}
 .item-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:1px;border:1px solid var(--line);background:var(--line);margin:28px 0;border-radius:8px;overflow:hidden}
 .item-fields p {background:var(--rail);padding:12px 16px;font-size:.94rem;font-variant-numeric:tabular-nums}
 .item-fields strong {display:block;color:var(--dim);font-weight:400;font-size:.82rem}

@@ -20,7 +20,7 @@ function readState() {
   const parsed = Number(params.get('page') || staticPage);
   return {
     query: params.get('q') ?? params.get('name') ?? '',
-    view: ['gear', 'material', 'furnishing', 'unlock'].includes(params.get('view')) ? params.get('view') : '',
+    view: ['gear', 'material', 'consumable', 'furnishing', 'unlock'].includes(params.get('view')) ? params.get('view') : '',
     fashion: params.get('view') === 'gear' && params.get('fashion') === '1',
     sort: Object.hasOwn(sortModes, params.get('sort')) ? params.get('sort') : defaultSort,
     bySet: params.has('sets') ? params.get('sets') === '1' : params.get('view') === 'gear',
@@ -204,12 +204,13 @@ async function start() {
     const inView = (id, view, area = '') => {
       if (view === 'furnishing') return furnishingCategories.has(id) && (!area || (id === 76) === (area === 'garden'));
       const [, group] = categoryOf(id);
+      if (view === 'consumable') return group === '药品与食品';
       return !view || (view === 'gear' ? group.startsWith('装备') : group === '素材');
     };
     const tabs = document.createElement('div');
     tabs.className = 'view-tabs';
     const setGrouping = new Map();
-    const buttons = [['', '全部物品'], ['gear', '装备'], ['material', '素材'], ['furnishing', '家具/庭具'],
+    const buttons = [['', '全部物品'], ['gear', '装备'], ['material', '素材'], ['consumable', '食药'], ['furnishing', '家具/庭具'],
       ...(unlockKinds.length ? [['unlock', '解锁']] : [])].map(([view, title]) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -270,6 +271,21 @@ async function start() {
     unlockCloud.setAttribute('aria-label','解锁分类');
     const tags = document.createElement('div');
     unlockCloud.append(element('span','分类'), tags);
+    const consumableBox = element('div', null, 'gear-band');
+    consumableBox.setAttribute('role','group');
+    consumableBox.setAttribute('aria-label','食药分类');
+    const consumableTags = document.createElement('div');
+    consumableBox.append(element('span','分类'), consumableTags);
+    const consumableButtons = [['', '全部'], ['46', '食品'], ['44', '药品']].map(([value, label]) => {
+      const button = element('button', label);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        state.category = value;
+        navigate(state.query, 1);
+      });
+      consumableTags.append(button);
+      return [value, button];
+    });
     const fashionSwitch = document.createElement('button');
     fashionSwitch.type = 'button';
     fashionSwitch.className = 'filter-switch fashion-switch';
@@ -302,7 +318,7 @@ async function start() {
       if (url.href !== location.href) history.replaceState(history.state, '', url);
     }
     const summary = document.createElement('summary');
-    panel.append(summary, areaBox, unlockCloud);
+    panel.append(summary, areaBox, consumableBox, unlockCloud);
     const nameLabel = element('label','名称或 ID', 'name-field');
     nameLabel.htmlFor = 'catalog-name';
     const nameInput = element('input');
@@ -522,7 +538,15 @@ async function start() {
       if (nameInput.value !== state.query) nameInput.value = state.query;
       const unlock = state.view === 'unlock';
       const furnishing = state.view === 'furnishing';
+      const consumable = state.view === 'consumable';
       areaBox.hidden = !furnishing;
+      consumableBox.hidden = !consumable;
+      if (consumable) {
+        if (state.category && !inView(Number(state.category), state.view)) state.category = '';
+        for (const [value, button] of consumableButtons) {
+          button.setAttribute('aria-pressed', String(state.category === value));
+        }
+      }
       if (furnishing) {
         if (state.category && !inView(Number(state.category), state.view, state.area)) state.category = '';
         if (!state.area && state.category) state.area = state.category === '76' ? 'garden' : 'indoor';
@@ -531,7 +555,7 @@ async function start() {
           button.setAttribute('aria-pressed', String(state.area === area && state.category === category));
         }
       }
-      filters.className = unlock || furnishing ? 'filters filters-no-category' : 'filters';
+      filters.className = unlock || furnishing || consumable ? 'filters filters-no-category' : 'filters';
       unlockCloud.hidden = !unlock;
       const fashion = gear && state.fashion;
       if (fashion) {
@@ -542,7 +566,7 @@ async function start() {
       fashionSwitch.hidden = !gear;
       fashionSwitch.setAttribute('aria-checked',String(fashion));
       rangeGroups.item.hidden = !Object.keys(facets.jobs).length;
-      gearSection.hidden = !gear && !furnishing && !unlock;
+      gearSection.hidden = !gear && !furnishing && !unlock && !consumable;
       jobs.row.hidden = !gear || !names.length;
       slots.row.hidden = !gear || !hasSlots;
       ranges.row.hidden = !gear;
@@ -553,11 +577,12 @@ async function start() {
       const selectedSlots = state.slot.split(',').filter(Boolean);
       const editable = filterKeys.filter(key => !(fashion && key.startsWith('equip')));
       const active = editable.filter(key => !['area','category','patch'].includes(key) && !(key in flagLabels) && state[key]).length;
-      const title = unlock ? '解锁筛选' : furnishing ? '摆设筛选' : '装备筛选';
+      const title = unlock ? '解锁筛选' : furnishing ? '摆设筛选' : consumable ? '食药筛选' : '装备筛选';
       let selection = '';
       if (unlock) selection = state.category;
       if (furnishing && state.area) selection = furnishingButtons.find(
         choice => choice.area === state.area && choice.category === state.category)?.button.textContent;
+      if (consumable && state.category) selection = consumableButtons.find(([value]) => value === state.category)?.[1].textContent;
       if (gear && active) selection = `已选 ${active} 项条件`;
       summary.textContent = selection ? `${title} · ${selection}` : title;
       for (const {key, value, button} of chipStates) {
@@ -573,7 +598,7 @@ async function start() {
       }
       for (const [view, button] of buttons) button.setAttribute('aria-pressed', String(view === state.view));
       for (const [key, {wrap, field}] of Object.entries(fields)) {
-        wrap.hidden = ((unlock || furnishing) && key === 'category')
+        wrap.hidden = ((unlock || furnishing || consumable) && key === 'category')
           || (key.startsWith('item') && !Object.keys(facets.jobs).length);
         field.value = state[key];
         field.disabled = fashion && key.startsWith('equip');
@@ -635,9 +660,11 @@ async function start() {
         const target = new URL(`${pageRoot.dataset.detailBase}${id}.html`, documentUrl);
         link.href = target.href;
         if (facets.portraits?.[id]) link.dataset.portrait = id;
-        const kind = unlock ? unlocks.get(id) : categoryOf(category)[0];
+        const [categoryLabel, group] = categoryOf(category);
+        const kind = unlock ? unlocks.get(id) : categoryLabel;
         const levels = inView(category, 'gear') ? `装备等级 ${level}${ilvl == null ? '' : ` · 品级 ${ilvl}`}` : '';
-        fragment.append((cards ? itemCard : itemRow)({id, name, kind, patch, detail: levels, icon, link}));
+        const effect = !unlock && group === '药品与食品' ? facets.consumables?.[id] || '' : '';
+        fragment.append((cards ? itemCard : itemRow)({id, name, kind, patch, detail: levels || effect, icon, link}));
         }
         offset = 0;
         remaining -= slice.length;

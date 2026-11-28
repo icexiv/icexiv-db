@@ -110,6 +110,7 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
     recipes = batch.get("recipes", {})
     books = recipes.get("books", {})
     crafting = recipes.get("byResult", {})
+    consumable_buffs = batch.get("consumables", {})
     peers = {i: ids for ids in models.get("groups", []) for i in ids}
     kits = batch.get("portraits", {}).get("kits", {})
     music_ids = {int(i) for i in batch.get("orchestrion", {}).get("tracks", {})}
@@ -139,10 +140,20 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
             image = next((p[2] for rows in sections.values() for p in rows if p[2]), 0)
             previews[id_] = [image, " · ".join(f"{kind} {len(rows)} 件" for kind, rows in sections.items())]
 
+    consumables = {}
+    for item in records:
+        if category_name(item) not in CONSUMABLE_KINDS:
+            continue
+        buff = consumable_buffs.get(str(item["id"]))
+        if buff:
+            _, summary, _, _ = _consumable_fields(buff, item["hq"])
+            consumables[str(item["id"])] = summary
+        else:
+            consumables[str(item["id"])] = _consumable_summary(item["description"])
     emit_json(assets / "filters.json", {
         "categories": CATEGORIES, "sets": families, "releaseOrder": releases.get("labels", []),
         "unlocks": unlocks, "portraits": previews, "slots": gear_snapshot.get("slots", {}),
-        "jobs": gear_snapshot.get("members", {}),
+        "jobs": gear_snapshot.get("members", {}), "consumables": consumables,
     })
     emit_json(assets / "index.json", [[
         i["id"], i["name"], i["category"], i["icon"], i["equipLevel"],
@@ -162,6 +173,7 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
                 item, gear, gear_snapshot, versions, counts,
                 kits, previews, relations_by_item,
                 music_ids, model_ids, action_ids, customize_ids,
+                consumable_buffs.get(str(item["id"])),
             ))
         emit_json(private / "items" / f"{chunk}.json", details)
 
@@ -175,11 +187,144 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
     print(f"Prepared {len(records)} item records and {len(pages)} catalog pages")
 
 
+CONSUMABLE_KINDS = {"食品", "药品"}
+EFFECT_PREFIXES = (
+    "持续时间", "取得", "打倒敌人", "（", "(", "效果", "使用后", "使用之后",
+    "可以在", "无法在", "对", "发动", "提高", "降低", "增加", "减少", "恢复",
+    "消耗", "解除", "附加", "令", "一定时间", "获得", "提升", "使",
+)
+DURATION = re.compile(r"持续时间\s*[:：]?\s*(\d+)\s*(秒|分|分钟)")
+PURE_DURATION = re.compile(r"^持续时间\s*[:：]?\s*\d+\s*(?:秒|分|分钟)。?$")
+EFFECT_VALUE = re.compile(r"[+＋]\s*\d|\d+\s*%")
+
+
+def _split_consumable(description):
+    """Split a food/medicine description into flavor text and effect lines.
+
+    The game data only exposes a single description string.  The first line is
+    the flavor text; following mechanical lines become effects, and a duration
+    is lifted out for the item facts table.  Nothing is discarded: lines that
+    cannot be classified stay in the flavor text.
+    """
+    lines = [line.strip() for line in description.splitlines() if line.strip()]
+    if not lines:
+        return description, [], ""
+    flavor, effect_lines = [lines[0]], []
+    for line in lines[1:]:
+        mechanical = line.startswith(EFFECT_PREFIXES) or any(
+            marker in line for marker in ("打倒敌人", "取得经验值", "效果："))
+        if not mechanical and (line.endswith(("专用", "专用道具")) or line.startswith("[")):
+            mechanical = True
+        (effect_lines if mechanical else flavor).append(line)
+    duration = ""
+    for line in lines:
+        match = DURATION.search(line)
+        if match:
+            unit = "分" if match.group(2) in ("分", "分钟") else "秒"
+            duration = match.group(1) + unit
+            break
+    effect_lines = [line for line in effect_lines if not PURE_DURATION.fullmatch(line)]
+    return "\n".join(flavor), effect_lines, duration
+
+
+def _consumable_summary(description):
+    """One compact effect line for catalog cards."""
+    flavor, effects, duration = _split_consumable(description)
+    lines = [line for line in effects if not line.startswith(("（", "("))]
+    valued = [line for line in lines if EFFECT_VALUE.search(line)]
+    if valued:
+        text = "、".join(valued[:2])
+    else:
+        labeled = [line for line in lines if line.startswith("效果：")]
+        if labeled:
+            text = "、".join(line.removeprefix("效果：") for line in labeled[:2])
+        elif lines:
+            text = lines[0]
+        else:
+            text = (flavor or description).split("。")[0]
+    text = text.rstrip("。")
+    if duration and duration not in text:
+        text = (text + " · " + duration).strip(" ·")
+    return text[:80]
+
+
+def _format_duration(seconds):
+    return f"{seconds // 60}分" if seconds % 60 == 0 else f"{seconds}秒"
+
+
+def _format_stat(value, cap, relative):
+    text = f"+{value}%" if relative else f"+{value}"
+    if cap:
+        text += f"（上限 {cap}）"
+    return text
+
+
+def _format_restore(effect, hq=False):
+    if "flat" in effect:
+        value = effect.get("hqFlat" if hq else "flat", 0)
+        return f"+{value}" if value else ""
+    percent = effect.get("hqPercent" if hq else "percent", 0)
+    cap = effect.get("hqMax" if hq else "max", 0)
+    text = f"{percent}%" if percent else ""
+    if cap:
+        text += f"（上限 {cap}）" if text else f"上限 {cap}"
+    return text
+
+
+def _consumable_fields(buff, hq_capable):
+    rows = []
+    duration = _format_duration(buff["duration"]) if buff.get("duration") else ""
+    for stat in buff.get("stats", []):
+        rows.append([
+            stat["name"],
+            _format_stat(stat["value"], stat["max"], stat["relative"]),
+            _format_stat(stat["hqValue"], stat["hqMax"], stat["relative"]),
+        ])
+    for effect in buff.get("restore", []):
+        rows.append([effect["name"], _format_restore(effect), _format_restore(effect, hq=True)])
+    if buff.get("exp"):
+        rows.append(["经验值加成", f"+{buff['exp']}%", f"+{buff['exp']}%"])
+    if buff.get("cures"):
+        rows.append(["解除状态", "、".join(buff["cures"]), ""])
+
+    parts = []
+    if buff.get("exp"):
+        parts.append(f"经验 +{buff['exp']}%")
+    stats = buff.get("stats", [])
+    limit = 2 if buff.get("exp") else 3
+    for stat in stats[:limit]:
+        parts.append(f"{stat['name']} " + (f"+{stat['value']}%" if stat["relative"] else f"+{stat['value']}"))
+    if len(stats) > limit:
+        parts.append(f"等{len(stats)}项")
+    for effect in buff.get("restore", []):
+        value = f"+{effect['flat']}" if "flat" in effect else f"{effect['percent']}%"
+        parts.append(f"{effect['name']} {value}")
+    if buff.get("cures"):
+        parts.append("解除" + "、".join(buff["cures"]))
+    if duration:
+        parts.append(duration)
+
+    has_hq = bool(hq_capable) and any(row[2] and row[2] != row[1] for row in rows)
+    return rows, " · ".join(parts), has_hq, duration
+
+
 def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
-                 relations, music_ids, model_ids, action_ids, customize_ids):
+                 relations, music_ids, model_ids, action_ids, customize_ids, buff):
     i = item["id"]
     extra = gear.get(i)
     item_counts = counts.get(i, {})
+    kind = category_name(item)
+    flavor, effects, duration = (
+        _split_consumable(item["description"]) if kind in CONSUMABLE_KINDS
+        else (item["description"], [], "")
+    )
+    buff_rows, buff_summary, buff_has_hq = [], "", False
+    if buff:
+        buff_rows, buff_summary, buff_has_hq, buff_duration = _consumable_fields(buff, item["hq"])
+        if buff_rows:
+            if buff_duration:
+                duration = buff_duration
+            effects = []
     kit_status, sections = "", []
     kit = kits.get(str(i))
     if kit is not None:
@@ -192,8 +337,15 @@ def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
         "id": str(i),
         "name": item["name"],
         "description": item["description"],
+        "flavor": flavor,
+        "effects": effects,
+        "duration": duration,
+        "buffRows": buff_rows,
+        "buffSummary": buff_summary,
+        "buffHasHq": buff_has_hq,
+        "buffsStructured": bool(buff_rows),
         "category": str(item["category"]),
-        "kind": category_name(item),
+        "kind": kind,
         "searchCategory": str(item["searchCategory"]),
         "equipLevel": str(item["equipLevel"]),
         "rarity": str(item["rarity"]),

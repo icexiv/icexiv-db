@@ -41,7 +41,7 @@ jobs:
           commit="${DM_COMMIT:-$(git ls-remote "https://github.com/$DM_REPO" HEAD | cut -f1)}"
           echo "DM_COMMIT=$commit" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/dm"
-          for name in Item ItemAction ClassJob ClassJobCategory EquipSlotCategory Recipe \
+          for name in Item ItemAction ItemFood BaseParam Status ClassJob ClassJobCategory EquipSlotCategory Recipe \
                       OrchestrionPath Emote ActionTimeline Action GameConditionValueArray \
                       BannerCondition BannerBg BannerFrame BannerDecoration BannerTimeline \
                       CharaCardBase CharaCardDecoration CharaCardHeader; do

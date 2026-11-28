@@ -161,6 +161,57 @@ class ItemTests(unittest.TestCase):
         self.assertEqual(pages[1]["next"], "")
         self.assertEqual(len(pages[1]["items"]), 1)
 
+    def test_prepare_splits_consumable_descriptions(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
+            root = Path(directory)
+            description = (
+                "香喷喷的烤鸭肉。\n"
+                "打倒敌人时、制作时以及采集时获得的经验增加\n"
+                "取得经验值 +3%\n"
+                "持续时间 30分\n"
+                "（持续时间最多可叠加延长2倍）"
+            )
+            path, _ = export_fixture(root, [item_fixture(1, category=46, description=description)])
+            items.prepare(path)
+            record = json.loads((root / "content/.data/items/0.json").read_text())[0]
+            self.assertEqual(record["kind"], "食品")
+            self.assertEqual(record["flavor"], "香喷喷的烤鸭肉。")
+            self.assertEqual(record["effects"], [
+                "打倒敌人时、制作时以及采集时获得的经验增加",
+                "取得经验值 +3%",
+                "（持续时间最多可叠加延长2倍）",
+            ])
+            self.assertEqual(record["duration"], "30分")
+            _, catalog = items.prepared_catalog()
+            filters = json.loads((root / "static" / catalog["assetPath"] / "filters.json").read_text())
+            self.assertEqual(filters["consumables"]["1"], "取得经验值 +3% · 30分")
+
+    def test_prepare_uses_structured_consumable_buffs(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
+            root = Path(directory)
+            path, manifest = export_fixture(root, [item_fixture(1, category=46, description="说明")])
+            items.write_json(root / "sources/datamining.json", {
+                "itemsSha256": manifest["itemsSha256"],
+                "consumables": {"1": {
+                    "type": 846, "duration": 30,
+                    "stats": [{
+                        "name": "力量", "relative": True, "value": 8, "max": 280,
+                        "hqValue": 10, "hqMax": 351,
+                    }],
+                }},
+            })
+            items.prepare(path)
+            record = json.loads((root / "content/.data/items/0.json").read_text())[0]
+            self.assertTrue(record["buffsStructured"])
+            self.assertTrue(record["buffHasHq"])
+            self.assertEqual(record["duration"], "30秒")
+            self.assertEqual(record["effects"], [])
+            self.assertEqual(record["buffRows"], [["力量", "+8%（上限 280）", "+10%（上限 351）"]])
+            self.assertEqual(record["buffSummary"], "力量 +8% · 30秒")
+            _, catalog = items.prepared_catalog()
+            filters = json.loads((root / "static" / catalog["assetPath"] / "filters.json").read_text())
+            self.assertEqual(filters["consumables"]["1"], "力量 +8% · 30秒")
+
     def test_protocol_preserves_unicode_and_reports_errors(self):
         output = io.StringIO()
         response = {"version": 2, "event": "before_compile", "documents": {"test.md": "# <物品>\n"}}

@@ -47,12 +47,13 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
         location.search = url.search;
       } },
       fetch: async url => ({ ok: true, json: async () => url.endsWith('filters.json')
-        ? { categories: {2:['单手剑','装备 · 武器与盾'], 57:['家具','住宅与部队工房'],
-          76:['庭具','住宅与部队工房'], 78:['桌上','住宅与部队工房'], 90:['飞空艇部件（船体）','住宅与部队工房']}, jobs:{1:['骑士']}, slots:{1:['主手']},
-          unlocks:{坐骑:[1], 宠物:[2]} } : [
+        ? { categories: {2:['单手剑','装备 · 武器与盾'], 44:['药品','药品与食品'], 46:['食品','药品与食品'],
+          57:['家具','住宅与部队工房'], 76:['庭具','住宅与部队工房'], 78:['桌上','住宅与部队工房'], 90:['飞空艇部件（船体）','住宅与部队工房']}, jobs:{1:['骑士']}, slots:{1:['主手']},
+          unlocks:{坐骑:[1], 宠物:[2]}, consumables:{13:'取得经验值 +3% · 30分', 14:'提高力量 · 30秒'} } : [
         [1, '甲<script>', 2, gear ? 'https://cdn.example/objects/sha256/ab/cd' : '/generated/hash/icons/12.png', 50, 90, 1, 1, '7.0', 1, 0],
         [2, '甲占位', 2, '/icon-placeholder.svg', 51, 90, 1, 1, '7.0', 0, 1],
         [9, '室内座椅', 57, '/a'], [10, '庭院长椅', 76, '/a'], [11, '船体', 90, '/a'], [12, '花瓶', 78, '/a'],
+        [13, '食物', 46, '/a'], [14, '药品', 44, '/a'],
         ...(gear ? [[3, '甲', 2, '/a', 50, 89, 1, 1], [4, '甲', 2, '/a', 50, 90, 2, 1],
           [5, '甲', 2, '/a', 50, 90, 1, 2], [6, '甲', 45, '/a', 50, 99, 1, 1],
           [7, '甲', 2, '/a', 48, 90, 1, 1], [8, '甲', 2, '/a', 50, 101, 1, 1]] : []),
@@ -117,10 +118,11 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       assert.equal(rows.children[0].children[1].children[2].textContent, '甲<script>');
       const section = box.children.at(-1);
       const panel = section.children.find(n => n.tag === 'details');
-      const [summary, areaBox, unlockBand] = panel.children;
+      const [summary, areaBox, consumableBox, unlockBand] = panel.children;
       assert.equal(section.hidden, false);
       assert.equal(unlockBand.hidden, false);
       assert.equal(areaBox.hidden, true);
+      assert.equal(consumableBox.hidden, true);
       assert.equal(summary.textContent, '解锁筛选 · 坐骑');
       for (const [filters, expected] of [['', ['家具','庭具','桌上']], ['category=76', ['庭具']],
         ['area=indoor', ['家具','桌上']], ['area=indoor&category=78', ['桌上']], ['area=garden&category=78', ['庭具']]]) {
@@ -131,6 +133,7 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       assert.equal(areaBox.hidden, false);
       assert.equal(queryInput.value, '');
       assert.equal(unlockBand.hidden, true);
+      assert.equal(consumableBox.hidden, true);
       assert.equal(summary.textContent, '摆设筛选 · 庭具');
       const [all, garden, indoor] = areaBox.children[1].children;
       for (const [button, expected] of [[indoor.children[1].children.find(b => b.textContent === '桌上'), ['桌上']],
@@ -138,6 +141,26 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
         button.events.click();
         assert.deepEqual(rows.children.map(r => r.children[2].textContent), expected);
       }
+      location.search = '?view=consumable&layout=list&versions=0&sort=id';
+      listeners.popstate();
+      assert.deepEqual(rows.children.map(r => r.children[2].textContent), ['食品','药品']);
+      assert.equal(consumableBox.hidden, false);
+      assert.equal(areaBox.hidden, true);
+      assert.equal(unlockBand.hidden, true);
+      assert.equal(summary.textContent, '食药筛选');
+      assert.equal(box.children.find(n => n.className.startsWith('filters')).className, 'filters filters-no-category');
+      const [allFood, food, medicine] = consumableBox.children[1].children;
+      for (const [button, expected] of [[medicine, ['药品']], [food, ['食品']], [allFood, ['食品','药品']]]) {
+        button.events.click();
+        assert.deepEqual(rows.children.map(r => r.children[2].textContent), expected);
+      }
+      location.search = '?view=consumable&layout=cards&versions=0&sort=id';
+      listeners.popstate();
+      const foodLink = grid.children[0].children[0].children[0];
+      assert.equal(foodLink.children[1].children[3].textContent, '取得经验值 +3% · 30分');
+      assert.equal(foodLink.children[1].children[3].title, '取得经验值 +3% · 30分');
+      const medicineLink = grid.children[1].children[0].children[0];
+      assert.equal(medicineLink.children[1].children[3].textContent, '提高力量 · 30秒');
       location.search = search;
     }
     listeners.popstate();

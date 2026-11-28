@@ -10,7 +10,11 @@ export function cardElement({id, name, kind, patch, detail, icon, link}) {
   const body = element('span', null, 'card-body');
   if (kind || patch) body.append(element('small', [kind, patch].filter(Boolean).join(' · '), 'card-kind'));
   body.append(element('small', `#${id}`, 'card-id'), element('strong', name));
-  if (detail) body.append(element('small', detail));
+  if (detail) {
+    const line = element('small', detail, 'card-detail');
+    line.title = detail;
+    body.append(line);
+  }
   link.append(icon, body);
   card.append(link);
   return card;

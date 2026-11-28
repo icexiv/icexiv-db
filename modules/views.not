@@ -15,13 +15,57 @@ fn item(source: String, index: Int) -> Block {
     let description = record.get("description").as_string("");
     let fields_of_item = record.get("kind").as_string("");
     let description_label = if description == "" { "暂无描述。" } else { description };
+    let is_consumable = fields_of_item == "食品" || fields_of_item == "药品";
+    let flavor = record.get("flavor").as_string("");
+    let effects = record.get("effects").as_list();
+    let duration = record.get("duration").as_string("");
+    let flavor_label = if flavor == "" { description_label } else { flavor };
     let subhead = fields_of_item + " · No. " + id;
     let back = para[[← 物品目录](/items/index.html)].with_attr("class", "back-link");
     let icon_src = assets.icon(record.get("icon").as_string("0"));
     let icon_p = para[#image(icon_src, "")].with_attr("class", "item-icon item-icon-detail");
-    let desc_p = para[#text(description_label)]
-        .with_attr("id", "item-description")
-        .with_attr("class", "description");
+    let effect_lines = blocks(for effect in effects {
+        para[#text(effect.as_string(""))]
+    });
+    let buff_rows = record.get("buffRows").as_list();
+    let buffs_structured = record.get("buffsStructured").as_bool(false);
+    let buff_has_hq = record.get("buffHasHq").as_bool(false);
+    let buff_fields = blocks(for row in buff_rows {
+        let label = row.at(0).as_string("");
+        let normal = row.at(1).as_string("");
+        let hq = row.at(2).as_string("");
+        let value = if buff_has_hq && hq != "" && hq != normal {
+            normal + " · HQ " + hq
+        } else {
+            normal
+        };
+        field(label, value)
+    });
+    let structured_block = if buffs_structured {
+        section[
+            #heading(2)[效果]
+            #div(buff_fields).with_attr("class", "item-fields buff-fields")
+        ].with_attr("class", "consumable-buffs")
+    } else {
+        blocks(())
+    };
+    let parsed_block = if effects.len() == 0 || buffs_structured { blocks(()) } else {
+        section[
+            #heading(2)[效果]
+            #effect_lines
+        ].with_attr("class", "consumable-effects")
+    };
+    let effects_block = if buffs_structured { structured_block } else { parsed_block };
+    let desc_p = if is_consumable {
+        [
+            #para[#text(flavor_label)].with_attr("id", "item-description").with_attr("class", "description")
+            #effects_block
+        ]
+    } else {
+        para[#text(description_label)]
+            .with_attr("id", "item-description")
+            .with_attr("class", "description")
+    };
 
     let identity = field("物品 ID", id);
     let ilvl = record.get("ilvl").as_string("");
@@ -36,6 +80,7 @@ fn item(source: String, index: Int) -> Block {
             #field("适用职业", record.get("jobs").as_string(""))
         ]
     };
+    let duration_field = if duration == "" { blocks(()) } else { field("持续时间", duration) };
     let fields = div[
         #equipment
         #field("首次收录版本", record.get("version").as_string(""))
@@ -43,6 +88,7 @@ fn item(source: String, index: Int) -> Block {
         #field("搜索分类 ID", record.get("searchCategory").as_string(""))
         #field("稀有度", record.get("rarity").as_string(""))
         #field("堆叠上限", record.get("stackSize").as_string(""))
+        #duration_field
         #field("独占", record.get("unique").as_string(""))
         #field("不可交易", record.get("untradable").as_string(""))
         #field("可 HQ", record.get("hq").as_string(""))

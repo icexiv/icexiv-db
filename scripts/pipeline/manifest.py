@@ -7,8 +7,9 @@ bundle holding all tabular facets for that same batch.
 Usage:
     python3 scripts/pipeline/manifest.py from-csv CSV_DIR [--output inputs/game-export]
 
-Optional tables (Recipe, OrchestrionPath, Emote, ActionTimeline, Banner*, …) are
-used when present and skipped with a note when absent.
+Optional tables (Recipe, ItemFood/BaseParam/Status, OrchestrionPath, Emote,
+ActionTimeline, Banner*, …) are used when present and skipped with a note when
+absent.
 """
 
 import argparse
@@ -23,8 +24,8 @@ if str(ROOT) not in sys.path:
 
 from scripts.pipeline import bundle  # noqa: E402
 from scripts.pipeline import (  # noqa: E402
-    action_snapshot, equipment_snapshot, orchestrion, portrait_snapshot,
-    recipe_book_snapshot, unlock_snapshot,
+    action_snapshot, consumable_snapshot, equipment_snapshot, orchestrion,
+    portrait_snapshot, recipe_book_snapshot, unlock_snapshot,
 )
 from scripts.pipeline.unlock_snapshot import sheet  # noqa: E402
 
@@ -143,6 +144,15 @@ def write_snapshots(csv_directory, output, *, source):
             item_csv, action_csv, csv_directory / "Recipe.csv", exported))
     else:
         print("skip recipes (missing Recipe.csv)")
+
+    if (csv_directory / "ItemFood.csv").is_file() and (csv_directory / "BaseParam.csv").is_file():
+        status = csv_directory / "Status.csv"
+        emit("consumables", consumable_snapshot.build(
+            item_csv, action_csv, csv_directory / "ItemFood.csv",
+            csv_directory / "BaseParam.csv", status if status.is_file() else None,
+            exported)["consumables"])
+    else:
+        print("skip consumables (missing ItemFood/BaseParam tables)")
 
     if (csv_directory / "OrchestrionPath.csv").is_file():
         emit("orchestrion", orchestrion.snapshot(
