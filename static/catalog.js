@@ -3,9 +3,11 @@ import {iconUrl as resolveIconUrl, portraitUrl as resolvePortraitUrl} from './as
 
 const root = document.querySelector('#catalog');
 const flagLabels = {tradable:'可交易', craftable:'可合成'};
-const filterKeys = ['area', 'category', 'patch', ...Object.keys(flagLabels), 'job', 'slot', 'equipMin', 'equipMax', 'itemMin', 'itemMax', 'buffs', 'buffSort'];
+const filterKeys = ['area', 'category', 'patch', ...Object.keys(flagLabels), 'job', 'slot', 'equipMin', 'equipMax', 'itemMin', 'itemMax', 'buffs'];
 const defaultSort = '-release';
 const sortModes = {'-release':'版本 · 从新到旧', release:'版本 · 从旧到新', id:'编号 ↑', '-id':'编号 ↓', name:'名称 ↑', '-name':'名称 ↓'};
+const effectSortModes = {'buff-desc':'效果 · 降序', 'buff-asc':'效果 · 升序'};
+const allSortModes = {...sortModes, ...effectSortModes};
 const crafting = '刻木匠 锻铁匠 铸甲匠 雕金匠 制革匠 裁衣匠 炼金术士 烹调师'.split(' ');
 const gathering = ['采矿工', '园艺工', '捕鱼人'];
 const fashionCategories = new Set([34,35,36,37,38,40,41,42,43]);
@@ -22,10 +24,10 @@ function readState() {
     query: params.get('q') ?? params.get('name') ?? '',
     view: ['gear', 'material', 'consumable', 'furnishing', 'unlock'].includes(params.get('view')) ? params.get('view') : '',
     fashion: params.get('view') === 'gear' && params.get('fashion') === '1',
-    sort: Object.hasOwn(sortModes, params.get('sort')) ? params.get('sort') : defaultSort,
+    sort: Object.hasOwn(allSortModes, params.get('sort')) ? params.get('sort') : defaultSort,
     bySet: params.has('sets') ? params.get('sets') === '1' : params.get('view') === 'gear',
     byPatch: params.get('versions') !== '0',
-    hq: params.get('hq') === '1',
+    hq: params.get('hq') !== '0',
     ...Object.fromEntries(filterKeys.map(k => [k, params.get(k) || ''])),
     area: params.get('view') === 'furnishing' && ['indoor','garden'].includes(params.get('area')) ? params.get('area') : '',
     page: Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1,
@@ -283,7 +285,6 @@ async function start() {
       button.addEventListener('click', () => {
         state.category = value;
         state.buffs = '';
-        state.buffSort = '';
         navigate(state.query, 1);
       });
       consumableTags.append(button);
@@ -305,23 +306,17 @@ async function start() {
         const button = element('button', null, 'buff-chip');
         button.type = 'button';
         const count = element('small', null, 'buff-count');
-        button.append(element('span', tag), count);
+        const order = element('span', null, 'buff-order');
+        button.append(element('span', tag), count, order);
         button.addEventListener('click', () => toggleBuff(tag));
         chips.append(button);
-        buffChipEls.push({button, tag, count, row});
+        buffChipEls.push({button, tag, count, order, row});
       }
       buffContent.append(row);
       buffRows.push(row);
     }
     const buffControls = element('div', null, 'buff-controls');
-    const buffSortLabel = element('label', '效果排序 ');
-    const buffSort = element('select');
-    buffSort.setAttribute('aria-label', '按所选效果排序');
-    buffSort.addEventListener('change', () => {
-      state.buffSort = buffSort.value;
-      navigate(state.query, state.page);
-    });
-    buffSortLabel.append(buffSort);
+    const buffHint = element('span', '选中顺序即排序优先级', 'buff-hint');
     const hqSwitch = element('button', 'HQ 数值', 'filter-switch');
     hqSwitch.type = 'button';
     hqSwitch.setAttribute('role','switch');
@@ -330,22 +325,20 @@ async function start() {
       state.hq = !state.hq;
       navigate(state.query, state.page);
     });
-    buffControls.append(buffSortLabel, hqSwitch);
+    buffControls.append(buffHint, hqSwitch);
     buffContent.append(buffControls);
     function toggleBuff(tag) {
       const selected = new Set(state.buffs.split(',').filter(Boolean));
-      if (selected.has(tag)) {
-        selected.delete(tag);
-        if (state.buffSort.split(':')[0] === tag) {
-          const next = [...selected][0];
-          state.buffSort = next ? next + ':desc' : '';
-        }
-      } else {
-        selected.add(tag);
-        const sortable = !tag.startsWith('解除') && !tag.startsWith('经验');
-        if (!state.buffSort && sortable) state.buffSort = tag + ':desc';
-      }
+      const adding = !selected.has(tag);
+      if (adding) selected.add(tag);
+      else selected.delete(tag);
       state.buffs = [...selected].join(',');
+      if (!selected.size) {
+        if (state.sort === 'buff-asc' || state.sort === 'buff-desc') state.sort = defaultSort;
+      } else if (adding && selected.size === 1) {
+        const sortable = !tag.startsWith('解除') && !tag.startsWith('经验');
+        if (sortable && state.sort === defaultSort) state.sort = 'buff-desc';
+      }
       navigate(state.query, 1);
     }
     const fashionSwitch = document.createElement('button');
@@ -594,7 +587,6 @@ async function start() {
       jobSelect.value = Object.hasOwn(jobGroups, state.job) ? '' : state.job;
       const allowSets = (gear || !state.view) && sets.size > 0;
       const groupSet = state.bySet && allowSets;
-      sorting.value = state.sort;
       groupButtons[0][1].hidden = !allowSets;
       for (const [key,button] of groupButtons) button.setAttribute('aria-pressed',String(state[key]));
       if (nameInput.value !== state.query) nameInput.value = state.query;
@@ -617,34 +609,44 @@ async function start() {
           return counts[0] + counts[1];
         };
         selectedBuffs = state.buffs.split(',').filter(tag => tag && countFor(tag) > 0);
-        if (state.buffSort && !selectedBuffs.includes(state.buffSort.split(':')[0])) {
-          state.buffSort = '';
-        }
         state.buffs = selectedBuffs.join(',');
         const selected = new Set(selectedBuffs);
         const visibleRows = new Set();
-        for (const {button, tag, count, row} of buffChipEls) {
+        const orderIndex = new Map(selectedBuffs.map((tag, index) => [tag, index + 1]));
+        for (const {button, tag, count, order, row} of buffChipEls) {
           const total = countFor(tag);
+          const index = orderIndex.get(tag);
           button.hidden = total === 0;
+          button.className = 'buff-chip' + (index === 1 ? ' is-primary' : '');
           count.textContent = total.toLocaleString('zh-CN');
+          order.textContent = index ? String(index) : '';
+          order.hidden = !index;
           button.setAttribute('aria-pressed', String(selected.has(tag)));
           if (total > 0) visibleRows.add(row);
         }
         for (const row of buffRows) row.hidden = !visibleRows.has(row);
-        const entries = [];
-        for (const tag of selectedBuffs) {
-          entries.push([tag + ':desc', tag + ' ↓'], [tag + ':asc', tag + ' ↑']);
-        }
-        options(buffSort, entries, '不按效果排序');
-        if (!entries.some(([value]) => value === state.buffSort)) state.buffSort = '';
-        buffSort.value = state.buffSort;
-        buffSortLabel.hidden = !selectedBuffs.length;
-        hqSwitch.setAttribute('aria-checked', String(state.hq));
       } else {
         state.buffs = '';
-        state.buffSort = '';
       }
-      sorting.disabled = !!state.buffSort;
+      hqSwitch.setAttribute('aria-checked', String(state.hq));
+      const sortEntries = [];
+      if (consumable && selectedBuffs.length) {
+        const primary = selectedBuffs[0];
+        sortEntries.push(
+          ['buff-desc', `效果 · 降序（${primary}）`],
+          ['buff-asc', `效果 · 升序（${primary}）`],
+        );
+      }
+      sortEntries.push(...Object.entries(sortModes));
+      if (!sortEntries.some(([value]) => value === state.sort)) state.sort = defaultSort;
+      const sortFragment = document.createDocumentFragment();
+      for (const [value, text] of sortEntries) {
+        const option = element('option', text);
+        option.value = value;
+        sortFragment.append(option);
+      }
+      sorting.replaceChildren(sortFragment);
+      sorting.value = state.sort;
       if (furnishing) {
         if (state.category && !inView(Number(state.category), state.view, state.area)) state.category = '';
         if (!state.area && state.category) state.area = state.category === '76' ? 'garden' : 'indoor';
@@ -674,7 +676,7 @@ async function start() {
       for (const [mode, button] of layoutButtons) button.setAttribute('aria-pressed', String(mode === layout));
       const selectedSlots = state.slot.split(',').filter(Boolean);
       const editable = filterKeys.filter(key => !(fashion && key.startsWith('equip')));
-      const active = editable.filter(key => !['area','category','patch','buffSort'].includes(key) && !(key in flagLabels) && state[key]).length;
+      const active = editable.filter(key => !['area','category','patch'].includes(key) && !(key in flagLabels) && state[key]).length;
       const title = unlock ? '解锁筛选' : furnishing ? '摆设筛选' : consumable ? '食药筛选' : '装备筛选';
       let selection = '';
       if (unlock) selection = state.category;
@@ -723,11 +725,11 @@ async function start() {
         && (!selectedBuffs.length || (state.view === 'consumable'
           && selectedBuffs.every(tag => facets.consumableBuffs?.[id]?.values?.[tag])))
         && (!query || String(id).includes(query) || name.toLocaleLowerCase().includes(query)));
-      const buffTag = state.buffSort.split(':')[0];
-      const buffSortActive = consumable && selectedBuffs.includes(buffTag);
+      const buffTag = selectedBuffs[0];
+      const effectSort = consumable && buffTag && (state.sort === 'buff-asc' || state.sort === 'buff-desc');
       const sort = state.sort.replace('-', ''), direction = state.sort.startsWith('-') ? -1 : 1;
-      if (buffSortActive) {
-        const buffDirection = state.buffSort.endsWith(':asc') ? 1 : -1;
+      if (effectSort) {
+        const buffDirection = state.sort === 'buff-asc' ? 1 : -1;
         const buffValue = id => {
           const record = facets.consumableBuffs?.[id];
           const value = record?.values?.[buffTag];
@@ -839,7 +841,7 @@ async function start() {
       if (state.sort !== defaultSort) url.searchParams.set('sort',state.sort);
       if (state.bySet !== (state.view === 'gear')) url.searchParams.set('sets',state.bySet ? '1' : '0');
       if (!state.byPatch) url.searchParams.set('versions','0');
-      if (state.hq) url.searchParams.set('hq','1');
+      if (!state.hq) url.searchParams.set('hq','0');
       for (const key of ['view', ...filterKeys]) if (state[key]) url.searchParams.set(key, state[key]);
       if (page > 1) url.searchParams.set('page', page);
       writeDisplay(url);

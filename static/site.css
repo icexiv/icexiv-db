@@ -154,6 +154,10 @@ td .item-icon {margin-right:8px}
 .buff-chip {display:inline-flex;align-items:center;gap:5px}
 .buff-count {font-size:.68rem;color:var(--dim);font-variant-numeric:tabular-nums}
 .buff-chip[aria-pressed=true] .buff-count {color:inherit;opacity:.8}
+.buff-order {display:none;place-items:center;min-width:1rem;height:1rem;padding:0 3px;border-radius:999px;background:var(--paper);color:var(--accent);font-size:.62rem;line-height:1;font-variant-numeric:tabular-nums}
+.buff-chip[aria-pressed=true] .buff-order {display:inline-grid}
+.buff-chip.is-primary {box-shadow:0 0 0 1px currentColor}
+.buff-hint {font-size:.78rem;color:var(--dim)}
 .buff-controls {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:8px;border-top:1px solid var(--line)}
 .buff-controls label {display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--dim)}
 .buff-controls select {padding:4px 8px;font-size:.82rem}
