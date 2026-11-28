@@ -143,6 +143,9 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
     consumables = {}
     consumables_hq = {}
     consumable_data = {}
+    card_buffs = {}
+    card_buffs_hq = {}
+    card_durations = {}
     buff_counts = {}
     for item in records:
         if category_name(item) not in CONSUMABLE_KINDS:
@@ -155,6 +158,10 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
             consumables_hq[iid] = hq_summary if item["hq"] else summary
             values = _buff_values(buff)
             consumable_data[iid] = {"hq": item["hq"], "values": values}
+            card_buffs[iid] = _buff_card_lines(buff)
+            card_buffs_hq[iid] = _buff_card_lines(buff, hq=True) if item["hq"] else card_buffs[iid]
+            if buff.get("duration"):
+                card_durations[iid] = _format_duration(buff["duration"])
             for tag in values:
                 per_category = buff_counts.setdefault(tag, [0, 0])
                 per_category[0 if item["category"] == 46 else 1] += 1
@@ -173,6 +180,7 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
         "unlocks": unlocks, "portraits": previews, "slots": gear_snapshot.get("slots", {}),
         "jobs": gear_snapshot.get("members", {}), "consumables": consumables,
         "consumablesHq": consumables_hq, "consumableBuffs": consumable_data,
+        "cardBuffs": card_buffs, "cardBuffsHq": card_buffs_hq, "cardDurations": card_durations,
         "buffCounts": buff_counts, "buffGroups": buff_groups,
     })
     emit_json(assets / "index.json", [[
@@ -357,6 +365,27 @@ def _buff_values(buff):
     if buff.get("exp"):
         values[f"经验+{buff['exp']}%"] = [buff["exp"], 0, buff["exp"], 0]
     return values
+
+
+def _buff_card_lines(buff, hq=False):
+    lines = []
+    for stat in buff.get("stats", []):
+        value = stat["hqValue"] if hq else stat["value"]
+        text = stat["name"] + " " + (f"+{value}%" if stat["relative"] else f"+{value}")
+        lines.append([stat["name"], text])
+    for effect in buff.get("restore", []):
+        if "flat" in effect:
+            value = effect.get("hqFlat" if hq else "flat", 0)
+            lines.append(["恢复" + effect["name"], f"{effect['name']} +{value}"])
+        else:
+            value = effect.get("hqPercent" if hq else "percent", 0)
+            lines.append(["恢复" + effect["name"], f"{effect['name']} {value}%"])
+    for cure in buff.get("cures", []):
+        lines.append(["解除" + cure, "解除" + cure])
+    if buff.get("exp"):
+        exp = buff["exp"]
+        lines.append([f"经验+{exp}%", f"经验 +{exp}%"])
+    return lines
 
 
 def _consumable_fields(buff, hq_capable):

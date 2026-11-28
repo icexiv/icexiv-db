@@ -217,6 +217,9 @@ class ItemTests(unittest.TestCase):
             })
             self.assertEqual(filters["buffCounts"]["力量"], [1, 0])
             self.assertEqual(filters["buffGroups"], [["战斗", ["力量"]]])
+            self.assertEqual(filters["cardBuffs"]["1"], [["力量", "力量 +8%"]])
+            self.assertEqual(filters["cardBuffsHq"]["1"], [["力量", "力量 +10%"]])
+            self.assertEqual(filters["cardDurations"]["1"], "30秒")
 
     def test_protocol_preserves_unicode_and_reports_errors(self):
         output = io.StringIO()

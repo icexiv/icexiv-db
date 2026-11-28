@@ -60,6 +60,17 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
             14:{hq:true, values:{'力量':[8,280,10,351]}},
             15:{hq:true, values:{'耐力':[8,100,10,200], '经验+3%':[3,0,3,0]}}
           },
+          cardBuffs:{
+            13:[['耐力','耐力 +8%'],['经验+3%','经验 +3%']],
+            14:[['力量','力量 +8%']],
+            15:[['耐力','耐力 +8%'],['经验+3%','经验 +3%']]
+          },
+          cardBuffsHq:{
+            13:[['耐力','耐力 +10%'],['经验+3%','经验 +3%']],
+            14:[['力量','力量 +10%']],
+            15:[['耐力','耐力 +10%'],['经验+3%','经验 +3%']]
+          },
+          cardDurations:{13:'30分', 14:'30秒', 15:'30分'},
           buffCounts:{'力量':[0,1], '耐力':[2,0], '经验+3%':[2,0]},
           buffGroups:[['战斗',['力量','耐力']], ['经验',['经验+3%']]] } : [
         [1, '甲<script>', 2, gear ? 'https://cdn.example/objects/sha256/ab/cd' : '/generated/hash/icons/12.png', 50, 90, 1, 1, '7.0', 1, 0],
@@ -203,14 +214,24 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       location.search = '?view=consumable&layout=cards&versions=0&sort=id';
       listeners.popstate();
       const foodLink = grid.children[0].children[0].children[0];
-      assert.equal(foodLink.children[1].children[3].textContent, '经验 +3% · 耐力 +8% · 30分');
-      assert.equal(foodLink.children[1].children[3].title, '经验 +3% · 耐力 +8% · 30分');
+      const foodBuffs = foodLink.children[1].children[3];
+      assert.equal(foodBuffs.className, 'card-buffs');
+      assert.equal(foodBuffs.children[0].textContent, '耐力 +8%');
+      assert.equal(foodBuffs.children[1].textContent, '经验 +3%');
+      assert.equal(foodBuffs.children[2].textContent, '30分');
       const medicineLink = grid.children[1].children[0].children[0];
-      assert.equal(medicineLink.children[1].children[3].textContent, '力量 +8% · 30秒');
+      const medicineBuffs = medicineLink.children[1].children[3];
+      assert.equal(medicineBuffs.children[0].textContent, '力量 +8%');
+      assert.equal(medicineBuffs.children[1].textContent, '30秒');
       location.search = '?view=consumable&layout=cards&versions=0&sort=id&hq=1';
       listeners.popstate();
-      assert.equal(grid.children[0].children[0].children[0].children[1].children[3].textContent,
-        '经验 +3% · 耐力 +10% · 30分');
+      assert.equal(grid.children[0].children[0].children[0].children[1].children[3].children[0].textContent,
+        '耐力 +10%');
+      location.search = '?view=consumable&layout=cards&versions=0&sort=id&buffs=耐力';
+      listeners.popstate();
+      const highlighted = grid.children[0].children[0].children[0].children[1].children[3].children;
+      assert.match(highlighted[0].className, /is-selected/);
+      assert.doesNotMatch(highlighted[1].className, /is-selected/);
       location.search = search;
     }
     listeners.popstate();

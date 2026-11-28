@@ -180,6 +180,10 @@ td .item-icon {margin-right:8px}
 .card-body strong,.card-body small:last-child:not(.card-id) {grid-column:1/-1}
 .card-body strong {font-size:.94rem;font-weight:590}
 .card-body small {color:var(--dim);font-size:.8rem}
+.card-buffs {grid-column:1/-1;display:grid;gap:1px;margin-top:2px;min-width:0}
+.card-buff {display:block;max-width:100%;justify-self:start;padding:0 3px;border-radius:4px;color:var(--dim);font-size:.78rem;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card-buff.is-selected {background:var(--selected);color:var(--accent);font-weight:600}
+.card-buff.card-meta {font-size:.72rem;color:var(--dim);font-weight:400}
 .card-body .card-detail {-webkit-line-clamp:2;-webkit-box-orient:vertical;display:-webkit-box;overflow:hidden}
 .card-id {font: .75rem/1.6 ui-monospace,monospace;white-space:nowrap}
 .pagination,.page-links {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}

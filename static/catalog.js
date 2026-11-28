@@ -788,10 +788,18 @@ async function start() {
         const [categoryLabel, group] = categoryOf(category);
         const kind = unlock ? unlocks.get(id) : categoryLabel;
         const levels = inView(category, 'gear') ? `装备等级 ${level}${ilvl == null ? '' : ` · 品级 ${ilvl}`}` : '';
-        const effect = !unlock && group === '药品与食品'
+        const consumable = !unlock && group === '药品与食品';
+        const buffLines = consumable
+          ? (state.hq ? facets.cardBuffsHq?.[id] : facets.cardBuffs?.[id]) || [] : [];
+        const selectedSet = new Set(selectedBuffs);
+        const cardBuffs = buffLines.map(([tag, text]) => ({tag, text, selected: selectedSet.has(tag)}));
+        const duration = consumable ? facets.cardDurations?.[id] || '' : '';
+        const effect = consumable && !cardBuffs.length
           ? (state.hq ? facets.consumablesHq?.[id] : facets.consumables?.[id]) || ''
           : '';
-        fragment.append((cards ? itemCard : itemRow)({id, name, kind, patch, detail: levels || effect, icon, link}));
+        fragment.append((cards ? itemCard : itemRow)({
+          id, name, kind, patch, detail: levels || effect, buffs: cardBuffs, duration, icon, link,
+        }));
         }
         offset = 0;
         remaining -= slice.length;
