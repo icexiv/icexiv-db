@@ -211,6 +211,12 @@ class ItemTests(unittest.TestCase):
             _, catalog = items.prepared_catalog()
             filters = json.loads((root / "static" / catalog["assetPath"] / "filters.json").read_text())
             self.assertEqual(filters["consumables"]["1"], "力量 +8% · 30秒")
+            self.assertEqual(filters["consumablesHq"]["1"], "力量 +10% · 30秒")
+            self.assertEqual(filters["consumableBuffs"]["1"], {
+                "hq": True, "values": {"力量": [8, 280, 10, 351]},
+            })
+            self.assertEqual(filters["buffCounts"]["力量"], [1, 0])
+            self.assertEqual(filters["buffGroups"], [["战斗", ["力量"]]])
 
     def test_protocol_preserves_unicode_and_reports_errors(self):
         output = io.StringIO()

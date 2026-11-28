@@ -147,6 +147,16 @@ td .item-icon {margin-right:8px}
 .gear-band label {display:grid;gap:4px}
 .gear-band input[type=number] {width:5rem;padding:4px 8px}
 .gear-band input:disabled {color:var(--dim);background:var(--rail)}
+.buff-content {display:grid;gap:8px;min-width:0}
+.buff-group {display:grid;grid-template-columns:4.5rem minmax(0,1fr);gap:6px;align-items:start}
+.buff-group-label {font-size:.8rem;color:var(--dim);padding-top:4px}
+.buff-chips {display:flex;flex-wrap:wrap;gap:4px}
+.buff-chip {display:inline-flex;align-items:center;gap:5px}
+.buff-count {font-size:.68rem;color:var(--dim);font-variant-numeric:tabular-nums}
+.buff-chip[aria-pressed=true] .buff-count {color:inherit;opacity:.8}
+.buff-controls {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:8px;border-top:1px solid var(--line)}
+.buff-controls label {display:flex;align-items:center;gap:6px;font-size:.82rem;color:var(--dim)}
+.buff-controls select {padding:4px 8px;font-size:.82rem}
 .results-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:20px 0 8px}
 .results-toolbar #catalog-status {margin:0 0 0 auto;text-align:right}
 .results-toolbar>button,.results-toolbar select {font-size:.85rem;padding:6px 8px}
@@ -281,6 +291,7 @@ footer {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;bord
   td .item-icon {margin-right:2px}
   .gear-panel {padding:0 12px}
   .gear-band {grid-template-columns:1fr;gap:4px}
+  .buff-group {grid-template-columns:1fr}
   .job-line {grid-template-columns:1fr;justify-items:start}
 }
 @media(max-width:38rem) {

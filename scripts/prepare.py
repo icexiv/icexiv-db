@@ -141,19 +141,39 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
             previews[id_] = [image, " · ".join(f"{kind} {len(rows)} 件" for kind, rows in sections.items())]
 
     consumables = {}
+    consumables_hq = {}
+    consumable_data = {}
+    buff_counts = {}
     for item in records:
         if category_name(item) not in CONSUMABLE_KINDS:
             continue
-        buff = consumable_buffs.get(str(item["id"]))
+        iid = str(item["id"])
+        buff = consumable_buffs.get(iid)
         if buff:
-            _, summary, _, _ = _consumable_fields(buff, item["hq"])
-            consumables[str(item["id"])] = summary
+            _, summary, hq_summary, _, _ = _consumable_fields(buff, item["hq"])
+            consumables[iid] = summary
+            consumables_hq[iid] = hq_summary if item["hq"] else summary
+            values = _buff_values(buff)
+            consumable_data[iid] = {"hq": item["hq"], "values": values}
+            for tag in values:
+                per_category = buff_counts.setdefault(tag, [0, 0])
+                per_category[0 if item["category"] == 46 else 1] += 1
         else:
-            consumables[str(item["id"])] = _consumable_summary(item["description"])
+            summary = _consumable_summary(item["description"])
+            consumables[iid] = summary
+            consumables_hq[iid] = summary
+    buff_groups = []
+    for group in BUFF_GROUP_ORDER:
+        tags = [tag for tag in buff_counts if BUFF_TAG_GROUP.get(tag, "抗性/特殊") == group]
+        tags.sort(key=lambda tag: (-sum(buff_counts[tag]), tag))
+        if tags:
+            buff_groups.append([group, tags])
     emit_json(assets / "filters.json", {
         "categories": CATEGORIES, "sets": families, "releaseOrder": releases.get("labels", []),
         "unlocks": unlocks, "portraits": previews, "slots": gear_snapshot.get("slots", {}),
         "jobs": gear_snapshot.get("members", {}), "consumables": consumables,
+        "consumablesHq": consumables_hq, "consumableBuffs": consumable_data,
+        "buffCounts": buff_counts, "buffGroups": buff_groups,
     })
     emit_json(assets / "index.json", [[
         i["id"], i["name"], i["category"], i["icon"], i["equipLevel"],
@@ -188,6 +208,26 @@ def prepare(input_path, *, root=ROOT, emit_json=write_json):
 
 
 CONSUMABLE_KINDS = {"食品", "药品"}
+BUFF_GROUP_ORDER = ["战斗", "生产采集", "恢复与解除", "经验", "抗性/特殊"]
+BUFF_TAG_GROUP = {
+    **{tag: "战斗" for tag in (
+        "力量", "灵巧", "耐力", "智力", "精神", "信仰", "坚韧",
+        "暴击", "直击", "信念", "技能速度", "咏唱速度",
+    )},
+    **{tag: "生产采集" for tag in (
+        "作业精度", "加工精度", "制作力", "获得力", "鉴别力", "采集力",
+    )},
+    **{tag: "恢复与解除" for tag in (
+        "恢复体力", "恢复魔力", "恢复采集力",
+        "解除中毒", "解除失明", "解除沉默", "解除睡眠", "解除麻痹", "解除石化",
+    )},
+    "经验+3%": "经验", "经验+4%": "经验",
+    **{tag: "抗性/特殊" for tag in (
+        "中毒耐性", "减速耐性", "加重耐性", "失明耐性", "止步耐性",
+        "眩晕耐性", "睡眠耐性", "装备损耗耐性", "静寂耐性",
+        "精炼度提升量", "分解技能提升率",
+    )},
+}
 EFFECT_PREFIXES = (
     "持续时间", "取得", "打倒敌人", "（", "(", "效果", "使用后", "使用之后",
     "可以在", "无法在", "对", "发动", "提高", "降低", "增加", "减少", "恢复",
@@ -271,6 +311,54 @@ def _format_restore(effect, hq=False):
     return text
 
 
+def _buff_summary(buff, hq=False):
+    parts = []
+    if buff.get("exp"):
+        parts.append(f"经验 +{buff['exp']}%")
+    stats = buff.get("stats", [])
+    limit = 2 if buff.get("exp") else 3
+    for stat in stats[:limit]:
+        value = stat["hqValue"] if hq else stat["value"]
+        parts.append(f"{stat['name']} " + (f"+{value}%" if stat["relative"] else f"+{value}"))
+    if len(stats) > limit:
+        parts.append(f"等{len(stats)}项")
+    for effect in buff.get("restore", []):
+        if "flat" in effect:
+            value = effect.get("hqFlat" if hq else "flat", 0)
+            parts.append(f"{effect['name']} +{value}")
+        else:
+            value = effect.get("hqPercent" if hq else "percent", 0)
+            parts.append(f"{effect['name']} {value}%")
+    if buff.get("cures"):
+        parts.append("解除" + "、".join(buff["cures"]))
+    duration = _format_duration(buff["duration"]) if buff.get("duration") else ""
+    if duration:
+        parts.append(duration)
+    return " · ".join(parts)
+
+
+def _buff_values(buff):
+    values = {}
+    for stat in buff.get("stats", []):
+        values[stat["name"]] = [
+            stat["value"], stat["max"], stat["hqValue"], stat["hqMax"],
+        ]
+    for effect in buff.get("restore", []):
+        if "flat" in effect:
+            values["恢复" + effect["name"]] = [
+                effect["flat"], 0, effect.get("hqFlat", 0), 0,
+            ]
+        else:
+            values["恢复" + effect["name"]] = [
+                effect["percent"], effect["max"], effect["hqPercent"], effect["hqMax"],
+            ]
+    for cure in buff.get("cures", []):
+        values["解除" + cure] = [1, 0, 1, 0]
+    if buff.get("exp"):
+        values[f"经验+{buff['exp']}%"] = [buff["exp"], 0, buff["exp"], 0]
+    return values
+
+
 def _consumable_fields(buff, hq_capable):
     rows = []
     duration = _format_duration(buff["duration"]) if buff.get("duration") else ""
@@ -287,25 +375,8 @@ def _consumable_fields(buff, hq_capable):
     if buff.get("cures"):
         rows.append(["解除状态", "、".join(buff["cures"]), ""])
 
-    parts = []
-    if buff.get("exp"):
-        parts.append(f"经验 +{buff['exp']}%")
-    stats = buff.get("stats", [])
-    limit = 2 if buff.get("exp") else 3
-    for stat in stats[:limit]:
-        parts.append(f"{stat['name']} " + (f"+{stat['value']}%" if stat["relative"] else f"+{stat['value']}"))
-    if len(stats) > limit:
-        parts.append(f"等{len(stats)}项")
-    for effect in buff.get("restore", []):
-        value = f"+{effect['flat']}" if "flat" in effect else f"{effect['percent']}%"
-        parts.append(f"{effect['name']} {value}")
-    if buff.get("cures"):
-        parts.append("解除" + "、".join(buff["cures"]))
-    if duration:
-        parts.append(duration)
-
     has_hq = bool(hq_capable) and any(row[2] and row[2] != row[1] for row in rows)
-    return rows, " · ".join(parts), has_hq, duration
+    return rows, _buff_summary(buff), _buff_summary(buff, hq=True), has_hq, duration
 
 
 def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
@@ -320,7 +391,7 @@ def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
     )
     buff_rows, buff_summary, buff_has_hq = [], "", False
     if buff:
-        buff_rows, buff_summary, buff_has_hq, buff_duration = _consumable_fields(buff, item["hq"])
+        buff_rows, buff_summary, _, buff_has_hq, buff_duration = _consumable_fields(buff, item["hq"])
         if buff_rows:
             if buff_duration:
                 duration = buff_duration
