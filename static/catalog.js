@@ -631,11 +631,7 @@ async function start() {
       hqSwitch.setAttribute('aria-checked', String(state.hq));
       const sortEntries = [];
       if (consumable && selectedBuffs.length) {
-        const primary = selectedBuffs[0];
-        sortEntries.push(
-          ['buff-desc', `效果 · 降序（${primary}）`],
-          ['buff-asc', `效果 · 升序（${primary}）`],
-        );
+        sortEntries.push(...Object.entries(effectSortModes));
       }
       sortEntries.push(...Object.entries(sortModes));
       if (!sortEntries.some(([value]) => value === state.sort)) state.sort = defaultSort;
@@ -725,14 +721,13 @@ async function start() {
         && (!selectedBuffs.length || (state.view === 'consumable'
           && selectedBuffs.every(tag => facets.consumableBuffs?.[id]?.values?.[tag])))
         && (!query || String(id).includes(query) || name.toLocaleLowerCase().includes(query)));
-      const buffTag = selectedBuffs[0];
-      const effectSort = consumable && buffTag && (state.sort === 'buff-asc' || state.sort === 'buff-desc');
+      const effectSort = consumable && selectedBuffs.length && (state.sort === 'buff-asc' || state.sort === 'buff-desc');
       const sort = state.sort.replace('-', ''), direction = state.sort.startsWith('-') ? -1 : 1;
       if (effectSort) {
         const buffDirection = state.sort === 'buff-asc' ? 1 : -1;
-        const buffValue = id => {
+        const buffValue = (id, tag) => {
           const record = facets.consumableBuffs?.[id];
-          const value = record?.values?.[buffTag];
+          const value = record?.values?.[tag];
           if (!value) return null;
           const hq = state.hq && record.hq;
           const cap = hq ? value[3] : value[1];
@@ -740,11 +735,14 @@ async function start() {
           return cap || raw || 0;
         };
         results.sort((a,b) => {
-          const x = buffValue(a[0]), y = buffValue(b[0]);
-          if (x == null && y == null) return a[0]-b[0];
-          if (x == null) return 1;
-          if (y == null) return -1;
-          return buffDirection * (x - y) || a[0]-b[0];
+          for (const tag of selectedBuffs) {
+            const x = buffValue(a[0], tag), y = buffValue(b[0], tag);
+            if (x === y) continue;
+            if (x == null) return 1;
+            if (y == null) return -1;
+            return buffDirection * (x - y);
+          }
+          return a[0]-b[0];
         });
       } else if (state.sort !== 'id') results.sort((a,b) => {
         let cmp;

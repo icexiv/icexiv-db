@@ -9,7 +9,8 @@ class Element {
   append(...children) { this.children.push(...children); }
   before(node) { node.preceding = this.preceding; this.preceding = node; }
   after(node) { this.following = node; }
-  setAttribute() {}
+  setAttribute(name, value) { (this.attributes ??= {})[name] = value; }
+  getAttribute(name) { return this.attributes?.[name] ?? null; }
   addEventListener(name, callback) { this.events[name] = callback; }
   replaceChildren(fragment) { this.children = fragment.tag === 'fragment' ? fragment.children : [fragment]; }
 }
@@ -187,6 +188,7 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       const [powerChip, staminaChip] = combatRow.children[1].children;
       const expChip = expRow.children[1].children[0];
       const hqSwitch = buffControls.children[1];
+      assert.equal(hqSwitch.getAttribute('aria-checked'), 'true');
       assert.equal(buffControls.children[0].textContent, '选中顺序即排序优先级');
       assert.equal(combatRow.children[1].children.length, 2);
       assert.equal(staminaChip.children[1].textContent, '2');
@@ -206,6 +208,9 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       expChip.events.click();
       assert.equal(rows.children.length, 2);
       assert.equal(expChip.children[2].textContent, '2');
+      location.search = `?view=consumable&layout=list&versions=0&sort=buff-desc&buffs=${encodeURIComponent('经验+3%,耐力')}`;
+      listeners.popstate();
+      assert.deepEqual(rows.children.map(r => r.children[1].children[2].textContent), ['食物2','食物']);
       location.search = '?view=consumable&layout=list&versions=0&sort=buff-asc&buffs=耐力';
       listeners.popstate();
       assert.deepEqual(rows.children.map(r => r.children[1].children[2].textContent), ['食物','食物2']);
@@ -215,6 +220,7 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       assert.equal(new URLSearchParams(location.search).get('sort'), null);
       hqSwitch.events.click();
       assert.equal(new URLSearchParams(location.search).get('hq'), '0');
+      assert.equal(hqSwitch.getAttribute('aria-checked'), 'false');
       location.search = '?view=consumable&layout=cards&versions=0&sort=id';
       listeners.popstate();
       const foodLink = grid.children[0].children[0].children[0];
