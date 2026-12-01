@@ -228,34 +228,14 @@ fn item(source: String, index: Int) -> Block {
         ]
     };
 
-    let model_url = assets.model_manifest(id);
-    let with_model = if model_url != "" && record.get("hasModel").as_bool(false) {
+    let preview_spec = record.get("previewSpec").as_string("");
+    if preview_spec != "" && assets.manifest() != "" {
         [
             #with_music
-            #game.model_viewer(model_url)
+            #game.preview(preview_spec)
         ]
     } else {
         with_music
-    };
-
-    let action_url = assets.action_manifest(id);
-    let with_action = if action_url != "" && record.get("hasAction").as_bool(false) {
-        [
-            #with_model
-            #game.action_viewer(action_url)
-        ]
-    } else {
-        with_model
-    };
-
-    let customize_url = assets.customize_manifest(id);
-    if customize_url != "" && record.get("hasCustomize").as_bool(false) {
-        [
-            #with_action
-            #game.customize_viewer(customize_url)
-        ]
-    } else {
-        with_action
     }
 }
 

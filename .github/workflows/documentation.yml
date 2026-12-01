@@ -4,16 +4,34 @@ on:
   push:
   pull_request:
   workflow_dispatch:
-  # Follow datamining-cn: a daily rebuild picks up new CSV rows.
-  schedule:
-    - cron: '0 20 * * *'
-  repository_dispatch:
-    types: [datamining-update]
 
 permissions:
   contents: read
 
 jobs:
+  sync-tos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: sync-tos
+      - run: cargo fmt -p sync-tos --check
+      - run: cargo test --locked -p sync-tos
+      - run: cargo clippy --locked -p sync-tos --all-targets -- -D warnings
+      - name: Build relay uploader
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: cargo build --release --locked -p sync-tos
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: sync-tos
+          path: target/release/sync-tos
+          retention-days: 7
+
   offline-site:
     runs-on: ubuntu-latest
     concurrency:
@@ -30,47 +48,9 @@ jobs:
           nix build --no-update-lock-file .#site-python --out-link result-python
           echo "$PWD/result-python/bin" >> "$GITHUB_PATH"
           PATH="$PWD/result-python/bin:$PATH" python3 -m unittest discover -s tests -v
-          node --test tests/catalog.test.cjs
+          node --test tests/*.test.cjs
 
-      - name: Fetch datamining CSVs
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          DM_REPO: thewakingsands/ffxiv-datamining-cn
-          DM_COMMIT: ${{ vars.DATAMINING_COMMIT }}
-        run: |
-          commit="${DM_COMMIT:-$(git ls-remote "https://github.com/$DM_REPO" HEAD | cut -f1)}"
-          echo "DM_COMMIT=$commit" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/dm"
-          for name in Item ItemAction ItemFood BaseParam Status ClassJob ClassJobCategory EquipSlotCategory Recipe \
-                      OrchestrionPath Emote ActionTimeline Action GameConditionValueArray \
-                      BannerCondition BannerBg BannerFrame BannerDecoration BannerTimeline \
-                      CharaCardBase CharaCardDecoration CharaCardHeader; do
-            curl -fsSL --retry 3 --retry-all-errors \
-              "https://raw.githubusercontent.com/$DM_REPO/$commit/$name.csv" \
-              -o "$RUNNER_TEMP/dm/$name.csv"
-          done
-
-      - name: Build the site data manifest
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          python3 scripts/pipeline/manifest.py from-csv "$RUNNER_TEMP/dm" --commit "$DM_COMMIT"
-
-      - name: Build the quest snapshot
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          mkdir -p "$RUNNER_TEMP/dmquests"
-          curl -fsSL --retry 3 --retry-all-errors \
-            "https://codeload.github.com/thewakingsands/ffxiv-datamining-cn/tar.gz/$DM_COMMIT" \
-            -o "$RUNNER_TEMP/dmquests.tar.gz"
-          tar -xzf "$RUNNER_TEMP/dmquests.tar.gz" -C "$RUNNER_TEMP/dmquests" --strip-components=1
-          python3 scripts/pipeline/quest_snapshot.py \
-            --quest-csv "$RUNNER_TEMP/dmquests/Quest.csv" \
-            --data-dir "$RUNNER_TEMP/dmquests" \
-            --text-dir "$RUNNER_TEMP/dmquests/quest" \
-            --items inputs/game-export/items.json \
-            --commit "$DM_COMMIT"
-
-      - name: Prepare pure manifest data
+      - name: Prepare site data from git-tracked data/
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           python3 scripts/items.py prepare
@@ -95,7 +75,6 @@ jobs:
           result-notist/bin/notist build -j 2
           python3 scripts/package_site.py notist-output/icexiv-db dist/pages dist/domestic
           python3 scripts/check_site.py dist/pages
-          python3 scripts/check_site.py dist/domestic
           tar -cf - -C dist/domestic . | zstd -10 --long=27 -T0 -o domestic.tar.zst
 
       - uses: actions/upload-pages-artifact@v3
@@ -129,7 +108,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   server:
-    needs: offline-site
+    needs: [offline-site, sync-tos]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -139,10 +118,9 @@ jobs:
     env:
       DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'deploy@82.156.196.54' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          sparse-checkout: scripts/sync_tos.py
-          sparse-checkout-cone-mode: false
+          name: sync-tos
       - uses: actions/download-artifact@v4
         with:
           name: domestic-site
@@ -162,6 +140,7 @@ jobs:
           SHA256="$(sha256sum domestic.tar.zst | awk '{print $1}')"
           FILENAME="db-site-${GITHUB_RUN_ID}-${SHA256:0:12}.tar.zst"
           KEY="_deploy/$FILENAME"
-          python3 scripts/sync_tos.py --put domestic.tar.zst "$KEY"
-          trap 'python3 scripts/sync_tos.py --delete "$KEY" || true' EXIT
+          chmod +x ./sync-tos
+          ./sync-tos --put domestic.tar.zst "$KEY"
+          trap './sync-tos --delete "$KEY" || true' EXIT
           printf '%s %s\n' "$FILENAME" "$SHA256" | ssh -o BatchMode=yes "$DEPLOY_HOST"

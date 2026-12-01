@@ -1,5 +1,5 @@
 // Single runtime asset resolver: maps per-kind game-assets bases to URLs.
-// Expects site-assets JSON with per-kind bases: { icons, portraits, orchestrion, models }.
+// Expects #site-assets JSON: { icons, portraits, orchestrion, index, blobs, vfsRoot? }.
 let cached;
 
 function defaultRoot() {
@@ -8,19 +8,23 @@ function defaultRoot() {
 
 export function siteAssets() {
   if (cached !== undefined) return cached;
-  const node = document.querySelector('#site-assets');
+  const node = typeof document !== 'undefined' ? document.querySelector('#site-assets') : null;
   cached = node ? JSON.parse(node.textContent) : null;
   return cached;
 }
 
-export function resolveAsset(logicalPath, assetRoot) {
+export function resetSiteAssetsCache() {
+  cached = undefined;
+}
+
+export function resolveAsset(logicalPath, assetRoot, assetsOverride) {
   if (!logicalPath) return '';
   if (/^https?:\/\//.test(logicalPath)) return logicalPath;
   const root = assetRoot || defaultRoot();
   if (logicalPath.startsWith('/')) {
     return new URL(logicalPath.replace(/^\/+/, ''), root).href;
   }
-  const assets = siteAssets();
+  const assets = assetsOverride ?? siteAssets();
   if (!assets) return '';
   const slash = logicalPath.indexOf('/');
   if (slash <= 0) return '';

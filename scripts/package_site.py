@@ -5,9 +5,11 @@ import sys
 from pathlib import Path
 
 CN_ASSETS = Path(__file__).resolve().parents[1] / "ops/cn"
-LEGAL = """<p><a href="https://beian.miit.gov.cn/">京ICP备2026077264号-1</a> ·
-<a href="https://beian.mps.gov.cn/#/query/webSearch?code=11010502064164"><img src="/police-beian.png" width="16" height="16" alt=""> 京公网安备11010502064164号</a></p>"""
-TRACKER = '<script defer src="/_analytics/tracker.js" referrerpolicy="no-referrer"></script>'
+BEIAN_ICON = "police-beian.png"
+TRACKER_SCRIPT = "_analytics/tracker.js"
+LEGAL = f"""<p><a href="https://beian.miit.gov.cn/">京ICP备2026077264号-1</a> ·
+<a href="https://beian.mps.gov.cn/#/query/webSearch?code=11010502064164"><img src="/{BEIAN_ICON}" width="16" height="16" alt=""> 京公网安备11010502064164号</a></p>"""
+TRACKER = f'<script defer src="/{TRACKER_SCRIPT}" referrerpolicy="no-referrer"></script>'
 
 
 def package(source, pages, domestic):
@@ -18,6 +20,9 @@ def package(source, pages, domestic):
     for target in (pages, domestic):
         shutil.copytree(source, target)
     shutil.copytree(CN_ASSETS, domestic, dirs_exist_ok=True)
+    for asset in (BEIAN_ICON, TRACKER_SCRIPT):
+        if not (domestic / asset).is_file():
+            raise ValueError(f"Missing domestic site asset: {asset}")
     for page in domestic.rglob("*.html"):
         rel = page.relative_to(domestic)
         html = page.read_text()

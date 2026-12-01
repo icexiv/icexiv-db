@@ -6,6 +6,22 @@ serve-assets port="8015":
       --header "Access-Control-Allow-Origin: *" \
       --header "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges"
 
-# Sync game-assets/{models,orchestrion} to Volcengine TOS (models gzipped in memory, orchestrion raw)
+# Program 1 (db-data, Python): fetch latest datamining-cn CSVs and rebuild data/
+update-data *args:
+    python3 -m scripts.db_data fetch {{args}}
+
+# Program 2 (db-assets, Rust): extract/migrate/verify game-assets/ from data/ + local SqPack
+db-assets *args:
+    cargo run --release --locked -p db-assets -- {{args}}
+
+# Verify game-assets/manifest.json, CoW B+Tree index/, and blobs/
+verify-assets *args:
+    cargo run --release --locked -p db-assets -- verify {{args}}
+
+# Prepare site build shards from data/ into content/.data/ and static/generated/
+prepare:
+    python3 scripts/items.py prepare
+
+# Sync game-assets/{blobs,index,icons,portraits,orchestrion,manifest.json} to Volcengine TOS
 sync-tos *args:
-    python3 scripts/sync_tos.py {{args}}
+    cargo run --release --locked -p sync-tos -- {{args}}

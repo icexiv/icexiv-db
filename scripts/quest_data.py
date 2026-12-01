@@ -154,10 +154,10 @@ def graph_for(quest, by_id, prev, next_ids, series_rows, series_index):
     }
 
 
-def prepare_quests(*, root, records, emit_json):
-    source_path = root / "sources/quests.json"
+def prepare_quests(*, root, records, emit_json, data_dir=None):
+    source_path = (Path(data_dir) / "quests.json") if data_dir is not None else (root / "data/quests.json")
     if not source_path.is_file():
-        print("skip quests (missing sources/quests.json)")
+        print(f"skip quests (missing {source_path})")
         return None
 
     snapshot = json.loads(source_path.read_text(encoding="utf-8"))

@@ -1,0 +1,165 @@
+mod args;
+mod btree;
+mod cas;
+mod data;
+mod media;
+mod ops;
+mod paths;
+mod shpk;
+mod sqpack;
+mod ui;
+mod vfs;
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use anyhow::{Context, Result};
+use clap::Parser;
+
+use crate::args::{Args, Command, ExtractArgs, ExtractKind};
+
+fn main() -> std::process::ExitCode {
+    let args = Args::parse();
+    let ui = ui::Ui::new(args.no_progress);
+    ui.init_tracing();
+
+    let result = (|| -> Result<()> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let cancel_sig = Arc::clone(&cancel);
+                tokio::select! {
+                    result = run(args, cancel, &ui) => result,
+                    signal = tokio::signal::ctrl_c() => {
+                        cancel_sig.store(true, Ordering::Relaxed);
+                        signal.context("install Ctrl-C handler")?;
+                        anyhow::bail!("Interrupted");
+                    }
+                }
+            })
+    })();
+
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            ui.abort();
+            tracing::error!(error = %format!("{error:#}"), "db-assets failed");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(args: Args, cancel: Arc<AtomicBool>, ui: &ui::Ui) -> Result<()> {
+    match args.command {
+        Command::Extract(extract) => run_extract(extract, args.jobs, ui).await,
+        Command::Verify(verify) => {
+            ui.begin(&format!("db-assets verify ({} workers)", args.jobs));
+            let report =
+                ops::run_verify(verify.assets, verify.verify_blobs, args.jobs, cancel, ui).await?;
+            ui.finish(&format!(
+                "{} paths · {} blobs verified",
+                report.entries, report.unique_blobs
+            ));
+            Ok(())
+        }
+        Command::Gc(gc) => {
+            ui.begin(if gc.dry_run {
+                "db-assets gc (dry-run)"
+            } else {
+                "db-assets gc"
+            });
+            let report = ops::run_gc(gc.assets, gc.dry_run, ui).await?;
+            ui.finish(&format!(
+                "removed {} nodes · {} blobs ({})",
+                report.removed_nodes,
+                report.removed_blobs,
+                indicatif::HumanBytes(report.reclaimed_bytes)
+            ));
+            Ok(())
+        }
+    }
+}
+
+async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> {
+    let kinds = args.resolved_kinds();
+    let need_quests = kinds.contains(&ExtractKind::Icons);
+
+    ui.begin(&format!("db-assets extract ({jobs} workers)"));
+
+    let load_stage = ui.stage("load", None, 0);
+    load_stage.set_detail("reading data/ manifests & opening SqPack");
+    let data_dir = args.data.clone();
+    let (items, quests) = tokio::task::spawn_blocking(move || -> Result<_> {
+        let items = data::load_items(&data_dir)?;
+        let quests = if need_quests {
+            Some(data::load_quests(&data_dir)?)
+        } else {
+            None
+        };
+        Ok((items, quests))
+    })
+    .await
+    .context("data loader panicked")??;
+    let sqpack = sqpack::open_sqpack(&args.game).await?;
+    let quest_info = quests
+        .as_ref()
+        .map(|q| format!(" · {} quests", q.quests.len()))
+        .unwrap_or_default();
+    load_stage.finish(format!("{} items{quest_info}", items.items.len()));
+
+    for kind in kinds {
+        match kind {
+            ExtractKind::Icons => {
+                let ids = data::collect_icon_ids(&items, quests.as_ref().unwrap());
+                media::extract_icons(Arc::clone(&sqpack), &args.assets, ids, jobs, args.force, ui)
+                    .await?;
+            }
+            ExtractKind::Portraits => {
+                let ids = data::collect_portrait_ids(&items);
+                media::extract_portraits(
+                    Arc::clone(&sqpack),
+                    &args.assets,
+                    ids,
+                    jobs,
+                    args.force,
+                    ui,
+                )
+                .await?;
+            }
+            ExtractKind::Orchestrion => {
+                let tracks = data::collect_orchestrion_tracks(&items);
+                media::extract_orchestrion(
+                    Arc::clone(&sqpack),
+                    &args.assets,
+                    tracks,
+                    jobs,
+                    args.force,
+                    ui,
+                )
+                .await?;
+            }
+            ExtractKind::Vfs => {
+                let game_version = match &args.game_version {
+                    Some(v) => v.clone(),
+                    None => sqpack::read_game_version(&args.game)?,
+                };
+                vfs::extract_vfs(
+                    Arc::clone(&sqpack),
+                    &args.assets,
+                    &items,
+                    game_version,
+                    jobs,
+                    ui,
+                )
+                .await?;
+            }
+        }
+    }
+
+    ui.finish("extract complete");
+    Ok(())
+}

@@ -7,6 +7,7 @@ resolver configuration at ``notist serve`` / ``notist build`` time via ``scripts
 import hashlib
 import json
 import os
+import re
 import subprocess
 
 if __package__:
@@ -27,14 +28,7 @@ def _build_runtime_assets(root):
     bases = dict(media.bases)
     if not media.enabled:
         return bases, None
-
-    site_assets = dict(bases)
-    if bases.get("models"):
-        actions = _read_source(root, "sources/action-library.json")
-        if actions and actions.get("actors"):
-            site_assets["actionActors"] = dict(actions["actors"])
-            site_assets["actionDefault"] = "-".join(map(str, actions["default"]))
-    return bases, site_assets
+    return bases, dict(bases)
 
 
 def _asset_rev(root):

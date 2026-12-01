@@ -2,8 +2,7 @@
 /dist/
 /notist-output/
 /target/
-/tools/game-export/target
-/tools/renderer-probe/target
+/tools/*/target/
 /result
 /result-*
 .env

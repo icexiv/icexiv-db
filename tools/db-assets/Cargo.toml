@@ -1,0 +1,26 @@
+[package]
+name = "db-assets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+hex = "0.4"
+icexiv-data = { git = "https://github.com/icexiv/icexiv-data.git", rev = "2cfeebe17846ffd6ef5a49ab3d7eb637efc3c310", features = ["local"] }
+image = { version = "0.25", default-features = false, features = ["webp"] }
+indicatif = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "signal", "sync", "time"] }
+tracing = "0.1"
+tracing-indicatif = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"

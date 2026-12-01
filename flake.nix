@@ -45,7 +45,6 @@
           sitePython = pkgs.python3;
           mkSite =
             {
-              gameExport,
               assetsSource ? "disabled",
             }:
             pkgs.stdenvNoCC.mkDerivation {
@@ -60,7 +59,7 @@
                   ./static
                   ./modules
                   ./scripts
-                  ./sources
+                  ./data
                 ];
               };
               nativeBuildInputs = [
@@ -69,8 +68,6 @@
               ];
               buildPhase = ''
                 runHook preBuild
-                mkdir -p inputs
-                cp -r ${gameExport} inputs/game-export
                 python3 scripts/items.py prepare
                 GAME_ASSETS_SOURCE=${pkgs.lib.escapeShellArg assetsSource} notist build
                 python3 scripts/check_site.py notist-output/icexiv-db
@@ -114,7 +111,9 @@
                     ./ops/cn
                     ./static/assets.js
                     ./static/catalog.js
+                    ./static/game-tables.js
                     ./static/item-list.js
+                    ./static/vfs-source.js
                   ];
                 };
               }
@@ -123,7 +122,7 @@
                 chmod -R u+w source
                 cd source
                 python3 -m unittest discover -s tests -v
-                node --test tests/catalog.test.cjs
+                node --test tests/*.test.cjs
                 touch "$out"
               '';
           formatter = pkgs.writeShellScriptBin "icexiv-db-fmt" ''

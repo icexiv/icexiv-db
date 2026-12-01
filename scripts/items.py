@@ -24,12 +24,12 @@ category_name = _loader.category_name
 write_response = _extension.write_response
 
 
-def load_export(directory):
-    return _loader.load_export(directory, root=ROOT)
+def load_data(directory):
+    return _loader.load_data(directory, root=ROOT)
 
 
-def catalog_metadata(export, digest, count):
-    return _loader.catalog_metadata(export, digest, count, root=ROOT)
+def catalog_metadata(manifest, digest, count):
+    return _loader.catalog_metadata(manifest, digest, count, root=ROOT)
 
 
 def prepared_quests():
@@ -40,18 +40,18 @@ def prepared_catalog():
     return _loader.prepared_catalog(root=ROOT)
 
 
-def prepare(input_path):
-    return _prepare.prepare(input_path, root=ROOT, emit_json=write_json)
+def prepare(input_path=None):
+    return _prepare.prepare(input_path or (ROOT / "data"), root=ROOT, emit_json=write_json)
 
 
-def extend(request, input_path, limit=None, *, state=None):
-    return _extension.extend(request, input_path, limit, state=state, root=ROOT)
+def extend(request, input_path=None, limit=None, *, state=None):
+    return _extension.extend(request, input_path or (ROOT / "data"), limit, state=state, root=ROOT)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "extension"])
-    parser.add_argument("--input", type=Path, default=ROOT / "inputs/game-export")
+    parser.add_argument("--input", type=Path, default=ROOT / "data")
     parser.add_argument("--limit", type=int, help="Limit generated pages for profiling only")
     args = parser.parse_args()
     if args.action == "extension":

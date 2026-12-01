@@ -21,36 +21,43 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 8015
-ASSET_KINDS = ("icons", "portraits", "orchestrion", "models")
+ASSET_KINDS = ("icons", "portraits", "orchestrion", "index", "blobs", "manifest")
 
 CDN_ORIGIN = "https://cdn.icexiv.top"
 
 # Named asset profiles selectable via `GAME_ASSETS_SOURCE=<name>` (or pass an `https://...` URL directly).
-# Any individual kind can also be overridden via `GAME_ASSETS_{ICONS,PORTRAITS,ORCHESTRION,MODELS}_BASE`.
+# Any individual kind can also be overridden via `GAME_ASSETS_{ICONS,PORTRAITS,ORCHESTRION,INDEX,BLOBS,MANIFEST}_BASE`.
 PROFILES = {
     "disabled": {
         "icons": "",
         "portraits": "",
         "orchestrion": "",
-        "models": "",
+        "index": "",
+        "blobs": "",
+        "manifest": "",
     },
     "local": {
         "icons": f"http://127.0.0.1:{PORT}/icons",
         "portraits": f"http://127.0.0.1:{PORT}/portraits",
         "orchestrion": f"http://127.0.0.1:{PORT}/orchestrion",
-        "models": f"http://127.0.0.1:{PORT}/models",
+        "index": f"http://127.0.0.1:{PORT}/index",
+        "blobs": f"http://127.0.0.1:{PORT}/blobs",
+        "manifest": f"http://127.0.0.1:{PORT}/manifest.json",
     },
     "prod": {
         "icons": f"{CDN_ORIGIN}/icons",
         "portraits": f"{CDN_ORIGIN}/portraits",
         "orchestrion": f"{CDN_ORIGIN}/orchestrion",
-        "models": f"{CDN_ORIGIN}/models",
+        "index": f"{CDN_ORIGIN}/index",
+        "blobs": f"{CDN_ORIGIN}/blobs",
+        "manifest": f"{CDN_ORIGIN}/manifest.json",
     },
 }
 
 SDK_FILES = (
     "component.js",
     "icexiv-viewport.js",
+    "scene-graph.js",
     "icexiv-controls.js",
     "icexiv-timeline.js",
     "icexiv_renderer.js",
@@ -58,7 +65,7 @@ SDK_FILES = (
 )
 EFFECT_SDK = ("effects/icexiv_effects.js", "effects/icexiv_effects_bg.wasm", "effects/effect-worker.js")
 DISABLED_VALUES = {"disabled", "none", "off", "false", "0"}
-KEY_PATTERN = re.compile(r"(icons|portraits|orchestrion|models)/[A-Za-z0-9_./-]+")
+KEY_PATTERN = re.compile(r"(icons|portraits|orchestrion|index|blobs)/[A-Za-z0-9_./-]+")
 
 
 def file_hash(path):
@@ -86,6 +93,9 @@ def install_sdk(archive, sdk_hash, dest=None):
     dest.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:gz") as tar:
         for name in SDK_FILES + EFFECT_SDK:
+            if name == "scene-graph.js" and "package/pkg/scene-graph.js" not in tar.getnames():
+                if b"./scene-graph.js" not in (dest / "icexiv-viewport.js").read_bytes():
+                    continue  # pinned SDK without the graph module
             member = tar.getmember("package/pkg/" + name)
             if not member.isfile():
                 raise ValueError(f"expected regular SDK file {name}")
@@ -141,7 +151,10 @@ class Media:
             local_url = os.getenv("GAME_ASSETS_LOCAL_URL", "").strip().rstrip("/")
             if local_url:
                 self.base = _validate_base_url(local_url)
-                defaults = {kind: f"{self.base}/{kind}" for kind in ASSET_KINDS}
+                defaults = {
+                    kind: (f"{self.base}/manifest.json" if kind == "manifest" else f"{self.base}/{kind}")
+                    for kind in ASSET_KINDS
+                }
             else:
                 self.base = f"http://127.0.0.1:{PORT}"
                 defaults = dict(PROFILES["local"])
@@ -155,7 +168,10 @@ class Media:
         else:
             self.mode = "remote"
             self.base = _validate_remote_url(raw_source)
-            defaults = {kind: f"{self.base}/{kind}" for kind in ASSET_KINDS}
+            defaults = {
+                kind: (f"{self.base}/manifest.json" if kind == "manifest" else f"{self.base}/{kind}")
+                for kind in ASSET_KINDS
+            }
 
         self.bases = {}
         for kind in ASSET_KINDS:

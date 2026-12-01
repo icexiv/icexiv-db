@@ -1,0 +1,738 @@
+use std::{
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use anyhow::{Context, Result};
+use icexiv_data::{
+    avfx::Avfx,
+    imc::Imc,
+    mdl::Mdl,
+    mtrl::Mtrl,
+    sgb::{DependencyKind, Sgb},
+};
+use tokio::task::JoinSet;
+
+use crate::{
+    btree,
+    cas::{self, Manifest},
+    data::{ItemsDoc, PreviewSpec},
+    paths::{material_paths, normalize_game_ref},
+    shpk,
+    sqpack::{SharedSqPack, read_optional},
+    ui::Ui,
+};
+
+const SHARED_TABLES: &[&str] = &[
+    "chara/xls/weapontype/attach.wtd",
+    "chara/xls/animation/paploadtable.plt",
+    "chara/base_material/stainingtemplate.stm",
+    "chara/base_material/stainingtemplate_gud.stm",
+    "chara/xls/charamake/human.cmp",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ImcConsumer {
+    variant: u16,
+    part_bit: u8,
+    vfx_template: Option<String>,
+    models: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Work {
+    Raw(String),
+    Sgb(String),
+    Mdl {
+        path: String,
+        variant: Option<u16>,
+    },
+    MtrlCandidates(Vec<String>),
+    Avfx(String),
+    Imc {
+        path: String,
+        consumers: Vec<ImcConsumer>,
+    },
+}
+
+impl Work {
+    fn display_label(&self) -> String {
+        match self {
+            Work::Raw(p) => format!("raw   {p}"),
+            Work::Sgb(p) => format!("sgb   {p}"),
+            Work::Mdl { path, .. } => format!("mdl   {path}"),
+            Work::MtrlCandidates(cands) => {
+                format!("mtrl  {}", cands.first().map(String::as_str).unwrap_or(""))
+            }
+            Work::Avfx(p) => format!("avfx  {p}"),
+            Work::Imc { path, .. } => format!("imc   {path}"),
+        }
+    }
+}
+
+struct CrawlState {
+    sqpack: SharedSqPack,
+    assets_dir: PathBuf,
+    extracted: Mutex<BTreeMap<String, String>>,
+    mdl_materials: Mutex<HashMap<String, Vec<String>>>,
+    blobs_written: AtomicUsize,
+}
+
+impl CrawlState {
+    /// Store bytes in CAS (compacting `.shpk` canonically) and record `path -> sha256`.
+    async fn store_asset(&self, path: &str, bytes: Vec<u8>) -> Result<String> {
+        let key = normalize_game_ref(path);
+        let assets_dir = self.assets_dir.clone();
+        let is_shpk = key.ends_with(".shpk");
+        let path_owned = key.clone();
+        let (sha, wrote) = tokio::task::spawn_blocking(move || -> Result<(String, bool)> {
+            let final_bytes = if is_shpk {
+                shpk::compact_shpk(&bytes).with_context(|| format!("compact SHPK {path_owned}"))?
+            } else {
+                bytes
+            };
+            cas::put_blob(&assets_dir, &final_bytes)
+        })
+        .await
+        .context("CAS write worker panicked")??;
+
+        if wrote {
+            self.blobs_written.fetch_add(1, Ordering::Relaxed);
+        }
+        self.extracted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, sha.clone());
+        Ok(sha)
+    }
+
+    fn already_stored(&self, path: &str) -> bool {
+        self.extracted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(path)
+    }
+}
+
+pub async fn extract_vfs(
+    sqpack: SharedSqPack,
+    assets_dir: &Path,
+    items: &ItemsDoc,
+    game_version: String,
+    jobs: usize,
+    ui: &Ui,
+) -> Result<()> {
+    let initial = build_seed_work(items);
+    let mut seen: HashSet<Work> = HashSet::with_capacity(initial.len() * 4);
+    let mut queue = VecDeque::with_capacity(initial.len());
+    for item in initial {
+        if seen.insert(item.clone()) {
+            queue.push_back(item);
+        }
+    }
+
+    let state = Arc::new(CrawlState {
+        sqpack,
+        assets_dir: assets_dir.to_path_buf(),
+        extracted: Mutex::new(BTreeMap::new()),
+        mdl_materials: Mutex::new(HashMap::new()),
+        blobs_written: AtomicUsize::new(0),
+    });
+
+    let stage = ui.stage("vfs", Some(queue.len() as u64), jobs);
+    let mut set: JoinSet<Result<Vec<Work>>> = JoinSet::new();
+
+    while !queue.is_empty() || !set.is_empty() {
+        while set.len() < jobs {
+            let Some(work) = queue.pop_front() else {
+                break;
+            };
+            let state = Arc::clone(&state);
+            let stage = stage.clone();
+            set.spawn(async move {
+                let _guard = stage.track(work.display_label());
+                process_work(state, work).await
+            });
+        }
+        if let Some(joined) = set.join_next().await {
+            let discovered = joined.context("VFS crawler worker panicked")??;
+            let mut added = 0u64;
+            for next in discovered {
+                if seen.insert(next.clone()) {
+                    queue.push_back(next);
+                    added += 1;
+                }
+            }
+            if added > 0 {
+                stage.inc_length(added);
+            }
+            stage.inc(1);
+            let new_blobs = state.blobs_written.load(Ordering::Relaxed);
+            stage.set_detail(format!("+{new_blobs} blobs"));
+        }
+    }
+
+    let extracted = std::mem::take(&mut *state.extracted.lock().unwrap_or_else(|e| e.into_inner()));
+    let blobs_written = state.blobs_written.load(Ordering::Relaxed);
+    let files_extracted = extracted.len();
+    stage.finish(format!("{files_extracted} files · +{blobs_written} blobs"));
+
+    let index_stage = ui.stage("index", None, 0);
+    index_stage.set_detail("updating CoW B+Tree & manifest.json");
+    let assets_owned = assets_dir.to_path_buf();
+    let (upserted, manifest, manifest_changed) =
+        tokio::task::spawn_blocking(move || -> Result<_> {
+            let existing_root = Manifest::load_optional(&assets_owned)?.map(|m| m.vfs_root);
+            let upserted =
+                btree::upsert_batch(&assets_owned, existing_root.as_deref(), &extracted)?;
+            let (manifest, changed) =
+                Manifest::write_updated(&assets_owned, game_version, upserted.root.clone())?;
+            Ok((upserted, manifest, changed))
+        })
+        .await
+        .context("B+Tree commit worker panicked")??;
+    index_stage.finish(format!(
+        "root {} · +{} nodes",
+        &manifest.vfs_root[..12],
+        upserted.nodes_written
+    ));
+
+    tracing::info!(
+        files_extracted,
+        blobs_written,
+        index_nodes_written = upserted.nodes_written,
+        vfs_root = %manifest.vfs_root,
+        manifest_changed,
+        "VFS extraction complete"
+    );
+    Ok(())
+}
+
+fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
+    let mut work = Vec::new();
+    let mut imc_groups: HashMap<String, HashSet<ImcConsumer>> = HashMap::new();
+    let mut has_barding = false;
+
+    for &table in SHARED_TABLES {
+        work.push(Work::Raw(table.to_owned()));
+    }
+    for race in 1u8..=18 {
+        work.push(Work::Raw(format!(
+            "chara/xls/attachoffset/c{race:02}01.atch"
+        )));
+    }
+
+    let mut add_imc = |imc: String, consumer: ImcConsumer| {
+        imc_groups.entry(imc).or_default().insert(consumer);
+    };
+
+    for item in &items.items {
+        let Some(preview) = &item.preview else {
+            continue;
+        };
+        match preview {
+            PreviewSpec::Equipment {
+                slot,
+                model_main,
+                model_sub,
+            } => {
+                for raw in [*model_main].into_iter().chain(model_sub.iter().copied()) {
+                    seed_equipment(*slot, raw, &mut add_imc);
+                }
+            }
+            PreviewSpec::Facewear { model } => {
+                seed_equipment(3, *model, &mut add_imc);
+            }
+            PreviewSpec::Weapon {
+                model_main,
+                model_sub,
+            } => {
+                for raw in [*model_main].into_iter().chain(model_sub.iter().copied()) {
+                    seed_weapon(raw, &mut work, &mut add_imc);
+                }
+            }
+            PreviewSpec::HeldProp { model_main } => {
+                seed_weapon(*model_main, &mut work, &mut add_imc);
+            }
+            PreviewSpec::Mount { model_chara, forms }
+            | PreviewSpec::Companion { model_chara, forms }
+            | PreviewSpec::Ornament { model_chara, forms } => {
+                let list: Vec<[u32; 4]> = if forms.is_empty() {
+                    vec![*model_chara]
+                } else {
+                    forms.iter().map(|f| f.model_chara).collect()
+                };
+                for mc in list {
+                    seed_chara(mc, &mut work, &mut add_imc);
+                }
+            }
+            PreviewSpec::Barding { parts } => {
+                has_barding = true;
+                for (raw, part, bit) in [
+                    (parts[0], "met", 0u8),
+                    (parts[1], "top", 1u8),
+                    (parts[2], "sho", 4u8),
+                ] {
+                    let eid = ((raw & 0xFFFF) as u16).max(1);
+                    let variant = (((raw >> 16) & 0xFFFF) as u16).max(1);
+                    add_imc(
+                        format!("chara/demihuman/d0001/obj/equipment/e{eid:04}/e{eid:04}.imc"),
+                        ImcConsumer {
+                            variant,
+                            part_bit: bit,
+                            vfx_template: Some(format!(
+                                "chara/demihuman/d0001/obj/equipment/e{eid:04}/vfx/eff/ve{{vfx}}.avfx"
+                            )),
+                            models: vec![format!(
+                                "chara/demihuman/d0001/obj/equipment/e{eid:04}/model/d0001e{eid:04}_{part}.mdl"
+                            )],
+                        },
+                    );
+                }
+            }
+            PreviewSpec::Indoor {
+                housing_key,
+                housing_keys,
+            } => {
+                let keys = if housing_keys.is_empty() {
+                    std::slice::from_ref(housing_key)
+                } else {
+                    housing_keys.as_slice()
+                };
+                for &k in keys {
+                    work.push(Work::Sgb(format!(
+                        "bgcommon/hou/indoor/general/{k:04}/asset/fun_b0_m{k:04}.sgb"
+                    )));
+                }
+            }
+            PreviewSpec::Outdoor {
+                housing_key,
+                housing_keys,
+            } => {
+                let keys = if housing_keys.is_empty() {
+                    std::slice::from_ref(housing_key)
+                } else {
+                    housing_keys.as_slice()
+                };
+                for &k in keys {
+                    work.push(Work::Sgb(format!(
+                        "bgcommon/hou/outdoor/general/{k:04}/asset/gar_b0_m{k:04}.sgb"
+                    )));
+                }
+            }
+            PreviewSpec::Customize {
+                feature_kind,
+                feature_id,
+                feature_ids,
+            } => {
+                let ids = if feature_ids.is_empty() {
+                    std::slice::from_ref(feature_id)
+                } else {
+                    feature_ids.as_slice()
+                };
+                for &fid in ids {
+                    if feature_kind == "facepaint" {
+                        work.push(Work::Raw(format!(
+                            "chara/common/texture/decal_face/_decal_{fid}.tex"
+                        )));
+                    } else if feature_kind == "hairstyle" {
+                        for race in 1u8..=18 {
+                            work.push(Work::Mdl {
+                                path: format!(
+                                    "chara/human/c{race:02}01/obj/hair/h{fid:04}/model/c{race:02}01h{fid:04}_hir.mdl"
+                                ),
+                                variant: Some(1),
+                            });
+                            work.push(Work::Raw(format!(
+                                "chara/human/c{race:02}01/skeleton/hair/h{fid:04}/skl_c{race:02}01h{fid:04}.sklb"
+                            )));
+                        }
+                    }
+                }
+            }
+            PreviewSpec::Emote {} => {}
+        }
+    }
+
+    if has_barding {
+        // Ensure chocobo base body parts and skeleton are present alongside barding pieces.
+        work.push(Work::Raw(
+            "chara/demihuman/d0001/skeleton/base/b0001/skl_d0001b0001.sklb".into(),
+        ));
+        for (part, bit) in [("met", 0u8), ("top", 1), ("glv", 2), ("dwn", 3), ("sho", 4)] {
+            add_imc(
+                "chara/demihuman/d0001/obj/equipment/e0001/e0001.imc".into(),
+                ImcConsumer {
+                    variant: 1,
+                    part_bit: bit,
+                    vfx_template: None,
+                    models: vec![format!(
+                        "chara/demihuman/d0001/obj/equipment/e0001/model/d0001e0001_{part}.mdl"
+                    )],
+                },
+            );
+        }
+    }
+
+    for (path, consumers) in imc_groups {
+        work.push(Work::Imc {
+            path,
+            consumers: consumers.into_iter().collect(),
+        });
+    }
+
+    work
+}
+
+fn seed_equipment(slot: u8, raw: u64, add_imc: &mut impl FnMut(String, ImcConsumer)) {
+    let id = (raw & 0xFFFF) as u16;
+    let variant = ((raw >> 16) & 0xFFFF) as u16;
+    if id == 0 {
+        return;
+    }
+
+    let is_acc = matches!(slot, 9..=12);
+    let (part, bit) = match slot {
+        3 => ("met", 0),
+        5 => ("glv", 2),
+        7 | 18 => ("dwn", 3),
+        8 => ("sho", 4),
+        9 => ("ear", 0),
+        10 => ("nek", 1),
+        11 => ("wrs", 2),
+        12 => ("rir", 3),
+        _ => ("top", 1),
+    };
+
+    if is_acc {
+        let models = (1u8..=18)
+            .map(|r| format!("chara/accessory/a{id:04}/model/c{r:02}01a{id:04}_{part}.mdl"))
+            .collect();
+        add_imc(
+            format!("chara/accessory/a{id:04}/a{id:04}.imc"),
+            ImcConsumer {
+                variant,
+                part_bit: bit,
+                vfx_template: None,
+                models,
+            },
+        );
+    } else {
+        let models = (1u8..=18)
+            .map(|r| format!("chara/equipment/e{id:04}/model/c{r:02}01e{id:04}_{part}.mdl"))
+            .collect();
+        add_imc(
+            format!("chara/equipment/e{id:04}/e{id:04}.imc"),
+            ImcConsumer {
+                variant,
+                part_bit: bit,
+                vfx_template: Some(format!("chara/equipment/e{id:04}/vfx/eff/ve{{vfx}}.avfx")),
+                models,
+            },
+        );
+    }
+}
+
+fn seed_weapon(raw: u64, work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, ImcConsumer)) {
+    let w = (raw & 0xFFFF) as u16;
+    let b = ((raw >> 16) & 0xFFFF) as u16;
+    let variant = ((raw >> 32) & 0xFFFF) as u16;
+    if w == 0 {
+        return;
+    }
+    work.push(Work::Raw(format!(
+        "chara/weapon/w{w:04}/skeleton/base/b0001/skl_w{w:04}b0001.sklb"
+    )));
+    add_imc(
+        format!("chara/weapon/w{w:04}/obj/body/b{b:04}/b{b:04}.imc"),
+        ImcConsumer {
+            variant,
+            part_bit: 0,
+            vfx_template: Some(format!(
+                "chara/weapon/w{w:04}/obj/body/b{b:04}/vfx/eff/vw{{vfx}}.avfx"
+            )),
+            models: vec![format!(
+                "chara/weapon/w{w:04}/obj/body/b{b:04}/model/w{w:04}b{b:04}.mdl"
+            )],
+        },
+    );
+}
+
+fn seed_chara(mc: [u32; 4], work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, ImcConsumer)) {
+    let [kind, m, b, v] = mc;
+    if m == 0 {
+        return;
+    }
+    let variant = (v as u16).max(1);
+    if kind == 2 {
+        work.push(Work::Raw(format!(
+            "chara/demihuman/d{m:04}/skeleton/base/b0001/skl_d{m:04}b0001.sklb"
+        )));
+        let imc = format!("chara/demihuman/d{m:04}/obj/equipment/e{b:04}/e{b:04}.imc");
+        let vfx = format!("chara/demihuman/d{m:04}/obj/equipment/e{b:04}/vfx/eff/ve{{vfx}}.avfx");
+        for (part, bit) in [("met", 0u8), ("top", 1), ("glv", 2), ("dwn", 3), ("sho", 4)] {
+            add_imc(
+                imc.clone(),
+                ImcConsumer {
+                    variant,
+                    part_bit: bit,
+                    vfx_template: Some(vfx.clone()),
+                    models: vec![format!(
+                        "chara/demihuman/d{m:04}/obj/equipment/e{b:04}/model/d{m:04}e{b:04}_{part}.mdl"
+                    )],
+                },
+            );
+        }
+    } else {
+        work.push(Work::Raw(format!(
+            "chara/monster/m{m:04}/skeleton/base/b0001/skl_m{m:04}b0001.sklb"
+        )));
+        add_imc(
+            format!("chara/monster/m{m:04}/obj/body/b{b:04}/b{b:04}.imc"),
+            ImcConsumer {
+                variant,
+                part_bit: 0,
+                vfx_template: Some(format!(
+                    "chara/monster/m{m:04}/obj/body/b{b:04}/vfx/eff/vm{{vfx}}.avfx"
+                )),
+                models: vec![format!(
+                    "chara/monster/m{m:04}/obj/body/b{b:04}/model/m{m:04}b{b:04}.mdl"
+                )],
+            },
+        );
+    }
+}
+
+async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
+    match work {
+        Work::Raw(path) => {
+            let path = normalize_game_ref(&path);
+            if !path.contains('/') || state.already_stored(&path) {
+                return Ok(Vec::new());
+            }
+            if let Some(bytes) = read_optional(&state.sqpack, &path).await? {
+                state.store_asset(&path, bytes).await?;
+            }
+            Ok(Vec::new())
+        }
+
+        Work::Imc { path, consumers } => {
+            let path = normalize_game_ref(&path);
+            let bytes = read_optional(&state.sqpack, &path).await?;
+            let mut next = Vec::new();
+            if let Some(bytes) = bytes {
+                let parsed_info: Vec<(u16, Option<String>, Vec<String>)> = match Imc::parse(&bytes)
+                {
+                    Ok(imc) => consumers
+                        .into_iter()
+                        .map(|c| {
+                            let entry = imc
+                                .entry(c.variant, c.part_bit)
+                                .or_else(|_| imc.entry(0, c.part_bit))
+                                .ok();
+                            let mat_variant = entry
+                                .map(|e| u16::from(e.material_id))
+                                .unwrap_or_else(|| c.variant.max(1));
+                            let avfx = entry.filter(|e| e.vfx_id > 0).and_then(|e| {
+                                c.vfx_template
+                                    .as_deref()
+                                    .map(|tpl| tpl.replace("{vfx}", &format!("{:04}", e.vfx_id)))
+                            });
+                            (mat_variant, avfx, c.models)
+                        })
+                        .collect(),
+                    Err(err) => {
+                        tracing::warn!(path = %path, error = %err, "failed to parse IMC");
+                        consumers
+                            .into_iter()
+                            .map(|c| (c.variant.max(1), None, c.models))
+                            .collect()
+                    }
+                };
+                state.store_asset(&path, bytes).await?;
+                for (mat_variant, avfx, models) in parsed_info {
+                    if let Some(vfx_path) = avfx {
+                        next.push(Work::Avfx(vfx_path));
+                    }
+                    for model in models {
+                        next.push(Work::Mdl {
+                            path: model,
+                            variant: Some(mat_variant),
+                        });
+                    }
+                }
+            } else {
+                for c in consumers {
+                    let mat_variant = c.variant.max(1);
+                    for model in c.models {
+                        next.push(Work::Mdl {
+                            path: model,
+                            variant: Some(mat_variant),
+                        });
+                    }
+                }
+            }
+            Ok(next)
+        }
+
+        Work::Sgb(path) => {
+            let path = normalize_game_ref(&path);
+            if !path.contains('/') {
+                return Ok(Vec::new());
+            }
+            let Some(bytes) = read_optional(&state.sqpack, &path).await? else {
+                return Ok(Vec::new());
+            };
+            let mut next = Vec::new();
+            match Sgb::parse(&bytes) {
+                Ok(sgb) => {
+                    for dep in sgb.dependencies() {
+                        let Ok(raw) = std::str::from_utf8(dep.path) else {
+                            continue;
+                        };
+                        let dep_path = normalize_game_ref(raw);
+                        if !dep_path.contains('/') {
+                            continue;
+                        }
+                        match dep.kind {
+                            DependencyKind::SharedGroup => next.push(Work::Sgb(dep_path)),
+                            DependencyKind::Model => next.push(Work::Mdl {
+                                path: dep_path,
+                                variant: None,
+                            }),
+                            DependencyKind::Collision => {}
+                        }
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(path = %path, error = %err, "failed to parse SGB");
+                }
+            }
+            state.store_asset(&path, bytes).await?;
+            Ok(next)
+        }
+
+        Work::Mdl { path, variant } => {
+            let path = normalize_game_ref(&path);
+            if !path.contains('/') {
+                return Ok(Vec::new());
+            }
+            let cached_mats = state
+                .mdl_materials
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&path)
+                .cloned();
+
+            let mats = if let Some(mats) = cached_mats {
+                mats
+            } else {
+                let Some(bytes) = read_optional(&state.sqpack, &path).await? else {
+                    return Ok(Vec::new());
+                };
+                let parsed = match Mdl::parse(&bytes) {
+                    Ok(mdl) => (0..mdl.material_count())
+                        .filter_map(|i| mdl.material(i).ok())
+                        .filter_map(|raw| std::str::from_utf8(raw).ok().map(str::to_owned))
+                        .collect::<Vec<_>>(),
+                    Err(err) => {
+                        tracing::warn!(path = %path, error = %err, "failed to parse MDL");
+                        Vec::new()
+                    }
+                };
+                state.store_asset(&path, bytes).await?;
+                state
+                    .mdl_materials
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(path.clone(), parsed.clone());
+                parsed
+            };
+
+            let mut next = Vec::with_capacity(mats.len());
+            for mat_ref in mats {
+                let candidates = material_paths(&path, &mat_ref, variant);
+                if !candidates.is_empty() {
+                    next.push(Work::MtrlCandidates(candidates));
+                }
+            }
+            Ok(next)
+        }
+
+        Work::MtrlCandidates(candidates) => {
+            for candidate in candidates {
+                let path = normalize_game_ref(&candidate);
+                if !path.contains('/') {
+                    continue;
+                }
+                if state.already_stored(&path) {
+                    return Ok(Vec::new());
+                }
+                let Some(bytes) = read_optional(&state.sqpack, &path).await? else {
+                    continue;
+                };
+                let mut next = Vec::new();
+                match Mtrl::parse(&bytes) {
+                    Ok(mtrl) => {
+                        if let Ok(pkg_bytes) = mtrl.shader_package()
+                            && let Ok(pkg) = std::str::from_utf8(pkg_bytes)
+                        {
+                            let pkg = normalize_game_ref(pkg);
+                            if !pkg.is_empty() {
+                                next.push(Work::Raw(format!("shader/sm5/shpk/{pkg}")));
+                            }
+                        }
+                        for i in 0..mtrl.texture_count() {
+                            if let Ok(tex) = mtrl.texture(i)
+                                && let Ok(raw) = std::str::from_utf8(tex.path)
+                            {
+                                let tex_path = normalize_game_ref(raw);
+                                if tex_path.contains('/') {
+                                    next.push(Work::Raw(tex_path));
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        tracing::warn!(path = %path, error = %err, "failed to parse MTRL");
+                    }
+                }
+                state.store_asset(&path, bytes).await?;
+                return Ok(next);
+            }
+            Ok(Vec::new())
+        }
+
+        Work::Avfx(path) => {
+            let path = normalize_game_ref(&path);
+            if !path.contains('/') || state.already_stored(&path) {
+                return Ok(Vec::new());
+            }
+            let Some(bytes) = read_optional(&state.sqpack, &path).await? else {
+                return Ok(Vec::new());
+            };
+            let mut next = Vec::new();
+            match Avfx::parse(&bytes) {
+                Ok(avfx) => {
+                    for raw in avfx.textures {
+                        if let Ok(s) = std::str::from_utf8(raw) {
+                            let tex_path = normalize_game_ref(s);
+                            if tex_path.contains('/') {
+                                next.push(Work::Raw(tex_path));
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(path = %path, error = %err, "failed to parse AVFX");
+                }
+            }
+            state.store_asset(&path, bytes).await?;
+            Ok(next)
+        }
+    }
+}

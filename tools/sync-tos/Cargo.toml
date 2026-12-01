@@ -1,0 +1,31 @@
+[package]
+name = "sync-tos"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+dotenvy = "0.15"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+indicatif = "0.18"
+md-5 = "0.10"
+quick-xml = { version = "0.38", features = ["serialize"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
+tracing = "0.1"
+tracing-indicatif = "0.3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+walkdir = "2"
+
+[dev-dependencies]
+tempfile = "3"

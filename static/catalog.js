@@ -469,27 +469,21 @@ async function start() {
     chip(tags, 'category', '', '全部解锁');
     for (const kind of unlockKinds) chip(tags, 'category', kind, kind);
     const jobs = band('职业');
-    jobs.body.className = 'job-picker';
     const names = [...new Set(Object.values(facets.jobs).flat())];
     chip(jobs.body, 'job', '', '全部职业');
     const jobGroups = {
       战斗精英:names.filter(n => !crafting.includes(n) && !gathering.includes(n)),
       能工巧匠:names.filter(n => crafting.includes(n)), 大地使者:names.filter(n => gathering.includes(n)),
     };
-    const jobSelect = element('select');
-    jobSelect.setAttribute('aria-label', '具体职业');
-    jobSelect.addEventListener('change', () => {
-      state.job = jobSelect.value;
-      navigate(state.query, 1);
-    });
-    const jobOptions = [];
     for (const [group, members] of Object.entries(jobGroups)) {
       if (!members.length) continue;
-      chip(jobs.body, 'job', group, group);
-      for (const name of members) jobOptions.push([name, name, group]);
+      const line = element('div', null, 'job-line');
+      const choices = element('div');
+      chip(line, 'job', group, group);
+      for (const name of members) chip(choices, 'job', name, name);
+      line.append(choices);
+      jobs.body.append(line);
     }
-    options(jobSelect, jobOptions, '选择具体职业');
-    jobs.body.append(jobSelect);
     const slots = band('部位');
     chip(slots.body, 'slot', '', '全部部位');
     for (const slot of new Set(Object.values(facets.slots).flat())) chip(slots.body, 'slot', slot, slot);
@@ -584,7 +578,6 @@ async function start() {
       }
       const query = state.query.trim().toLocaleLowerCase();
       const gear = state.view === 'gear';
-      jobSelect.value = Object.hasOwn(jobGroups, state.job) ? '' : state.job;
       const allowSets = (gear || !state.view) && sets.size > 0;
       const groupSet = state.bySet && allowSets;
       groupButtons[0][1].hidden = !allowSets;

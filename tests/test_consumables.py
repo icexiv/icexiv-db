@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.pipeline import consumable_snapshot
+from scripts import db_data
 
 
 def write_sheet(path, fields, rows):
@@ -70,24 +70,18 @@ class ConsumableSnapshotTests(unittest.TestCase):
                         [[1, "力量"]])
             write_sheet(root / "Status.csv", [("#", "int32"), ("Name", "str")],
                         [[18, "中毒"], [275, "中毒"]])
-            exported = root / "items.json"
-            exported.write_text(json.dumps([
-                {"id": 1, "category": 44}, {"id": 2, "category": 44}, {"id": 3, "category": 44},
-            ]), encoding="utf-8")
-
-            result = consumable_snapshot.build(
-                root / "Item.csv", root / "ItemAction.csv", root / "ItemFood.csv",
-                root / "BaseParam.csv", root / "Status.csv", exported,
-            )
-            self.assertEqual(result["consumables"]["1"]["stats"], [{
+            out_dir = root / "out"
+            db_data.build(root, out_dir)
+            items = {i["id"]: i for i in json.loads((out_dir / "items.json").read_text(encoding="utf-8"))["items"]}
+            self.assertEqual(items[1]["consumable"]["stats"], [{
                 "name": "力量", "relative": True, "value": 8, "max": 280,
                 "hqValue": 10, "hqMax": 351,
             }])
-            self.assertEqual(result["consumables"]["1"]["duration"], 30)
-            self.assertEqual(result["consumables"]["2"]["restore"], [{
+            self.assertEqual(items[1]["consumable"]["duration"], 30)
+            self.assertEqual(items[2]["consumable"]["restore"], [{
                 "name": "体力", "percent": 32, "max": 160, "hqPercent": 40, "hqMax": 200,
             }])
-            self.assertEqual(result["consumables"]["3"]["cures"], ["中毒"])
+            self.assertEqual(items[3]["consumable"]["cures"], ["中毒"])
 
 
 if __name__ == "__main__":
