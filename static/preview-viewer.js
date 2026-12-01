@@ -650,7 +650,7 @@ export function mountPreview(host, spec, assets, root) {
   host.append(button, status);
   host.hidden = false;
 
-  const sdkRev = '756b2681';
+  const sdkRev = '38ead995';
   const viewportUrl = new URL(`./model-sdk/icexiv-viewport.js?v=${sdkRev}`, import.meta.url);
   const controlsUrl = new URL(`./model-sdk/icexiv-controls.js?v=${sdkRev}`, import.meta.url);
   let session;
