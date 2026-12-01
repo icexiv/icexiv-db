@@ -55,7 +55,6 @@ PROFILES = {
 }
 
 SDK_FILES = (
-    "component.js",
     "icexiv-viewport.js",
     "scene-graph.js",
     "icexiv-controls.js",
@@ -63,7 +62,14 @@ SDK_FILES = (
     "icexiv_renderer.js",
     "icexiv_renderer_bg.wasm",
 )
-EFFECT_SDK = ("effects/icexiv_effects.js", "effects/icexiv_effects_bg.wasm", "effects/effect-worker.js")
+UNIFIED_WORKER_SDK = ("effect-worker.js",)
+LEGACY_SDK_EXTRA = (
+    "component.js",
+    "effects/icexiv_effects.js",
+    "effects/icexiv_effects_bg.wasm",
+    "effects/effect-worker.js",
+)
+EFFECT_SDK = UNIFIED_WORKER_SDK
 DISABLED_VALUES = {"disabled", "none", "off", "false", "0"}
 KEY_PATTERN = re.compile(r"(icons|portraits|orchestrion|index|blobs)/[A-Za-z0-9_./-]+")
 
@@ -92,8 +98,10 @@ def install_sdk(archive, sdk_hash, dest=None):
         raise ValueError("renderer SDK SHA-256 mismatch")
     dest.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:gz") as tar:
-        for name in SDK_FILES + EFFECT_SDK:
-            if name == "scene-graph.js" and "package/pkg/scene-graph.js" not in tar.getnames():
+        names = set(tar.getnames())
+        extra = UNIFIED_WORKER_SDK if "package/pkg/effect-worker.js" in names else LEGACY_SDK_EXTRA
+        for name in SDK_FILES + extra:
+            if name == "scene-graph.js" and "package/pkg/scene-graph.js" not in names:
                 if b"./scene-graph.js" not in (dest / "icexiv-viewport.js").read_bytes():
                     continue  # pinned SDK without the graph module
             member = tar.getmember("package/pkg/" + name)

@@ -1,0 +1,170 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const {pathToFileURL} = require('node:url');
+
+const ROOT = path.resolve(__dirname, '..');
+
+test('describeCapabilities reflects actual item capabilities', async () => {
+  const {describeCapabilities} = await import(pathToFileURL(path.join(ROOT, 'static/preview-scene-builder.js')).href);
+  const actors = {'6-0': {sklb: 'chara/human/c1301/skeleton/base/b0001/skl_c1301b0001.sklb'}, '6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb'}};
+  const stains = {'1': {name: '素雪白', color: '#e4dfd0', shade: 2}};
+
+  const furn = describeCapabilities({kind: 'indoor', housingKey: 42}, {actors, stains});
+  assert.equal(furn.hasTryOn, false);
+  assert.equal(furn.dyeChannels, 0);
+  assert.equal(furn.subLabels, null);
+  assert.equal(furn.canUseActor, false);
+
+  const wep = describeCapabilities({kind: 'weapon', modelMain: '100', modelSub: '200', dyeCount: 2}, {actors, stains});
+  assert.equal(wep.hasTryOn, true);
+  assert.equal(wep.tryLabel, '试穿');
+  assert.equal(wep.dyeChannels, 2);
+  assert.deepEqual(wep.subLabels, ['主件', '副件']);
+
+  const mount = describeCapabilities({kind: 'mount', modelChara: [1, 10, 1, 1]}, {
+    actors,
+    mountMeta: {seats: [{index: 0, riders: {'6-1': {scale: 1}}}]},
+  });
+  assert.equal(mount.hasTryOn, true);
+  assert.equal(mount.tryLabel, '骑乘');
+});
+
+test('buildPreviewScene builds equipment try-on, weapon standalone, and native customize appearance', async () => {
+  const {buildPreviewScene} = await import(pathToFileURL(path.join(ROOT, 'static/preview-scene-builder.js')).href);
+  const baseActor = {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb', customize: new Array(26).fill(0), equipment: []};
+  const actors = {'6-1': baseActor};
+
+  // Undyed standalone weapon preserves resident VFX asset kind
+  const wepRaw = await buildPreviewScene(
+    {kind: 'weapon', itemId: 10, modelMain: '65537'},
+    {mode: 'standalone', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {actors},
+  );
+  assert.equal(wepRaw.scene.entities[0].asset.kind, 'weapon');
+  assert.equal(wepRaw.scene.entities[0].asset.resident, true);
+
+  // Dyed standalone weapon switches to object spec with stainIds
+  const wepDyed = await buildPreviewScene(
+    {kind: 'weapon', itemId: 10, modelMain: '65537'},
+    {mode: 'standalone', race: '6', gender: 1, subIndex: 0, stainIds: [12, 0], colorIdx: null, extraOn: false},
+    {actors},
+  );
+  assert.equal(wepDyed.scene.entities[0].asset.kind, 'object');
+  assert.deepEqual(wepDyed.scene.entities[0].asset.spec.stainIds, [12, 0]);
+
+  // Head equipment try-on recommends head camera preset and uses wear attachment
+  const hat = await buildPreviewScene(
+    {kind: 'equipment', itemId: 708, slot: 3, modelMain: '65565'},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [1, 2], colorIdx: null, extraOn: false},
+    {actors},
+  );
+  assert.equal(hat.recommendedPreset, 'head');
+  assert.deepEqual(hat.scene.attachments, [{kind: 'wear', parent: 'wearer', child: 'gear'}]);
+  assert.deepEqual(hat.scene.entities[1].asset.piece.stainIds, [1, 2]);
+
+  // Hair customize uses native viewport appearance payload
+  const hair = await buildPreviewScene(
+    {kind: 'customize', featureKind: 'hair', featureId: 120},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: 90, extraOn: true},
+    {actors},
+  );
+  assert.equal(hair.recommendedPreset, 'head');
+  assert.deepEqual(hair.scene.entities[0].asset.appearance, {kind: 'hair', feature: 120, color: 90, highlight: 90});
+
+  // Facepaint customize uses native viewport appearance payload
+  const paint = await buildPreviewScene(
+    {kind: 'customize', featureKind: 'facepaint', featureId: 33},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: 12, extraOn: true},
+    {actors},
+  );
+  assert.deepEqual(paint.scene.entities[0].asset.appearance, {kind: 'facePaint', feature: 33, color: 12, flip: true});
+});
+
+test('unified timeline projection preserves entity-anim clips and continuous resident VFX tracks', async () => {
+  const {projectTimeline, buildTimelineTracks} = await import(pathToFileURL(path.join(ROOT, 'static/model-sdk/icexiv-timeline.js')).href);
+  const data = {
+    duration: 2.66,
+    loopRange: null,
+    hasFiniteDuration: true,
+    hasContinuous: true,
+    roots: [
+      {
+        name: '骨骼动画 · idle',
+        label: '骨骼动画',
+        kind: 'anim',
+        range: [0, 2.66],
+        contentDuration: 2.66,
+        enabled: true,
+        toggleable: false,
+        clips: [{name: 'idle', duration: 2.66}, {name: 'run', duration: 0.8}],
+        activeClip: 'idle',
+        meta: {type: 'entity-anim', entity: 'wearer'},
+        children: [],
+      },
+      {
+        name: '常驻特效 · 2 组粒子',
+        label: '常驻特效',
+        kind: 'resident',
+        continuous: true,
+        range: [0, 2.66],
+        contentDuration: 2.66,
+        enabled: true,
+        toggleable: true,
+        replayable: true,
+        meta: {type: 'resident', entity: 'item', count: 2},
+        children: [],
+      },
+    ],
+  };
+
+  const roots = projectTimeline(data);
+  const rows = buildTimelineTracks(roots, new Set());
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].node.clips.length, 2);
+  assert.equal(rows[0].node.activeClip, 'idle');
+  assert.equal(rows[1].node.continuous, true);
+  assert.equal(rows[1].node.toggleable, true);
+  assert.equal(rows[1].node.replayable, true);
+});
+
+test('mount preview auto-attaches resident mount.pap animation when present in VFS', async () => {
+  const {buildPreviewScene} = await import(pathToFileURL(path.join(ROOT, 'static/preview-scene-builder.js')).href);
+  const existing = new Set(['chara/monster/m0997/animation/a0001/bt_common/resident/mount.pap']);
+  const source = {exists: async p => existing.has(p)};
+  const actors = {'6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb', customize: new Array(26).fill(0), equipment: []}};
+  const mountMeta = {
+    capacity: 1,
+    seats: [{
+      index: 0,
+      anchor: 'n_mount',
+      offset: [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1],
+      riders: {'6-1': {scale: 1, motion: {clip: {pap: 'rider.pap', record: 'cbnm_mt_id0'}, clock: 'parent', followRecords: {cbnm_id0: 'cbnm_mt_id0'}}}},
+    }],
+  };
+  const mountedScene = (base, _meta, occupants) => ({
+    entities: [...base.entities, ...occupants.map(o => ({id: o.id, asset: {kind: 'actor', ...o.actor}}))],
+    attachments: [{parent: 'item', child: occupants[0].id, anchor: 'n_mount'}],
+  });
+
+  const standalone = await buildPreviewScene(
+    {kind: 'mount', itemId: 52259, target: 420, modelChara: [3, 997, 1, 1]},
+    {mode: 'standalone', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {actors, mountMeta, source, sdk: {mountedScene}},
+  );
+  assert.deepEqual(standalone.scene.entities[0].asset.animation, {
+    pap: 'chara/monster/m0997/animation/a0001/bt_common/resident/mount.pap',
+    record: 'auto',
+  });
+
+  const riding = await buildPreviewScene(
+    {kind: 'mount', itemId: 52259, target: 420, modelChara: [3, 997, 1, 1]},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {actors, mountMeta, source, sdk: {mountedScene}},
+  );
+  assert.deepEqual(riding.scene.entities[0].asset.animation, {
+    pap: 'chara/monster/m0997/animation/a0001/bt_common/resident/mount.pap',
+    record: 'auto',
+  });
+  assert.equal(riding.scene.entities[1].id, 'rider:0');
+});

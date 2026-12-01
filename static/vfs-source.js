@@ -75,28 +75,24 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
   const blobCache = new Map();
   const blobInflight = new Map();
   const decoder = new TextDecoder();
+  const manifestCache = new Map();
+  const manifestInflight = new Map();
   let resolvedRoot = vfsRoot ?? null;
   let resolvedManifest = vfsRoot ? {vfsRoot} : null;
-  let manifestPromise = null;
 
   const loadManifest = async signal => {
     if (resolvedManifest) return resolvedManifest;
-    if (!manifestPromise) {
-      manifestPromise = fetcher(manifestUrl, {signal}).then(async resp => {
-        if (!resp.ok) throw Error(`VFS manifest: HTTP ${resp.status}`);
-        const doc = await resp.json();
-        if (!doc?.vfsRoot || !/^[0-9a-f]{64}$/.test(doc.vfsRoot)) {
-          throw Error('Invalid vfsRoot in game-assets manifest');
-        }
-        resolvedManifest = doc;
-        resolvedRoot = doc.vfsRoot;
-        return doc;
-      }).catch(err => {
-        manifestPromise = null;
-        throw err;
-      });
-    }
-    return manifestPromise;
+    return dedupeFetch(manifestCache, manifestInflight, manifestUrl, async sig => {
+      const resp = await fetcher(manifestUrl, {signal: sig});
+      if (!resp.ok) throw Error(`VFS manifest: HTTP ${resp.status}`);
+      const doc = await resp.json();
+      if (!doc?.vfsRoot || !/^[0-9a-f]{64}$/.test(doc.vfsRoot)) {
+        throw Error('Invalid vfsRoot in game-assets manifest');
+      }
+      resolvedManifest = doc;
+      resolvedRoot = doc.vfsRoot;
+      return doc;
+    }, signal);
   };
 
   const resolveRoot = async signal => {
