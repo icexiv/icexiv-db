@@ -19,12 +19,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: sync-tos
-      - run: cargo fmt -p sync-tos --check
-      - run: cargo test --locked -p sync-tos
-      - run: cargo clippy --locked -p sync-tos --all-targets -- -D warnings
+      - name: Stage the relay uploader with its workspace-pinned dependencies
+        run: |
+          # The deployment relay does not depend on db-assets or its local game-data revision.
+          cp -R tools/sync-tos "$RUNNER_TEMP/relay"
+          cp Cargo.lock "$RUNNER_TEMP/relay/"
+          manifest="$RUNNER_TEMP/relay/Cargo.toml"
+          cargo fetch --manifest-path "$manifest"
+          python3 - "$RUNNER_TEMP/relay/Cargo.lock" <<'PY'
+          import sys, tomllib
+          def packages(path):
+              with open(path, "rb") as f:
+                  return {(p["name"], p["version"], p.get("source"), p.get("checksum"))
+                          for p in tomllib.load(f)["package"]}
+          assert packages(sys.argv[1]) <= packages("Cargo.lock"), "relay resolved outside the workspace lock"
+          PY
+          echo "RELAY_MANIFEST=$manifest" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+      - run: cargo fmt --manifest-path "$RELAY_MANIFEST" --check
+      - run: cargo test --locked --manifest-path "$RELAY_MANIFEST"
+      - run: cargo clippy --locked --manifest-path "$RELAY_MANIFEST" --all-targets -- -D warnings
       - name: Build relay uploader
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: cargo build --release --locked -p sync-tos
+        run: cargo build --release --locked --manifest-path "$RELAY_MANIFEST"
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -34,15 +51,23 @@ jobs:
 
   offline-site:
     runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: 1
+      GAME_ASSETS_SOURCE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (vars.GAME_ASSETS_SOURCE || vars.GAME_ASSET_CDN_ROOT || 'prod') || 'disabled' }}
     concurrency:
       group: db-build-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
       - uses: cachix/install-nix-action@v31
       - uses: DeterminateSystems/magic-nix-cache-action@main
-      - name: Build locked Notist CLI
+      - name: Build the pinned editorial content compiler
         run: nix build --no-update-lock-file --max-jobs 1 --cores 2 .#notist --out-link result-notist
+      - run: npm ci --include=dev
       - name: Run unit tests
         run: |
           nix build --no-update-lock-file .#site-python --out-link result-python
@@ -50,32 +75,31 @@ jobs:
           PATH="$PWD/result-python/bin:$PATH" python3 -m unittest discover -s tests -v
           node --test tests/*.test.cjs
 
-      - name: Prepare site data from git-tracked data/
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        run: |
-          python3 scripts/items.py prepare
-
       - name: Install pinned renderer SDK
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.GAME_ASSETS_SOURCE != 'disabled'
+        if: env.GAME_ASSETS_SOURCE != 'disabled' && vars.RENDERER_SDK_SHA256 != ''
         env:
           GH_TOKEN: ${{ github.token }}
           SDK_TAG: ${{ vars.RENDERER_RELEASE_TAG || 'dev-build' }}
-          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || '1c3ece510094a2cfb184b0d7fca2da9eb6d313900fba9a4a72f8bf0fc0ca4ff6' }}
+          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 }}
         run: |
           gh release download "$SDK_TAG" --repo icexiv/icexiv-renderer \
             --pattern icexiv-renderer-web.tgz --dir "$RUNNER_TEMP"
           python3 scripts/media.py install-sdk "$RUNNER_TEMP/icexiv-renderer-web.tgz" \
             --sha256 "$SDK_SHA256"
 
-      - name: Package and verify both sites
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GAME_ASSETS_SOURCE: ${{ vars.GAME_ASSETS_SOURCE || vars.GAME_ASSET_CDN_ROOT || 'prod' }}
+      - name: Build and check both static deployments
         run: |
-          result-notist/bin/notist build -j 2
-          python3 scripts/package_site.py notist-output/icexiv-db dist/pages dist/domestic
-          python3 scripts/check_site.py dist/pages
-          tar -cf - -C dist/domestic . | zstd -10 --long=27 -T0 -o domestic.tar.zst
+          npm run build:sites
+          npm run check
+          python3 scripts/check_site.py dist/pages --base /icexiv-db/
+          python3 scripts/check_site.py dist/domestic --domestic
+      - name: Test the deployed sites in Chromium
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          npm run test:browser
+      - name: Archive the verified domestic build
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: tar -cf - -C dist/domestic . | zstd -10 --long=27 -T2 -o domestic.tar.zst
 
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

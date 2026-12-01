@@ -1,5 +1,7 @@
 # DB 的两条准备管线与 renderer 的场景输入
 
+本文讨论预览配方、资源集和 renderer 的接口设计。运行站点请使用 [Astro 构建说明](../README.md)，当前 B+Tree VFS 与 SDK 的交付边界见[预览资源交付](preview-release.md)。
+
 **结论：站点数据和游戏媒体应独立生产；同一预览的装配配方与资源集合应一起生产。** 物品 ID 回答“用户在看什么”，场景实体 ID 回答“这次控制哪一个实例”，游戏路径回答“加载器要读什么”，内容摘要回答“交付哪一份字节”。四者不能互相代替。
 
 ## 图一：DB 怎样准备数据
@@ -104,4 +106,4 @@ const caps = await viewport.loadScene(scene, { source, signal });
 
 **落地顺序。** 先用既有对象库双读/双写 `708`（多槽装备）、`51778`（混合部件）、`10084`（发型增量）、`23363`（动作与道具）、`32838`（多座挂载）。第一道验收是新目录能单独重建菜单，离线 loader 无需回读客户端，切回旧发布也不会引用新演员。第二道验收是同帧画面、挂点、回退及资源请求与所声明的模式一致。再按域推广、去掉网页猜路径及旧 SDK 分支；已有 blob 不必为换 schema 而重抽。
 
-**实现入口：** [站点 manifest](../scripts/pipeline/manifest.py) · [站点 prepare](../scripts/prepare.py) · [预览资产审计与提取](../scripts/pipeline/model_refresh.py) · [动作与演员](../scripts/pipeline/action_preview.py) · [清单校验与冻结](../scripts/pipeline/preview_inventory.py) · [站点发布根选择](../scripts/extension.py) · [浏览器资源适配器](../static/preview-scene.js) · [媒体同步与缓存策略](../tools/sync-tos/README.md)。
+**当前实现入口：** [站点数据快照](../data/manifest.json) · [站点 prepare](../scripts/prepare.py) · [页面与部署目标](../README.md) · [预览资产提取与校验](../tools/db-assets/) · [站点媒体配置](../scripts/media.py) · [场景装配](../src/client/preview-viewer.js) · [浏览器 VFS](../src/client/vfs-source.js) · [媒体发布与回滚边界](preview-release.md)。

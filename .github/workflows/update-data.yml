@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   update-data:
@@ -24,14 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Run db-data from datamining-cn
+        env:
+          COMMIT: ${{ github.event.inputs.commit || vars.DATAMINING_COMMIT || '' }}
         run: |
-          COMMIT="${{ github.event.inputs.commit || vars.DATAMINING_COMMIT || '' }}"
           if [ -n "$COMMIT" ]; then
             python3 -m scripts.db_data fetch --commit "$COMMIT" --output data
           else
             python3 -m scripts.db_data fetch --output data
           fi
       - name: Commit data/ if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet -- data/; then
             echo "data/ unchanged; skipping commit"
@@ -43,3 +47,5 @@ jobs:
           git add data/
           git commit -m "data: sync datamining-cn@${SHORT}"
           git push
+          # Pushes made with GITHUB_TOKEN do not start the push workflow.
+          gh workflow run documentation.yml --ref "$GITHUB_REF_NAME"
