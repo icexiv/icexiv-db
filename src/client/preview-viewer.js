@@ -3,6 +3,7 @@
 import {sharedVfsSource} from './vfs-source.js';
 import {resolveHeldAttachment} from './game-tables.js';
 import {itemIndex} from './site.js';
+import {equipmentPiece, equipmentMdlPath} from './equipment-model.js';
 
 const RACES = [
   ['1', '中原之民'], ['1h', '高地之民'], ['2', '精灵族'], ['3', '拉拉菲尔族'],
@@ -48,16 +49,6 @@ function weaponMdlPath(raw) {
   return `chara/weapon/w${String(w).padStart(4, '0')}/obj/body/b${String(b).padStart(4, '0')}/model/w${String(w).padStart(4, '0')}b${String(b).padStart(4, '0')}.mdl`;
 }
 
-function equipmentMdlPath(slot, modelMain, raceId = 101) {
-  const id = Number(BigInt(modelMain) & 65535n);
-  const acc = [9, 10, 11, 12].includes(slot);
-  const slotNames = {3: 'met', 4: 'top', 5: 'glv', 7: 'dwn', 8: 'sho', 9: 'ear', 10: 'nek', 11: 'wrs', 12: 'rir', 15: 'top', 16: 'top', 18: 'dwn', 19: 'top', 20: 'top', 21: 'top', 22: 'top', 23: 'top'};
-  const part = slotNames[slot] ?? 'top';
-  const key = (acc ? 'a' : 'e') + String(id).padStart(4, '0');
-  const folder = acc ? 'accessory' : 'equipment';
-  return `chara/${folder}/${key}/model/c${String(raceId).padStart(4, '0')}${key}_${part}.mdl`;
-}
-
 function charaModelPath(mc) {
   const [t, m, b] = mc;
   const ms = String(m).padStart(4, '0'), bs = String(b).padStart(4, '0');
@@ -100,38 +91,14 @@ function bindSceneChoices(viewport, before, onError) {
 
 function buildStandaloneEntity(spec, stainIds, subIndex = 0) {
   const kind = spec.kind;
-  if (kind === 'equipment') {
+  if (kind === 'equipment' || kind === 'facewear') {
+    const piece = equipmentPiece(spec, stainIds);
     return {
       id: 'item',
       asset: {
         kind: 'object',
-        model: equipmentMdlPath(spec.slot, spec.modelMain),
-        spec: {
-          kind: 'equipment',
-          itemId: spec.itemId ?? 0,
-          modelMain: spec.modelMain,
-          ...(spec.modelSub ? {modelSub: spec.modelSub} : {}),
-          equipSlotCategory: spec.slot,
-          raceId: 101,
-          stainIds,
-        },
-      },
-    };
-  }
-  if (kind === 'facewear') {
-    return {
-      id: 'item',
-      asset: {
-        kind: 'object',
-        model: equipmentMdlPath(3, spec.model),
-        spec: {
-          kind: 'equipment',
-          itemId: spec.itemId ?? 0,
-          modelMain: spec.model,
-          equipSlotCategory: 3,
-          raceId: 101,
-          stainIds: [0, 0],
-        },
+        model: equipmentMdlPath(piece, 101),
+        spec: {kind: 'equipment', ...piece, raceId: 101},
       },
     };
   }
@@ -498,22 +465,15 @@ export function mountPreview(host, spec, assets, root) {
           const clade = baseActor.sklb.split('/')[2];
 
           if (spec.kind === 'equipment' || spec.kind === 'facewear') {
-            const slot = spec.kind === 'facewear' ? 3 : spec.slot;
-            const modelMain = spec.kind === 'facewear' ? spec.model : spec.modelMain;
+            const piece = equipmentPiece(spec, stainIds);
             scene = {
               entities: [
                 {id: 'wearer', asset: {kind: 'actor', ...baseActor}},
-                {id: 'gear', asset: {kind: 'equipment', piece: {
-                  itemId: spec.itemId ?? 0,
-                  modelMain,
-                  ...(spec.modelSub ? {modelSub: spec.modelSub} : {}),
-                  equipSlotCategory: slot,
-                  stainIds,
-                }}},
+                {id: 'gear', asset: {kind: 'equipment', piece}},
               ],
               attachments: [{kind: 'wear', parent: 'wearer', child: 'gear'}],
             };
-            preset = [3, 9, 10].includes(slot) ? 'head' : 'full';
+            preset = [3, 9, 10].includes(piece.equipSlotCategory) ? 'head' : 'full';
           } else if (spec.kind === 'weapon' || spec.kind === 'heldProp') {
             const selected = (subIndex === 1 && spec.modelSub) ? spec.modelSub : spec.modelMain;
             const att = await resolveHeldAttachment(source, clade, selected, {signal: sig});

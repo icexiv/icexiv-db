@@ -9,3 +9,5 @@
 **媒体发布。** `just db-assets` 从 `data/` 和本地 SqPack 提取资源，`just verify-assets` 校验。`just sync-tos` 先传不可变 blob、再从叶到根上传索引节点、再传按 ID 的媒体，最后更新 `manifest.json`。浏览器以其中的 `vfsRoot` 为入口读取 B+Tree。完整参数和缓存策略见 [sync-tos](../tools/sync-tos/README.md)。
 
 **回滚边界。** 国内站的发布包包含 HTML、分片和已安装的 SDK，原子切回保留版本会一起恢复它们；CDN 的 `manifest.json` 是独立的可变入口。若发布还涉及游戏资源，应记录并保留匹配的清单和可达的索引、blob；仅回滚站点并不会回滚媒体。
+
+**本地场景验收。** 使用 `GAME_ASSETS_SOURCE=prod npm run build:sites` 和兼容 SDK，在有 WebGPU 的 X11 显示上运行 `TEST_WEBGPU=1 GAME_ASSETS_DIR=/path/to/game-assets npm run test:browser -- --project=pages`。测试将 CDN 请求映射到本地 VFS，必须实际收到 `708` 的场景加载完成事件。该物品的表槽为 15；[SDK 适配器](../src/client/equipment-model.js)按上衣模型槽 4 解析字节，不改写物品事实。
