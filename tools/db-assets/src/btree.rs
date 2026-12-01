@@ -149,7 +149,7 @@ fn read_node_raw(assets_dir: &Path, sha: &str) -> Result<(Vec<u8>, NodeIn)> {
     Ok((raw, node))
 }
 
-/// Matches `upperBound(keys, target)` in `static/vfs-source.js`.
+/// Matches `upperBound(keys, target)` in `src/client/vfs-source.js`.
 #[cfg(test)]
 fn upper_bound(keys: &[String], target: &str) -> usize {
     keys.partition_point(|k| k.as_str() <= target)

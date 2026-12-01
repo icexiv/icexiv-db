@@ -1,5 +1,5 @@
 {
-  description = "icexiv-db — data-driven FFXIV wiki built with Notist";
+  description = "IceXIV DB — static Astro database with Notist editorial content";
 
   inputs = {
     notist.url = "github:AzurIce/notist";
@@ -43,11 +43,13 @@
           craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
           notistPackage = notist.packages.${system}.default;
           sitePython = pkgs.python3;
+          nodejs = pkgs.nodejs_24;
           mkSite =
             {
               assetsSource ? "disabled",
+              target ? "local",
             }:
-            pkgs.stdenvNoCC.mkDerivation {
+            pkgs.buildNpmPackage {
               pname = "icexiv-db";
               version = "0.1.0";
               src = pkgs.lib.fileset.toSource {
@@ -55,34 +57,49 @@
                 fileset = pkgs.lib.fileset.unions [
                   ./Notist.toml
                   ./content
-                  ./templates
                   ./static
-                  ./modules
+                  ./src
                   ./scripts
                   ./data
+                  ./sources
+                  ./ops/cn
+                  ./package.json
+                  ./package-lock.json
+                  ./astro.config.mjs
+                  ./tsconfig.json
                 ];
               };
               nativeBuildInputs = [
                 notistPackage
                 sitePython
               ];
-              buildPhase = ''
-                runHook preBuild
-                python3 scripts/items.py prepare
-                GAME_ASSETS_SOURCE=${pkgs.lib.escapeShellArg assetsSource} notist build
-                python3 scripts/check_site.py notist-output/icexiv-db
-                runHook postBuild
+              inherit nodejs;
+              npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
+              npmConfigHook = pkgs.importNpmLock.npmConfigHook;
+              env = {
+                GAME_ASSETS_SOURCE = assetsSource;
+                SITE_TARGET = target;
+                ASTRO_TELEMETRY_DISABLED = "1";
+              };
+              postBuild = ''
+                python3 scripts/check_site.py dist/${target} ${
+                  if target == "pages" then
+                    "--base /icexiv-db/"
+                  else
+                    pkgs.lib.optionalString (target == "domestic") "--domestic"
+                }
               '';
               installPhase = ''
                 runHook preInstall
                 mkdir -p "$out"
-                cp -r notist-output/icexiv-db/. "$out/"
+                cp -r dist/${target}/. "$out/"
                 runHook postInstall
               '';
             };
         in
         {
           packages = {
+            default = mkSite { };
             notist = notistPackage;
             site-python = sitePython;
             # The released decoder lacks support for HCA in newer XIV SCDs.
@@ -101,19 +118,16 @@
               {
                 nativeBuildInputs = [
                   sitePython
-                  pkgs.nodejs
+                  nodejs
                 ];
                 src = pkgs.lib.fileset.toSource {
                   root = ./.;
                   fileset = pkgs.lib.fileset.unions [
                     ./scripts
                     ./tests
-                    ./ops/cn
-                    ./static/assets.js
-                    ./static/catalog.js
-                    ./static/game-tables.js
-                    ./static/item-list.js
-                    ./static/vfs-source.js
+                    ./data/quests.json
+                    ./src/client
+                    ./package.json
                   ];
                 };
               }
@@ -138,7 +152,7 @@
               pkgs.just
               pkgs.miniserve
               sitePython
-              pkgs.nodejs
+              nodejs
             ];
           };
         }

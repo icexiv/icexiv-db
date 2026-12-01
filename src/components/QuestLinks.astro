@@ -1,0 +1,11 @@
+---
+import { detailUrl } from '../lib/urls';
+import type { QuestLink } from '../lib/data';
+interface Props { rows: QuestLink[]; current?: string; ordered?: boolean }
+const { rows, current, ordered } = Astro.props;
+const List = ordered ? 'ol' : 'ul';
+---
+{rows.length ? <List class={ordered ? 'quest-graph-fallback-list' : undefined}>{rows.map(([id, name, level]) =>
+  <li class:list={[current && 'quest-chain-item', current === id && 'quest-chain-current']}>
+    <a href={detailUrl('quests', id)}>{name}</a>{level && ` · ${level} 级`}
+  </li>)}</List> : <p class="muted">无。</p>}

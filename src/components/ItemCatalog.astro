@@ -1,0 +1,10 @@
+---
+import Catalog from './Catalog.astro';
+interface Props { page?: number; home?: boolean }
+---
+<Catalog section="items" {...Astro.props}>
+  <script>
+    import '../client/catalog.js';
+    import '../client/catalog-return.js';
+  </script>
+</Catalog>

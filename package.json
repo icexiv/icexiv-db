@@ -1,0 +1,26 @@
+{
+  "name": "icexiv-db",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "site:prepare": "python3 scripts/items.py prepare && python3 scripts/prepare_documents.py",
+    "dev": "npm run site:prepare && NODE_ENV=development astro dev",
+    "build": "npm run site:prepare && astro build",
+    "build:sites": "npm run site:prepare && SITE_TARGET=pages astro build --silent && SITE_TARGET=domestic astro build --silent",
+    "preview": "astro preview",
+    "check": "astro check",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "astro": "7.4.13"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.0",
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.3"
+  }
+}

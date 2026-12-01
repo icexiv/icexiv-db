@@ -84,11 +84,11 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       ] }),
     };
     vm.createContext(context);
-    const code = readFileSync(`${__dirname}/../static/catalog.js`, 'utf8')
+    const code = readFileSync(`${__dirname}/../src/client/catalog.js`, 'utf8')
       .replace("import {element, itemCard} from './item-list.js';",
-        readFileSync(`${__dirname}/../static/item-list.js`, 'utf8').replaceAll('export function', 'function'))
+        readFileSync(`${__dirname}/../src/client/item-list.js`, 'utf8').replaceAll('export function', 'function'))
       .replace("import {iconUrl as resolveIconUrl, portraitUrl as resolvePortraitUrl} from './assets.js';",
-        readFileSync(`${__dirname}/../static/assets.js`, 'utf8')
+        readFileSync(`${__dirname}/../src/client/assets.js`, 'utf8')
           .replaceAll('export function', 'function')
           .replace('function iconUrl(', 'function resolveIconUrl(')
           .replace('function portraitUrl(', 'function resolvePortraitUrl('))

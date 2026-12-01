@@ -1,0 +1,58 @@
+---
+import Site from '../../layouts/Site.astro';
+import Fields from '../../components/Fields.astro';
+import QuestLinks from '../../components/QuestLinks.astro';
+import QuestRewards from '../../components/QuestRewards.astro';
+import { detailPaths, questDetail, type Locator } from '../../lib/data';
+import { catalogUrl, detailUrl, headingId, seriesUrl } from '../../lib/urls';
+import '../../styles/quest.css';
+export function getStaticPaths() { return detailPaths('quests'); }
+type Props = Locator;
+const q = questDetail(Astro.params.id!, Astro.props);
+const { series } = q;
+const graph = { ...q.graph, nodes: q.graph.nodes.map(node => ({
+  ...node, href: node.id === 'more' ? '' : detailUrl('quests', node.id),
+})) };
+---
+<Site title={q.name} section="quests" path={`quests/${q.id}.html`}>
+  <main id="quest-detail">
+    <p class="back-link"><a href={catalogUrl('quests')}>← 任务目录</a></p>
+    <div class="detail-heading quest-detail-head">
+      <p class="quest-mark">{q.sectionShort}</p><div><h1 id={headingId(q.name)}>{q.name}</h1><p class="muted">#{q.id} · {q.genreName} · {q.level} 级</p></div>
+    </div>
+    <Fields class="quest-facts" rows={[
+      ['任务 ID', q.id], ['等级', `${q.level} 级`], ['资料片', q.expansion], ['地点', q.placeName],
+      ['起始 NPC', q.issuerName], ['目标 NPC', q.targetName], ['可重复', q.repeatable ? '是' : '否'], ['章节', q.categoryName],
+    ]}/>
+    <section class="quest-graph-panel">
+      <h2 id="任务关系">任务关系</h2>
+      <p class="quest-graph-head">系列 · {series.name} · {series.index + 1} / {series.total}
+        {series.total > 1 && <a href={`${seriesUrl(series.slug)}#q${q.id}`}>完整系列 · {series.total} 个任务</a>}</p>
+      <db-quest-graph data-graph={JSON.stringify(graph)}>
+        <div class="quest-graph-fallback">
+          <h3 id={headingId(`系列 · ${series.name}`)}>系列 · {series.name}</h3><QuestLinks rows={q.seriesWindow} current={q.id} ordered/>
+          <p><strong>前置任务</strong></p><QuestLinks rows={q.prev}/>
+          <p><strong>后续任务</strong></p><QuestLinks rows={q.nextShow}/>
+        </div>
+      </db-quest-graph>
+      <p class="muted">点击节点切换任务；移动端可横向滚动。无 JS 时显示系列、前置和后续列表。</p>
+    </section>
+    <QuestRewards rewards={q.rewards}/>
+    <section class="quest-steps-section"><h2 id="任务流程">任务流程</h2>
+      {q.summary && <p class="quest-summary">{q.summary}</p>}
+      {q.steps.length ? <ol class="quest-steps">{q.steps.map(step => <li>{step}</li>)}</ol> : <p class="muted">暂无任务流程记录。</p>}
+    </section>
+    <section class="quest-chain-section"><h2 id="前置与后续">前置与后续</h2>
+      <p><strong>前置任务</strong></p>
+      {q.prev.length > 1 && <p class="muted">{q.prevJoin === 'or' ? '完成任一前置任务即可。' : '需要完成全部前置任务。'}</p>}
+      <QuestLinks rows={q.prev}/>
+      {q.lock.length > 0 && <><p><strong>其他前置条件</strong></p><QuestLinks rows={q.lock}/></>}
+      <p><strong>后续任务</strong></p><QuestLinks rows={q.nextShow}/>
+      {q.nextMore > 0 && <p class="muted">还有 {q.nextMore} 个后续任务。</p>}
+    </section>
+  </main>
+  <script>
+    import QuestGraph from '../../client/elements/quest-graph.js';
+    customElements.define('db-quest-graph', QuestGraph);
+  </script>
+</Site>

@@ -1,0 +1,8 @@
+---
+import Catalog from './Catalog.astro';
+import '../styles/quest.css';
+interface Props { page?: number }
+---
+<Catalog section="quests" {...Astro.props}>
+  <script>import '../client/quest-catalog.js';</script>
+</Catalog>

@@ -1,5 +1,10 @@
 /.direnv/
 /dist/
+/node_modules/
+/.astro/
+/test-results/
+/playwright-report/
+/static/docs/
 /notist-output/
 /target/
 /tools/*/target/

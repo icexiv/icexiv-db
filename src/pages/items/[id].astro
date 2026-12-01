@@ -1,0 +1,67 @@
+---
+import Site from '../../layouts/Site.astro';
+import Fields from '../../components/Fields.astro';
+import PortraitKit from '../../components/PortraitKit.astro';
+import { detailPaths, itemDetail, type Locator } from '../../lib/data';
+import { iconUrl, media, hasPreview } from '../../lib/media';
+import { catalogUrl, headingId } from '../../lib/urls';
+export function getStaticPaths() { return detailPaths('items'); }
+type Props = Locator;
+const item = itemDetail(Astro.params.id!, Astro.props);
+const { id, name } = item;
+const yesNo = (value: boolean) => value ? '是' : '否';
+const rows = [
+  ['物品 ID', id],
+  ...(item.ilvl ? [['物品品级', item.ilvl], ['装备等级', item.equipLevel], ['装备部位', item.slots], ['适用职业', item.jobs]] : []),
+  ['首次收录版本', item.version], ['分类 ID', item.category], ['搜索分类 ID', item.searchCategory],
+  ['稀有度', item.rarity], ['堆叠上限', item.stackSize], ...(item.duration ? [['持续时间', item.duration]] : []),
+  ['独占', yesNo(item.unique)], ['不可交易', yesNo(item.untradable)], ['可 HQ', yesNo(item.hq)], ['图标 ID', item.icon],
+];
+---
+<Site title={name} section="items" path={`items/${id}.html`}>
+  <main>
+    <p class="back-link"><a href={catalogUrl('items')}>← 物品目录</a></p>
+    <section id="item-detail">
+      <div class="detail-heading">
+        <p class="item-icon item-icon-detail"><img src={iconUrl(item.icon)} alt=""/></p>
+        <div>
+          <div class="item-title"><h1 id={headingId(name)}>{name}</h1><db-item-actions data-id={id} data-name={name} data-category={item.category}
+            data-marketable={!item.untradable && item.searchCategory !== '0' ? '' : undefined}></db-item-actions></div>
+          <p class="muted">{item.kind} · No. {id}</p>
+        </div>
+      </div>
+      <div id="detail-content">
+        <p class="description" id="item-description">{item.flavor || item.description || '暂无描述。'}</p>
+        {item.buffRows.length > 0 ? <section class="consumable-buffs">
+          <h2 id="效果">效果</h2><Fields class="buff-fields" rows={item.buffRows.map(([label, normal, hq]) =>
+            [label, item.buffHasHq && hq && hq !== normal ? `${normal} · HQ ${hq}` : normal])}/>
+        </section> : item.effects.length > 0 && <section class="consumable-effects"><h2 id="效果">效果</h2>{item.effects.map(line => <p>{line}</p>)}</section>}
+        <Fields id="item-fields" {rows}/>
+        {item.bookCount > 0 && <section class="crafting-recipes"><h2 id={headingId(`解锁配方（${item.bookCount}）`)}>解锁配方（{item.bookCount}）</h2>
+          <db-recipe-panel data-mode="book" data-id={id}><p>配方明细按需加载，需要启用 JavaScript。</p></db-recipe-panel></section>}
+        {item.kitStatus && <PortraitKit {item}/>}
+        {item.ingredientCount ? <section class="crafting-recipes">
+          <h2 id={headingId(`如何制作此物品 · ${item.ingredientCount} 条配方`)}>如何制作此物品<span class="craft-count"> · {item.ingredientCount} 条配方</span></h2>
+          <db-recipe-panel data-mode="ingredients" data-id={id}><p>配方明细按需加载，需要启用 JavaScript。</p></db-recipe-panel>
+        </section> : <section class="notice"><h2 id="获取途径">获取途径</h2><p>尚未收录获取途径。不能据此判断物品不可获得。</p></section>}
+        {item.useCount > 0 && <section class="crafting-uses">
+          <h2 id={headingId(`此物品可用于制作 · ${item.useCount} 种成品`)}>此物品可用于制作<span class="craft-count"> · {item.useCount} 种成品</span></h2>
+          <db-recipe-panel data-mode="uses" data-id={id}><p>材料用途按需加载，需要启用 JavaScript。</p></db-recipe-panel>
+        </section>}
+        {item.relations.map(([key, title]) => <section class="gear-relations"><h2 id={headingId(title)}>{title}</h2>
+          {title === '同模型装备' && <p class="muted">预览使用相同的模型文件，材质和配色可能不同。</p>}
+          <db-gear-group data-key={key} data-item={id}><p>关联组按需加载，需要启用 JavaScript。</p></db-gear-group>
+        </section>)}
+      </div>
+    </section>
+    {item.hasOrchestrion && media.orchestrion && <section id="orchestrion-preview">
+      <h2>乐谱播放</h2><audio id="orchestrion-player" controls preload="none" aria-label="播放本页乐谱" src={`${media.orchestrion}/${id}.mp3`}></audio>
+      <p id="orchestrion-error" role="status" hidden>未能加载音频，请检查网络后重试。</p>
+    </section>}
+    {item.preview && hasPreview && <db-preview data-spec={JSON.stringify(item.preview)}></db-preview>}
+  </main>
+  <script>
+    import '../../client/item-actions.js';
+    import '../../client/catalog-return.js';
+  </script>
+</Site>

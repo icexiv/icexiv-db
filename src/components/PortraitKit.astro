@@ -1,0 +1,20 @@
+---
+import type { Item } from '../lib/data';
+import { portraitUrl } from '../lib/media';
+import { headingId } from '../lib/urls';
+interface Props { item: Item }
+const { item } = Astro.props;
+---
+<section class="portrait-kit">
+  <h2 id="解锁内容">解锁内容</h2>
+  {item.kitStatus === '未匹配' ? <p>暂无已核实的部件预览。</p> : item.kitSections.map(([group, parts]) => <>
+    <h3 id={headingId(group)}>{group}</h3>
+    <div class="portrait-gallery">{parts.map(([title, label, image]) => {
+      const url = portraitUrl(image);
+      return <div>
+        <p>{url ? <a class="portrait-open" href={url}><img src={url} loading="lazy" alt={`${group} · ${title} · ${label}`}/></a> : '暂无图片'}</p>
+        <p><strong>{title}</strong></p><p>{label}</p>
+      </div>;
+    })}</div>
+  </>)}
+</section>

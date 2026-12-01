@@ -1,7 +1,5 @@
 import copy
-import io
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -98,12 +96,12 @@ class ItemTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     items.load_data(path)
 
-    def test_prepare_is_pure_manifest_and_extension_resolves_assets(self):
+    def test_prepared_rows_and_route_locators_match_across_chunk_and_page_boundaries(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
             root = Path(directory)
-            path, _ = data_fixture(root, [item_fixture(i, icon=12 if i % 2 else 0) for i in range(1, 102)])
+            path, _ = data_fixture(root, [item_fixture(i, icon=12 if i % 2 else 0) for i in range(1, 1003)])
             items.prepare(path)
-            _, catalog = items.prepared_catalog()
+            ids, catalog = items.prepared_catalog()
             assets = root / "static" / catalog["assetPath"]
             index = json.loads((assets / "index.json").read_text())
             self.assertEqual(index[0][3], 12)
@@ -114,49 +112,15 @@ class ItemTests(unittest.TestCase):
             self.assertNotIn("iconUrl", records[0])
             self.assertEqual(pages["items"][0][3], "12")
             self.assertEqual(records[0]["kind"], "大斧")
-            request = {"version": 2, "event": "before_compile", "documents": {"index.md": "# Home"}}
-            state = {}
-            with patch.dict(os.environ, GAME_ASSETS_SOURCE="disabled"):
-                response = items.extend(copy.deepcopy(request), path, state=state)
-            documents = response["documents"]
-            self.assertEqual(len(documents), 104)
-            self.assertIn('#views.item("../.data/items/0.json", 100)', documents["items/101.md"])
-            self.assertIn('#views.catalog("../../.data/catalog/page-2.json")', documents["items/page/2.md"])
-            self.assertNotIn("data", response)
-            template = {"version": 2, "event": "before_template", "pages": [],
-                        "data": {"catalog": {"stale": True}, "other": True}}
-            tpl_out = items.extend(template, path, state=state)
-            self.assertEqual(tpl_out["version"], 2)
-            self.assertEqual(tpl_out["event"], "before_template")
-            self.assertEqual(tpl_out["data"]["catalog"], catalog)
-            self.assertTrue(tpl_out["data"]["other"])
-            self.assertRegex(tpl_out["data"]["asset_rev"], r"^[a-f0-9]{10}$")
-            request["documents"]["items/1.md"] = "# handwritten"
-            with self.assertRaisesRegex(ValueError, "conflicts"):
-                items.extend(request, path)
+            for pos in [0, 999, 1000, 1001]:
+                shard, offset = divmod(pos, catalog["chunkSize"])
+                chunks = root / f"content/.data/items/{shard}.json"
+                self.assertEqual(json.loads(chunks.read_bytes())[offset]["id"], str(ids[pos]))
+            last = root / f"content/.data/catalog/page-{catalog['pageCount']}.json"
+            self.assertEqual([row[0] for row in json.loads(last.read_bytes())["items"]], ["1001", "1002"])
             items.write_json(root / "content/.data/prepared.json", {"assetPath": "bad"})
             with self.assertRaisesRegex(ValueError, "Stale prepared manifest"):
-                items.extend(request, path)
-
-    def test_extension_state_is_build_local_and_committed_only_on_success(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
-            path, _ = data_fixture(Path(directory))
-            items.prepare(path)
-            state = {}
-            template = {"version": 2, "event": "before_template", "data": {"other": True}}
-            with self.assertRaisesRegex(ValueError, "before_compile"):
-                items.extend(template, path, state=state)
-            compile_request = {"version": 2, "event": "before_compile", "documents": {"index.md": "# Home"}}
-            with patch.dict(os.environ, GAME_ASSETS_SOURCE="disabled"):
-                items.extend(compile_request, path, state=state)
-            self.assertEqual(compile_request["documents"], {"index.md": "# Home"})
-            (path / "manifest.json").unlink()
-            response = items.extend(template, path, state=state)
-            self.assertEqual(response["data"]["catalog"]["count"], 1)
-            (Path(directory) / "content/.data/catalog.json").unlink()
-            with self.assertRaisesRegex(ValueError, "prepare before"):
-                items.extend(compile_request, path, state=state)
-            self.assertEqual(state, {})
+                items.prepared_catalog()
 
     def test_preparation_receipt_is_required_and_written_last(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
@@ -224,17 +188,6 @@ class ItemTests(unittest.TestCase):
             filters = json.loads((root / "static" / catalog["assetPath"] / "filters.json").read_text())
             self.assertEqual(filters["consumables"]["1"], "力量 +8% · 30秒")
             self.assertEqual(filters["consumablesHq"]["1"], "力量 +10% · 30秒")
-
-    def test_protocol_preserves_unicode_and_reports_errors(self):
-        output = io.StringIO()
-        response = {"version": 2, "event": "before_compile", "documents": {"test.md": "# <物品>\n"}}
-        items.write_response(response, output)
-        self.assertEqual(json.loads(output.getvalue()), response)
-        with self.assertRaisesRegex(ValueError, "protocol"):
-            items.extend({"version": 1}, Path("nonexistent"))
-        with self.assertRaisesRegex(ValueError, "event"):
-            items.extend({"version": 2, "event": "prepare"}, Path("nonexistent"))
-
 
 if __name__ == "__main__":
     unittest.main()

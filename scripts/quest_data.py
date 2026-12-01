@@ -100,11 +100,10 @@ def graph_for(quest, by_id, prev, next_ids, series_rows, series_index):
     main_y = 220 if has_prev else 70
     next_y = (340 if has_prev else 190) if has_next else 0
 
-    def add(row, role, x, y, href=True):
+    def add(row, role, x, y):
         nodes.append({
             "id": row["id"], "name": row["name"], "level": row["level"],
             "x": x, "y": y, "role": role,
-            "href": f"/quests/{row['id']}.html" if href else "",
         })
 
     for index, row in enumerate(prev_nodes[:5]):
@@ -118,7 +117,7 @@ def graph_for(quest, by_id, prev, next_ids, series_rows, series_index):
         nodes.append({
             "id": "more", "name": f"还有 {more_next} 个后续", "level": "",
             "x": GRAPH_MARGIN + len(next_nodes) * NODE_STEP, "y": next_y,
-            "role": "more", "href": "",
+            "role": "more",
         })
 
     edges = []
@@ -269,7 +268,7 @@ def prepare_quests(*, root, records, emit_json, data_dir=None):
             },
             "summary": quest["steps"][0] if quest["steps"] else "",
             "steps": quest["steps"][1:],
-            "graph": json.dumps(graph, ensure_ascii=False, separators=(",", ":")),
+            "graph": graph,
         })
 
     # Client-side index and facets.
@@ -351,6 +350,7 @@ def prepare_quests(*, root, records, emit_json, data_dir=None):
 
     catalog = {
         "count": len(quests),
+        "chunkSize": CHUNK,
         "pageSize": PAGE_SIZE,
         "pageCount": page_count,
         "assetPath": asset_path,

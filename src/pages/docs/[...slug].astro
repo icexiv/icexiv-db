@@ -1,0 +1,14 @@
+---
+import Site from '../../layouts/Site.astro';
+import { documents } from '../../lib/documents';
+export function getStaticPaths() {
+  return Object.keys(documents).map(slug => ({ params: { slug } }));
+}
+const slug = Astro.params.slug!;
+const doc = documents[slug];
+---
+<Site title={doc.title} description={doc.description} path={`docs/${slug}.html`}>
+  <Fragment slot="head">{doc.highlight && <link rel="stylesheet" href={doc.highlight}/>}</Fragment>
+  <main class="docs-layout"><article class="docs-reader" set:html={doc.html}/></main>
+  {doc.components && <script is:inline type="module" src={doc.components}></script>}
+</Site>

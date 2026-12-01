@@ -1,0 +1,47 @@
+// Single unified 3D preview shell backed by B+Tree VFS + viewport.loadScene.
+import {siteRoot} from '../site.js';
+import {siteAssets} from '../assets.js';
+export default class GamePreview extends HTMLElement {
+  #revision = 0;
+  #close;
+  async connectedCallback() {
+    const revision = ++this.#revision;
+    const rawSpec = this.dataset.spec;
+    if (!rawSpec) return;
+    let spec;
+    try { spec = JSON.parse(rawSpec); } catch { return; }
+    const root = siteRoot();
+    const assets = siteAssets();
+    if (!assets?.index || !assets?.blobs || (!assets?.manifest && !assets?.vfsRoot)) return;
+
+    const heading = document.createElement('h2');
+    const body = document.createElement('section');
+    body.id = 'item-preview';
+    const titles = {
+      emote: '情感动作预览',
+      customize: '外观预览',
+      mount: '坐骑模型',
+      companion: '宠物模型',
+      ornament: '时尚配饰模型',
+      barding: '陆行鸟装甲',
+      indoor: '室内家具模型',
+      outdoor: '庭具模型',
+    };
+    heading.textContent = titles[spec.kind] ?? '3D 模型预览';
+    this.replaceChildren(heading, body);
+
+    try {
+      const {mountPreview} = await import('../preview-viewer.js');
+      if (revision === this.#revision) {
+        this.#close = mountPreview(body, spec, assets, root);
+      }
+    } catch (e) {
+      if (revision === this.#revision) body.textContent = `无法加载预览：${e.message}`;
+    }
+  }
+  disconnectedCallback() {
+    this.#revision++;
+    this.#close?.();
+    this.#close = undefined;
+  }
+}

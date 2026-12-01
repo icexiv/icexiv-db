@@ -1,0 +1,6 @@
+---
+import ItemCatalog from '../../../components/ItemCatalog.astro';
+import { paginationPaths } from '../../../lib/data';
+export function getStaticPaths() { return paginationPaths('items'); }
+---
+<ItemCatalog page={Number(Astro.params.page)}/>

@@ -155,6 +155,7 @@ def catalog_metadata(manifest, digest, count, *, root=ROOT):
         "exportSha256": digest,
         "count": count,
         "pageSize": PAGE_SIZE,
+        "chunkSize": ITEM_CHUNK,
         "pageCount": max(1, (count + PAGE_SIZE - 1) // PAGE_SIZE),
         "assetPath": f"generated/{sha256(payload)[:16]}",
     }

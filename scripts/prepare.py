@@ -1,8 +1,8 @@
-"""Prepare pure manifest data for Notist and browser search/recipe/relation shards.
+"""Prepare detail projections for Astro and browser search/recipe/relation shards.
 
 Zero asset URL coupling: stores only logical IDs (icon ID, portrait image ID,
 and media availability flags). Concrete asset URLs (disabled / local / remote)
-are resolved later at ``notist serve`` / ``notist build`` time.
+are resolved when Astro renders with the selected deployment profile.
 """
 
 import json
@@ -475,12 +475,12 @@ def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
                                  for title, label, image in parts]]
                         for group, parts in kit.items()]
     preview = item.get("preview")
-    preview_spec = ""
+    preview_spec = None
     if preview:
         spec = dict(preview, itemId=i)
         if item.get("dyeCount"):
             spec["dyeCount"] = item["dyeCount"]
-        preview_spec = json.dumps(spec, ensure_ascii=False, separators=(",", ":"))
+        preview_spec = spec
     return {
         "id": str(i),
         "name": item["name"],
@@ -498,9 +498,9 @@ def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
         "equipLevel": str(item["equipLevel"]),
         "rarity": str(item["rarity"]),
         "stackSize": str(item["stackSize"]),
-        "unique": "是" if item["unique"] else "否",
-        "untradable": "是" if item["untradable"] else "否",
-        "hq": "是" if item["hq"] else "否",
+        "unique": item["unique"],
+        "untradable": item["untradable"],
+        "hq": item["hq"],
         "icon": str(item["icon"]),
         "version": versions.get(i, "未归档"),
         "ilvl": str(extra[0]) if extra else "",
@@ -513,5 +513,5 @@ def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
         "kitSections": sections,
         "relations": relations.get(i, []),
         "hasOrchestrion": i in music_ids,
-        "previewSpec": preview_spec,
+        "preview": preview_spec,
     }

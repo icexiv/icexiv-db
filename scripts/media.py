@@ -11,6 +11,7 @@ When unset, defaults to ``disabled`` in CI, ``local`` if ``game-assets/`` exists
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -90,18 +91,31 @@ def install_sdk(archive, sdk_hash, dest=None):
     dest = dest or (ROOT / "static/model-sdk")
     if not re.fullmatch("[a-f0-9]{64}", sdk_hash) or file_hash(archive) != sdk_hash:
         raise ValueError("renderer SDK SHA-256 mismatch")
-    dest.mkdir(parents=True, exist_ok=True)
+    # Validate the entire archive before replacing the SDK used by the site.
     with tarfile.open(archive, "r:gz") as tar:
-        for name in SDK_FILES + EFFECT_SDK:
-            if name == "scene-graph.js" and "package/pkg/scene-graph.js" not in tar.getnames():
-                if b"./scene-graph.js" not in (dest / "icexiv-viewport.js").read_bytes():
-                    continue  # pinned SDK without the graph module
-            member = tar.getmember("package/pkg/" + name)
-            if not member.isfile():
-                raise ValueError(f"expected regular SDK file {name}")
-            target = dest / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(tar.extractfile(member).read())
+        with tempfile.TemporaryDirectory() as stage:
+            for name in SDK_FILES + EFFECT_SDK:
+                member = tar.getmember("package/pkg/" + name)
+                if not member.isfile():
+                    raise ValueError(f"expected regular SDK file {name}")
+                target = Path(stage) / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(tar.extractfile(member).read())
+            preview_sdk(Path(stage))
+            for name in SDK_FILES + EFFECT_SDK:
+                install_file(Path(stage) / name, dest / name)
+
+
+def preview_sdk(directory):
+    if not directory.exists():
+        return False
+    missing = [name for name in SDK_FILES + EFFECT_SDK if not (directory / name).is_file()]
+    if missing:
+        raise ValueError(f"Incomplete renderer SDK: {', '.join(missing)}")
+    viewport = (directory / "icexiv-viewport.js").read_bytes()
+    if b"loadScene(" not in viewport or b"sceneControls" not in viewport:
+        raise ValueError("Renderer SDK must implement viewport.loadScene and sceneControls")
+    return True
 
 
 def _validate_remote_url(raw):
@@ -202,12 +216,16 @@ class Media:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(required=True, dest="command")
+    commands.add_parser("config", help="Print the per-kind public media bases for this site build")
     sdk = commands.add_parser("install-sdk", help="Verify and install pinned renderer SDK into static/model-sdk/")
     sdk.add_argument("archive", type=Path)
     sdk.add_argument("--sha256", required=True)
     sdk.add_argument("--dest", type=Path, default=ROOT / "static/model-sdk")
     args = parser.parse_args()
-    install_sdk(args.archive, args.sha256, args.dest)
+    if args.command == "config":
+        print(json.dumps({"bases": Media(ROOT).bases, "previewSdk": preview_sdk(ROOT / "static/model-sdk")}))
+    else:
+        install_sdk(args.archive, args.sha256, args.dest)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,41 @@
+---
+import Site from '../layouts/Site.astro';
+import { catalogPage, items, quests } from '../lib/data';
+import { catalogUrl, detailUrl, siteRoot, siteUrl, type Section } from '../lib/urls';
+import { iconUrl } from '../lib/media';
+interface Props { section: Section; page?: number; home?: boolean }
+const { section, page = 1, home = false } = Astro.props;
+const isItem = section === 'items';
+const info = isItem ? items : quests;
+const data = catalogPage(section, page);
+const title = isItem ? '物品图鉴' : '任务图鉴';
+const prefix = isItem ? 'catalog' : 'quest-catalog';
+const path = home ? 'index.html' : `${section}/${page === 1 ? 'index' : `page/${page}`}.html`;
+---
+<Site {title} {section} {path} description={home ? '浏览最终幻想 XIV 国服物品，按类型、职业和部位检索装备与素材。' : undefined}>
+  <div class="catalog-intro"><div><h1>{title}</h1><p class="source-note">{isItem
+    ? `国服物品目录 · ${info.count} 件收录`
+    : `国服任务目录 · ${info.count} 条 · ${quests.source.textCount} 条含任务流程`}</p></div></div>
+  <main id={`${prefix}-page`} data-asset-root={siteRoot} data-index-url={siteUrl(`${info.assetPath}/index.json`)}
+    data-filters-url={siteUrl(`${info.assetPath}/filters.json`)} data-detail-base={siteUrl(`${section}/`)}
+    data-catalog-url={catalogUrl(section)} data-page-size={info.pageSize}>
+    <div id={prefix}>
+      <p id={`${prefix}-status`}>每页 {info.pageSize} {isItem ? '件' : '个任务'} · {data.label}</p>
+      <div class="table-scroll"><table>
+        <thead><tr>{(isItem ? ['编号', '物品名称', '类型'] : ['编号', '任务名称', '类型', '等级', '地点']).map(label => <th scope="col">{label}</th>)}</tr></thead>
+        <tbody>{data.items.map(([id, name, kind, fourth, place]) =>
+          <tr><td>{id}</td><td>{isItem && <img class="item-icon" src={iconUrl(fourth)} alt=""/>} <a href={detailUrl(section, id)}>{name}</a></td><td>{kind}</td>
+            {!isItem && <><td>{fourth}</td><td>{place}</td></>}</tr>
+        )}</tbody>
+      </table></div>
+      <nav class="pagination" aria-label={`静态${title}分页`}>
+        {data.previous && <a href={siteUrl(data.previous)}>上一页</a>}
+        {data.pagination.map(([label, url]) => url
+          ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
+          : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
+        {data.next && <a href={siteUrl(data.next)}>下一页</a>}
+      </nav>
+    </div>
+  </main>
+  <slot/>
+</Site>

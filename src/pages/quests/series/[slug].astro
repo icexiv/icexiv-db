@@ -1,0 +1,17 @@
+---
+import Site from '../../../layouts/Site.astro';
+import { quests, questSeries } from '../../../lib/data';
+import { catalogUrl, detailUrl, headingId } from '../../../lib/urls';
+import '../../../styles/quest.css';
+export function getStaticPaths() { return quests.series.map(([slug]) => ({ params: { slug } })); }
+const slug = Astro.params.slug!;
+const series = questSeries(slug);
+---
+<Site title={`${series.name} · 任务系列`} section="quests" path={`quests/series/${slug}.html`}>
+  <main id="quest-series">
+    <p class="back-link"><a href={catalogUrl('quests')}>← 任务目录</a></p>
+    <h1 id={headingId(`${series.name} · 任务系列`)}>{series.name} · 任务系列</h1><p class="muted">{series.total} 个任务 · 点击任务查看详情</p>
+    <ol class="quest-series-list">{series.rows.map(([id, name, level, place]) =>
+      <li><a id={`q${id}`} href={detailUrl('quests', id)}>{name}</a> · {level} 级 · {place}</li>)}</ol>
+  </main>
+</Site>

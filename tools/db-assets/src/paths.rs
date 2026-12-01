@@ -1,4 +1,4 @@
-/// Canonical VFS path normalization matching `static/vfs-source.js`.
+/// Canonical VFS path normalization matching `src/client/vfs-source.js`.
 pub fn normalize_vfs_path(path: &str) -> String {
     path.trim().replace('\\', "/").to_ascii_lowercase()
 }

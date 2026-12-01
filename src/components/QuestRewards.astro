@@ -1,0 +1,20 @@
+---
+import { detailUrl } from '../lib/urls';
+import { iconUrl } from '../lib/media';
+import type { Quest } from '../lib/data';
+interface Props { rewards: Quest['rewards'] }
+const { rewards: r } = Astro.props;
+---
+{r.gil === '0' && r.exp === '0' && !r.items.length && !r.optional.length
+  ? <p class="muted">无奖励记录。</p>
+  : <div class="quest-rewards">
+    {r.gil !== '0' && <p><strong>金币</strong> {r.gil}</p>}
+    {r.exp !== '0' && <p><strong>经验系数</strong> ×{r.exp}</p>}
+    {[r.items, r.optional].map((group, i) => group.length > 0 && <>
+      {i === 1 && <p><strong>可选奖励</strong></p>}
+      <div class="quest-reward-list">{group.map(([id, name, count, icon]) =>
+        <p class="quest-reward-item"><img class="item-icon" src={iconUrl(icon)} alt=""/>
+          {id ? <a href={detailUrl('items', id)}>{name}</a> : name} ×{count}
+        </p>)}</div>
+    </>)}
+  </div>}

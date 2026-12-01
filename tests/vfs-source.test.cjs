@@ -12,7 +12,7 @@ function sha256(buf) {
 }
 
 test('createVfsSource traverses B+Tree nodes, verifies paths, and throws NotFoundError on misses', async () => {
-  const {createVfsSource} = await import(pathToFileURL(path.join(ROOT, 'static/vfs-source.js')).href);
+  const {createVfsSource} = await import(pathToFileURL(path.join(ROOT, 'src/client/vfs-source.js')).href);
   const blobs = new Map();
   const nodes = new Map();
 
@@ -80,14 +80,14 @@ test('createVfsSource traverses B+Tree nodes, verifies paths, and throws NotFoun
 });
 
 test('createVfsSource + game-tables work end-to-end against real local game-assets/manifest.json + B+Tree', async t => {
-  const assetsDir = path.join(ROOT, 'game-assets');
+  const assetsDir = process.env.GAME_ASSETS_DIR || path.join(ROOT, 'game-assets');
   const manifestPath = path.join(assetsDir, 'manifest.json');
   if (!fs.existsSync(manifestPath) || !fs.existsSync(path.join(assetsDir, 'index'))) {
     t.skip('local game-assets/manifest.json not present');
     return;
   }
-  const {createVfsSource} = await import(pathToFileURL(path.join(ROOT, 'static/vfs-source.js')).href);
-  const {resolveHeldAttachment} = await import(pathToFileURL(path.join(ROOT, 'static/game-tables.js')).href);
+  const {createVfsSource} = await import(pathToFileURL(path.join(ROOT, 'src/client/vfs-source.js')).href);
+  const {resolveHeldAttachment} = await import(pathToFileURL(path.join(ROOT, 'src/client/game-tables.js')).href);
 
   const fetcher = async url => {
     const rel = url.replace('http://local/', '');
