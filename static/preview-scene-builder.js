@@ -336,7 +336,11 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
 
   if (spec.kind === 'emote' && actionMeta) {
     const progIdx = actionMeta.actorPrograms?.[actorKey];
-    const program = progIdx !== undefined ? actionMeta.programs[progIdx].bundle : actionMeta.bundle;
+    const entry = Number.isInteger(progIdx) && progIdx >= 0
+      ? actionMeta.programs?.[progIdx]
+      : null;
+    const program = entry?.bundle ?? actionMeta.bundle;
+    const preview = entry?.preview ?? actionMeta.preview ?? {units_per_second: 30, bindings: []};
     return {
       scene: {
         entities: [{id: 'actor', asset: {kind: 'actor', ...baseActor}}],
@@ -345,7 +349,7 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
           target: 'actor',
           label: '情感动作',
           program,
-          preview: actionMeta.preview ?? {units_per_second: 30, bindings: []},
+          preview,
         }],
         initial: {action: 'emote'},
       },

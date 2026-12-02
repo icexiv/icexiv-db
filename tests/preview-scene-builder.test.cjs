@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 
@@ -81,8 +82,13 @@ test('buildPreviewScene builds equipment try-on, weapon standalone, and native c
   assert.deepEqual(paint.scene.entities[0].asset.appearance, {kind: 'facePaint', feature: 33, color: 12, flip: true});
 });
 
-test('unified timeline projection preserves entity-anim clips and continuous resident VFX tracks', async () => {
-  const {projectTimeline, buildTimelineTracks} = await import(pathToFileURL(path.join(ROOT, 'static/model-sdk/icexiv-timeline.js')).href);
+test('unified timeline projection preserves entity-anim clips and continuous resident VFX tracks', async t => {
+  const sdkTimeline = path.join(ROOT, 'static/model-sdk/icexiv-timeline.js');
+  if (!fs.existsSync(sdkTimeline)) {
+    t.skip('local static/model-sdk/icexiv-timeline.js not installed');
+    return;
+  }
+  const {projectTimeline, buildTimelineTracks} = await import(pathToFileURL(sdkTimeline).href);
   const data = {
     duration: 2.66,
     loopRange: null,
@@ -167,4 +173,37 @@ test('mount preview auto-attaches resident mount.pap animation when present in V
     record: 'auto',
   });
   assert.equal(riding.scene.entities[1].id, 'rider:0');
+});
+
+test('emote preview resolves per-actor program preview and falls back on -1 index', async () => {
+  const {buildPreviewScene} = await import(pathToFileURL(path.join(ROOT, 'static/preview-scene-builder.js')).href);
+  const actors = {
+    '6-0': {sklb: 'chara/human/c1301/skeleton/base/b0001/skl_c1301b0001.sklb', customize: new Array(26).fill(0), equipment: []},
+    '6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb', customize: new Array(26).fill(0), equipment: []},
+  };
+  const actionMeta = {
+    actorPrograms: {'6-0': -1, '6-1': 0},
+    bundle: {clips: [{name: 'cbem_sp03_m'}]},
+    preview: {units_per_second: 30, bindings: [], enabled_tracks: [['c0101/sp03.pap', 6]]},
+    programs: [{
+      bundle: {clips: [{name: 'cbem_sp03_f'}]},
+      preview: {units_per_second: 30, bindings: [], enabled_tracks: [['c0801/sp03.pap', 6]]},
+    }],
+  };
+
+  const fem = await buildPreviewScene(
+    {kind: 'emote', itemId: 16041},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {actors, actionMeta},
+  );
+  assert.deepEqual(fem.scene.actions[0].program, actionMeta.programs[0].bundle);
+  assert.deepEqual(fem.scene.actions[0].preview, actionMeta.programs[0].preview);
+
+  const male = await buildPreviewScene(
+    {kind: 'emote', itemId: 16041},
+    {mode: 'actor', race: '6', gender: 0, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {actors, actionMeta},
+  );
+  assert.deepEqual(male.scene.actions[0].program, actionMeta.bundle);
+  assert.deepEqual(male.scene.actions[0].preview, actionMeta.preview);
 });

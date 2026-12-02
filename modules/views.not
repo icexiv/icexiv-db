@@ -98,15 +98,9 @@ fn item(source: String, index: Int) -> Block {
     .with_attr("id", "item-fields")
     .with_attr("class", "item-fields");
 
-    let notice = section[
-        #heading(2)[获取途径]
-
-        尚未收录获取途径。不能据此判断物品不可获得。
-    ].with_attr("class", "notice");
-
     let ingredient_count = record.get("ingredientCount").as_int(0);
     let recipes = if ingredient_count == 0 {
-        notice
+        blocks(())
     } else {
         section[
             #heading(2)[如何制作此物品#text(" · " + ingredient_count.to_string() + " 条配方").with_attr("class", "craft-count")]
