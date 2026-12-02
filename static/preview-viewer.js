@@ -9,6 +9,15 @@ import {
   buildPreviewScene,
   describeCapabilities,
 } from './preview-scene-builder.js';
+import {
+  FILE_CATEGORIES,
+  KEY_WEBGPU_FEATURES,
+  buildDiagnosticReport,
+  collectBrowserEnvironment,
+  createPreviewDebugTracker,
+  describeModelSpec,
+  formatBytes,
+} from './preview-debug.js';
 
 const PHASES = {
   prepare: '准备场景配置',
@@ -557,6 +566,294 @@ button:focus-visible, select:focus-visible {
   background: var(--paper, #ffffff);
 }
 
+/* Debug drawer */
+.debug-panel {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line, #e5e5e5);
+  background: var(--rail, #fafafa);
+  font-size: 12px;
+}
+.dbg-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--paper, #ffffff);
+  border-bottom: 1px solid var(--line, #e5e5e5);
+}
+.dbg-count {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  margin-left: 3px;
+  border-radius: 999px;
+  background: var(--rail, #f0f0f0);
+  color: var(--ink, #0a0a0a);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.dbg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.dbg-view {
+  padding: 12px;
+  max-height: 23rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+}
+.shell:fullscreen .dbg-view {
+  max-height: 36vh;
+}
+.dbg-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 8px;
+  background: var(--paper, #ffffff);
+  color: var(--dim, #686868);
+  font-variant-numeric: tabular-nums;
+}
+.dbg-summary strong {
+  color: var(--ink, #0a0a0a);
+  font-weight: 600;
+}
+.dbg-summary code {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--ink, #0a0a0a);
+}
+.dbg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dbg-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.dbg-filter {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 6px;
+  background: var(--paper, #ffffff);
+  color: var(--dim, #686868);
+  font-size: 11.5px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+.dbg-filter:hover {
+  border-color: #c8c8c8;
+  color: var(--ink, #0a0a0a);
+}
+.dbg-filter[aria-pressed="true"] {
+  border-color: var(--accent, #171717);
+  background: var(--accent, #171717);
+  color: var(--paper, #ffffff);
+}
+.dbg-search {
+  height: 26px;
+  min-width: 170px;
+  flex: 0 1 230px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 6px;
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  font: inherit;
+  font-size: 12px;
+}
+.dbg-search:focus {
+  outline: 2px solid var(--ring, #737373);
+  outline-offset: 1px;
+}
+.dbg-files-list {
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 8px;
+  background: var(--paper, #ffffff);
+  overflow: hidden;
+}
+.dbg-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--dim, #686868);
+}
+.dbg-file-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line, #e5e5e5);
+  font-variant-numeric: tabular-nums;
+}
+.dbg-file-row:last-child { border-bottom: 0; }
+.dbg-file-row:hover { background: var(--rail, #fafafa); }
+.dbg-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: .02em;
+  background: #f1f5f9;
+  color: #475569;
+}
+.dbg-badge[data-cat="model"] { background: #e0f2fe; color: #0369a1; }
+.dbg-badge[data-cat="material"] { background: #fef3c7; color: #92400e; }
+.dbg-badge[data-cat="texture"] { background: #dcfce7; color: #166534; }
+.dbg-badge[data-cat="anim"] { background: #f3e8ff; color: #6b21a8; }
+.dbg-badge[data-cat="vfx"] { background: #ffe4e6; color: #9f1239; }
+.dbg-badge[data-status="absent"] {
+  background: transparent;
+  color: #9ca3af;
+  border: 1px dashed #d4d4d8;
+}
+.dbg-path {
+  font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--ink, #0a0a0a);
+  overflow-wrap: anywhere;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.dbg-path:hover { text-decoration: underline; text-underline-offset: 2px; }
+.dbg-file-row[data-status="absent"] .dbg-path { color: var(--dim, #686868); }
+.dbg-scope {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--rail, #f5f5f5);
+  color: var(--dim, #686868);
+  white-space: nowrap;
+}
+.dbg-size {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--dim, #686868);
+  white-space: nowrap;
+  text-align: right;
+}
+.dbg-sha {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--dim, #686868);
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.dbg-sha:hover { color: var(--ink, #0a0a0a); text-decoration: underline; }
+.dbg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dbg-card {
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 8px;
+  background: var(--paper, #ffffff);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.dbg-card.full { grid-column: 1 / -1; }
+.dbg-card-title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--dim, #686868);
+}
+.dbg-kv {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 5px 10px;
+  align-items: baseline;
+  font-size: 12px;
+}
+.dbg-k { color: var(--dim, #686868); white-space: nowrap; }
+.dbg-v { color: var(--ink, #0a0a0a); overflow-wrap: anywhere; }
+.dbg-v.mono { font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.dbg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.dbg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line, #e5e5e5);
+  font-size: 11px;
+  background: var(--rail, #fafafa);
+  color: var(--dim, #686868);
+}
+.dbg-chip[data-ok="true"] { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+.dbg-chip[data-warn="true"] { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.dbg-chip[data-err="true"] { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.dbg-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dbg-subitem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--rail, #fafafa);
+  font-size: 11.5px;
+}
+.dbg-subitem code {
+  font: 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.dbg-details {
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 8px;
+  background: var(--paper, #ffffff);
+  padding: 8px 12px;
+}
+.dbg-details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--dim, #686868);
+  user-select: none;
+}
+.dbg-details pre {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--rail, #f5f5f5);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow-x: auto;
+  max-height: 16rem;
+}
+
 @media (max-width: 720px) {
   .body {
     grid-template-columns: minmax(0, 1fr);
@@ -567,8 +864,43 @@ button:focus-visible, select:focus-visible {
     max-height: 18rem;
   }
   .hint { display: none; }
+  .dbg-grid { grid-template-columns: minmax(0, 1fr); }
+  .dbg-file-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
+  .dbg-scope, .dbg-sha { display: none; }
 }
 `;
+
+function esc(raw) {
+  return String(raw ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+async function copyText(text, btn, doneLabel = '已复制 ✓') {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.append(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    if (btn) {
+      const orig = btn.dataset.origLabel ?? btn.textContent;
+      btn.dataset.origLabel = orig;
+      btn.textContent = doneLabel;
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => { btn.textContent = orig; }, 1400);
+    }
+  } catch {}
+}
 
 let stainsPromise;
 function loadStains(root) {
@@ -605,6 +937,10 @@ class IcexivPreviewShell extends HTMLElement {
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12"/><circle cx="7" cy="6" r="1.5" fill="currentColor"/><circle cx="13" cy="10" r="1.5" fill="currentColor"/><circle cx="9" cy="14" r="1.5" fill="currentColor"/></svg>
               <span>参数</span>
             </button>
+            <button type="button" class="hbtn debug-toggle" aria-pressed="false" title="调试与环境信息">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 8a3 3 0 0 1 6 0v4.5a3 3 0 0 1-6 0V8Z"/><path d="M8.5 5.2 7.2 3.6M11.5 5.2l1.3-1.6M4 10h3M13 10h3M4.6 7l2.5.9M15.4 7l-2.5.9M4.6 13.4l2.5-.9M15.4 13.4l-2.5-.9"/></svg>
+              <span>调试</span>
+            </button>
             <button type="button" class="hbtn icon fs-btn" aria-label="全屏" title="全屏">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4"/></svg>
             </button>
@@ -631,6 +967,29 @@ class IcexivPreviewShell extends HTMLElement {
           <aside class="inspector" aria-label="预览参数" hidden></aside>
         </div>
         <div class="foot"></div>
+        <section class="debug-panel" aria-label="调试面板" hidden>
+          <div class="dbg-bar">
+            <div class="seg dbg-tabs" role="tablist" aria-label="调试视图">
+              <button type="button" role="tab" data-dbg-tab="files" aria-selected="true" aria-pressed="true">游戏文件 <span class="dbg-count">0</span></button>
+              <button type="button" role="tab" data-dbg-tab="model" aria-selected="false" aria-pressed="false">模型与场景</button>
+              <button type="button" role="tab" data-dbg-tab="env" aria-selected="false" aria-pressed="false">浏览器环境</button>
+            </div>
+            <div class="dbg-actions">
+              <button type="button" class="hbtn dbg-refresh" title="刷新实时状态">刷新</button>
+              <button type="button" class="hbtn dbg-copy" title="复制完整 JSON 诊断报告">复制 JSON</button>
+            </div>
+          </div>
+          <div class="dbg-view" data-dbg-pane="files">
+            <div class="dbg-summary"></div>
+            <div class="dbg-toolbar">
+              <div class="dbg-filters" role="group" aria-label="文件分类筛选"></div>
+              <input type="search" class="dbg-search" placeholder="筛选路径 / 扩展名 / SHA…" aria-label="搜索游戏文件">
+            </div>
+            <div class="dbg-files-list"></div>
+          </div>
+          <div class="dbg-view" data-dbg-pane="model" hidden></div>
+          <div class="dbg-view" data-dbg-pane="env" hidden></div>
+        </section>
       </section>
     `;
   }
@@ -673,17 +1032,6 @@ export function mountPreview(host, spec, assets, root) {
     session = new AbortController();
     const {signal} = session;
 
-    const failInitial = err => {
-      if (signal.aborted) return;
-      if (err?.name === 'NotFoundError') {
-        close();
-        status.textContent = ' 该物品暂无可用的 3D 资源。';
-        return;
-      }
-      close();
-      status.textContent = ` 无法加载预览：${err.message}`;
-    };
-
     button.hidden = true;
     status.textContent = '';
 
@@ -693,6 +1041,7 @@ export function mountPreview(host, spec, assets, root) {
     const titleEl = sr.querySelector('.title');
     const modeSeg = sr.querySelector('.mode-seg');
     const inspectorToggle = sr.querySelector('.inspector-toggle');
+    const debugToggle = sr.querySelector('.debug-toggle');
     const fsBtn = sr.querySelector('.fs-btn');
     const closeBtn = sr.querySelector('.close-btn');
     const bodyEl = sr.querySelector('.body');
@@ -711,6 +1060,18 @@ export function mountPreview(host, spec, assets, root) {
     const hintEl = sr.querySelector('.hint');
     const inspectorEl = sr.querySelector('.inspector');
     const footEl = sr.querySelector('.foot');
+    const debugPanelEl = sr.querySelector('.debug-panel');
+    const dbgTabBtns = [...sr.querySelectorAll('[data-dbg-tab]')];
+    const dbgCountEl = sr.querySelector('.dbg-count');
+    const dbgRefreshBtn = sr.querySelector('.dbg-refresh');
+    const dbgCopyBtn = sr.querySelector('.dbg-copy');
+    const dbgFilesPane = sr.querySelector('[data-dbg-pane="files"]');
+    const dbgSummaryEl = sr.querySelector('.dbg-summary');
+    const dbgFiltersEl = sr.querySelector('.dbg-filters');
+    const dbgSearchInput = sr.querySelector('.dbg-search');
+    const dbgFilesListEl = sr.querySelector('.dbg-files-list');
+    const dbgModelPane = sr.querySelector('[data-dbg-pane="model"]');
+    const dbgEnvPane = sr.querySelector('[data-dbg-pane="env"]');
 
     titleEl.textContent = document.querySelector('#item-detail h1')?.textContent || '3D 预览';
     status.before(shell);
@@ -721,6 +1082,430 @@ export function mountPreview(host, spec, assets, root) {
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
       else shellEl.requestFullscreen?.().catch(() => {});
     };
+
+    const baseSource = sharedVfsSource(assets);
+    const tracker = createPreviewDebugTracker(baseSource);
+    const source = tracker.source;
+
+    const urlParams = new URLSearchParams(globalThis.location?.search ?? '');
+    let debugOpen = urlParams.get('debug') === '1' || globalThis.location?.hash === '#debug';
+    let activeDebugTab = 'files';
+    let activeFileFilter = 'all';
+    let fileSearchQuery = '';
+
+    const debugCtx = {
+      vp: null,
+      state: null,
+      actors: {},
+      mountMeta: null,
+      actionMeta: null,
+      stains: {},
+      pendingScene: null,
+      scene: null,
+      sceneControls: null,
+      fileSnapshot: null,
+      lastSnapshotKey: '',
+      error: null,
+      timings: {
+        sdkImportMs: null,
+        metaLoadMs: null,
+        sceneBuildMs: null,
+        sceneLoadMs: null,
+        commitTotalMs: null,
+      },
+    };
+
+    function renderDebugFileRows() {
+      const snap = debugCtx.fileSnapshot;
+      if (!snap) {
+        dbgFilesListEl.innerHTML = `<div class="dbg-empty">${debugCtx.error ? '场景未能完成加载，尚未产生游戏文件记录。' : '正在解析与加载游戏资源…'}</div>`;
+        return;
+      }
+      const sourceList = activeFileFilter === 'absent'
+        ? snap.absent
+        : activeFileFilter === 'all'
+          ? snap.loaded
+          : snap.loaded.filter(f => f.category === activeFileFilter);
+      const q = fileSearchQuery.trim().toLowerCase();
+      const filtered = q
+        ? sourceList.filter(f => f.path.includes(q)
+          || f.ext.includes(q)
+          || (f.sha256 && f.sha256.includes(q))
+          || f.scopes.some(s => s.toLowerCase().includes(q)))
+        : sourceList;
+
+      if (!filtered.length) {
+        dbgFilesListEl.innerHTML = `<div class="dbg-empty">没有匹配的游戏文件记录。</div>`;
+        return;
+      }
+
+      dbgFilesListEl.innerHTML = filtered.map(f => {
+        const isAbsent = f.status === 'absent';
+        const scopeText = f.scopes.join(', ') || 'scene';
+        const sizeText = isAbsent
+          ? 'NotFound'
+          : `${formatBytes(f.bytes)}${f.cacheHit ? ' · 缓存' : ''}`;
+        const shaCell = f.sha256
+          ? `<button type="button" class="dbg-sha" data-copy="${esc(f.sha256)}" title="点击复制完整 SHA-256：${esc(f.sha256)}">${esc(f.sha256.slice(0, 12))}</button>`
+          : `<span class="dbg-sha">—</span>`;
+        return `<div class="dbg-file-row" data-status="${esc(f.status)}">`
+          + `<span class="dbg-badge" data-cat="${esc(f.category)}" data-status="${esc(f.status)}" title="${esc(f.categoryLabel)}">${esc(f.badge)}</span>`
+          + `<button type="button" class="dbg-path" data-copy="${esc(f.path)}" title="点击复制游戏路径：${esc(f.path)}">${esc(f.path)}</button>`
+          + `<span class="dbg-scope" title="加载作用域">${esc(scopeText)}</span>`
+          + `<span class="dbg-size">${esc(sizeText)}</span>`
+          + shaCell
+          + `</div>`;
+      }).join('');
+    }
+
+    function renderDebugFilesPane() {
+      const snap = debugCtx.fileSnapshot;
+      const vfsStats = source.stats() ?? {};
+      const gameVer = vfsStats.manifestMeta?.gameVersion;
+      const rootSha = vfsStats.vfsRoot;
+
+      if (snap) {
+        const parts = [
+          `<span>已加载 <strong>${snap.loaded.length}</strong> 个文件</span>`,
+          `<span>总大小 <strong>${esc(formatBytes(snap.totalBytes))}</strong></span>`,
+          `<span>网络 / 缓存 <strong>${snap.networkCount} / ${snap.cacheHitCount}</strong></span>`,
+        ];
+        if (snap.absent.length) {
+          parts.push(`<span>可选探测未命中 <strong>${snap.absent.length}</strong></span>`);
+        }
+        if (gameVer) parts.push(`<span>客户端 <code>${esc(gameVer)}</code></span>`);
+        if (rootSha) parts.push(`<span title="VFS B+Tree Root: ${esc(rootSha)}">VFS <code>${esc(rootSha.slice(0, 12))}…</code></span>`);
+        dbgSummaryEl.innerHTML = parts.join('');
+      } else {
+        dbgSummaryEl.innerHTML = `<span>正在等待场景资源统计…</span>`
+          + (gameVer ? `<span>客户端 <code>${esc(gameVer)}</code></span>` : '')
+          + (rootSha ? `<span>VFS <code>${esc(rootSha.slice(0, 12))}…</code></span>` : '');
+      }
+
+      if (activeFileFilter === 'absent' && !snap?.absent?.length) activeFileFilter = 'all';
+
+      dbgFiltersEl.replaceChildren();
+      const cats = snap
+        ? FILE_CATEGORIES.filter(c => c.id === 'all' || (snap.byCategory[c.id] ?? 0) > 0)
+        : [FILE_CATEGORIES[0]];
+      for (const c of cats) {
+        const count = snap ? (snap.byCategory[c.id] ?? 0) : 0;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'dbg-filter';
+        btn.textContent = `${c.label} (${count})`;
+        btn.setAttribute('aria-pressed', String(activeFileFilter === c.id));
+        btn.onclick = () => {
+          activeFileFilter = c.id;
+          renderDebugFilesPane();
+        };
+        dbgFiltersEl.append(btn);
+      }
+      if (snap?.absent?.length) {
+        const absentBtn = document.createElement('button');
+        absentBtn.type = 'button';
+        absentBtn.className = 'dbg-filter';
+        absentBtn.textContent = `探测缺失 (${snap.absent.length})`;
+        absentBtn.title = '引擎按规则试探但 VFS 中不存在的可选候选路径（如可选变体、回退或特效）';
+        absentBtn.setAttribute('aria-pressed', String(activeFileFilter === 'absent'));
+        absentBtn.onclick = () => {
+          activeFileFilter = 'absent';
+          renderDebugFilesPane();
+        };
+        dbgFiltersEl.append(absentBtn);
+      }
+
+      renderDebugFileRows();
+    }
+
+    function renderKvHtml(rows) {
+      return `<div class="dbg-kv">${rows.map(r => (
+        `<span class="dbg-k">${esc(r.label)}</span>`
+        + `<span class="dbg-v${r.mono ? ' mono' : ''}">${esc(r.value)}</span>`
+      )).join('')}</div>`;
+    }
+
+    function renderDebugModelPane() {
+      const specRows = describeModelSpec(spec, debugCtx.state, {
+        stains: debugCtx.stains,
+        actors: debugCtx.actors,
+        mountMeta: debugCtx.mountMeta,
+      });
+
+      const cam = debugCtx.vp?.getCamera?.() ?? null;
+      const t = debugCtx.timings;
+      const runtimeRows = [
+        {
+          label: '预览模式',
+          value: debugCtx.state ? (debugCtx.state.mode === 'actor' ? '角色装配 (actor)' : '单件展示 (standalone)') : '未初始化',
+          mono: true,
+        },
+      ];
+      if (cam) {
+        runtimeRows.push({
+          label: '镜头参数',
+          value: `yaw=${cam.yaw.toFixed(2)} · pitch=${cam.pitch.toFixed(2)} · zoom=${cam.zoom.toFixed(2)} · pan=[${cam.pan.map(v => v.toFixed(2)).join(', ')}]`,
+          mono: true,
+        });
+      }
+      if (debugCtx.vp) {
+        const dur = Number(debugCtx.vp.duration || 0);
+        const cur = Number(debugCtx.vp.currentTime || 0);
+        runtimeRows.push({
+          label: '播放状态',
+          value: `${debugCtx.vp.paused ? '已暂停' : '播放中'}${dur > 0 ? ` · ${cur.toFixed(2)}s / ${dur.toFixed(2)}s` : ''}${debugCtx.sceneControls?.resident ? ` · 常驻特效 ${debugCtx.vp.residentEnabled ? '开启' : '关闭'}` : ''}`,
+        });
+      }
+      const timingParts = [];
+      if (t.sdkImportMs != null) timingParts.push(`SDK ${t.sdkImportMs.toFixed(1)}ms`);
+      if (t.metaLoadMs != null) timingParts.push(`元数据 ${t.metaLoadMs.toFixed(1)}ms`);
+      if (t.sceneBuildMs != null) timingParts.push(`组图 ${t.sceneBuildMs.toFixed(1)}ms`);
+      if (t.sceneLoadMs != null) timingParts.push(`引擎装配 ${t.sceneLoadMs.toFixed(1)}ms`);
+      if (timingParts.length) {
+        runtimeRows.push({label: '阶段耗时', value: timingParts.join(' · '), mono: true});
+      }
+      if (debugCtx.error) {
+        runtimeRows.push({label: '错误信息', value: debugCtx.error});
+      }
+      if (debugCtx.sceneControls?.warnings?.length) {
+        runtimeRows.push({label: '引擎警告', value: debugCtx.sceneControls.warnings.join('；')});
+      }
+
+      const scene = debugCtx.scene;
+      const sc = debugCtx.sceneControls;
+      let graphHtml = `<div class="dbg-empty">尚未构建场景图。</div>`;
+      if (scene?.entities?.length) {
+        const entityItems = scene.entities.map(ent => {
+          const a = ent.asset ?? ent.variants?.[0]?.asset ?? {};
+          let entryDesc = '';
+          if (a.kind === 'actor') entryDesc = a.sklb || '';
+          else if (a.kind === 'equipment' && a.piece) {
+            entryDesc = `slot=${a.piece.equipSlotCategory} modelMain=${a.piece.modelMain} stains=[${(a.piece.stainIds ?? [0, 0]).join(',')}]`;
+          } else if (a.model) entryDesc = a.model;
+
+          const anim = sc?.animations?.[ent.id];
+          const res = sc?.residents?.find(r => r.entity === ent.id);
+          const tags = [];
+          if (anim) {
+            const clip = anim.clips?.find(c => c.name === anim.record) ?? anim.clips?.[0];
+            tags.push(`动画: ${anim.record}${clip ? ` (${clip.duration.toFixed(2)}s)` : ''} · 共 ${anim.clips?.length ?? 0} 段`);
+          }
+          if (res) tags.push(`常驻粒子: ${res.count} 组 (${res.enabled ? '开启' : '关闭'})`);
+
+          return `<div class="dbg-subitem">`
+            + `<strong><code>${esc(ent.id)}</code></strong>`
+            + `<span class="dbg-scope">${esc(a.kind || 'variants')}</span>`
+            + (entryDesc ? `<code>${esc(entryDesc)}</code>` : '')
+            + (tags.length ? `<span style="color:var(--dim,#686868)">${esc(tags.join(' · '))}</span>` : '')
+            + `</div>`;
+        }).join('');
+
+        const attachItems = (scene.attachments ?? []).map(edge => {
+          const rel = edge.kind === 'wear'
+            ? 'wear · 蒙皮槽穿戴'
+            : edge.kind === 'origin'
+              ? 'origin · 原点跟随'
+              : `bone · ${edge.anchor ?? '?'}`;
+          return `<div class="dbg-subitem"><code>${esc(edge.parent)}</code> <span>──[${esc(rel)}]──▶</span> <code>${esc(edge.child)}</code></div>`;
+        }).join('');
+
+        const actionItems = (scene.actions ?? []).map(act => (
+          `<div class="dbg-subitem"><strong>动作 <code>${esc(act.id)}</code></strong>`
+          + (act.target ? `<span class="dbg-scope">target: ${esc(act.target)}</span>` : '')
+          + (act.program?.entry ? `<code>${esc(act.program.entry)}</code>` : '')
+          + `<span style="color:var(--dim,#686868)">剪辑 ${act.program?.clips?.length ?? 0} · 特效命令 ${act.program?.effects?.length ?? 0} · 道具 ${act.program?.props?.length ?? 0}</span>`
+          + `</div>`
+        )).join('');
+
+        graphHtml = `<div class="dbg-sublist">${entityItems}${attachItems}${actionItems}</div>`;
+      }
+
+      const rawJson = JSON.stringify({
+        spec,
+        state: debugCtx.state,
+        scene: debugCtx.scene,
+        sceneControls: debugCtx.sceneControls,
+      }, null, 2);
+
+      dbgModelPane.innerHTML = `<div class="dbg-grid">`
+        + `<div class="dbg-card"><h4 class="dbg-card-title">物品与模型参数</h4>${renderKvHtml(specRows)}</div>`
+        + `<div class="dbg-card"><h4 class="dbg-card-title">装配状态与耗时</h4>${renderKvHtml(runtimeRows)}</div>`
+        + `<div class="dbg-card full"><h4 class="dbg-card-title">场景实体与挂载图 (${scene?.entities?.length ?? 0} 实体 · ${scene?.attachments?.length ?? 0} 挂载)</h4>${graphHtml}</div>`
+        + `</div>`
+        + `<details class="dbg-details"><summary>查看原始 Spec / PreviewScene / SceneControls JSON</summary><pre><code>${esc(rawJson)}</code></pre></details>`;
+    }
+
+    async function renderDebugEnvPane() {
+      const env = await collectBrowserEnvironment({
+        sdkRev,
+        vp: debugCtx.vp,
+        vfsStats: source.stats(),
+      });
+      if (signal.aborted) return;
+
+      const hostRows = [
+        {label: '浏览器与系统', value: env.summary},
+        {label: '操作系统平台', value: `${env.platform} · 语言 ${env.language}`},
+        {
+          label: 'CPU / 内存',
+          value: `${env.hardwareConcurrency ? `${env.hardwareConcurrency} 逻辑线程` : '线程数未知'} · ${env.deviceMemoryGb ? `约 ${env.deviceMemoryGb} GB 内存` : '设备内存未公开'}`,
+        },
+        {
+          label: '画布与屏幕',
+          value: env.canvas.cssWidth > 0
+            ? `CSS ${env.canvas.cssWidth}×${env.canvas.cssHeight} · 渲染像素 ${env.canvas.pixelWidth}×${env.canvas.pixelHeight} (采样倍率 ${env.canvas.effectiveRatio}x, DPR ${env.canvas.dpr})`
+            : `DPR ${env.canvas.dpr}${env.screen ? ` · 屏幕 ${env.screen.width}×${env.screen.height}` : ''}`,
+          mono: true,
+        },
+        {label: 'User-Agent', value: env.userAgent || '未知', mono: true},
+      ];
+
+      const capChips = [
+        ['WebGPU API', env.capabilities.webgpu],
+        ['OffscreenCanvas', env.capabilities.offscreenCanvas],
+        ['Web Worker', env.capabilities.worker],
+        ['WebAssembly', env.capabilities.wasm],
+        ['跨源隔离 (COI)', env.crossOriginIsolated],
+      ].map(([lbl, ok]) => (
+        `<span class="dbg-chip" data-ok="${ok}">${ok ? '✓' : '—'} ${esc(lbl)}</span>`
+      )).join('');
+
+      const gpu = env.webgpu;
+      const gpuRows = [];
+      if (!gpu.available) {
+        gpuRows.push({label: 'WebGPU 状态', value: '不可用（navigator.gpu 未暴露，请检查浏览器版本或硬件加速开关）'});
+      } else if (!gpu.adapterFound) {
+        gpuRows.push({label: 'WebGPU 状态', value: gpu.error || '未能获取 WebGPU 适配器'});
+      } else {
+        gpuRows.push({
+          label: 'WebGPU 状态',
+          value: `${gpu.isFallbackAdapter ? '软件回退适配器 (Fallback)' : '硬件加速适配器'} · 画布格式 ${gpu.preferredCanvasFormat ?? '未知'}`,
+          mono: true,
+        });
+        if (gpu.info) {
+          const adapterParts = [
+            gpu.info.vendor && `vendor=${gpu.info.vendor}`,
+            gpu.info.architecture && `arch=${gpu.info.architecture}`,
+            gpu.info.device && `device=${gpu.info.device}`,
+            gpu.info.description && gpu.info.description,
+          ].filter(Boolean);
+          gpuRows.push({label: 'GPU 适配器', value: adapterParts.join(' · ') || '浏览器已隐藏具体型号', mono: true});
+        }
+        if (gpu.limits) {
+          gpuRows.push({
+            label: '硬件上限',
+            value: `2D贴图 ${gpu.limits.maxTextureDimension2D}px · 单缓冲 ${formatBytes(gpu.limits.maxBufferSize)} · 存储绑定 ${formatBytes(gpu.limits.maxStorageBufferBindingSize)}`,
+            mono: true,
+          });
+        }
+      }
+      if (env.webglHint?.renderer) {
+        gpuRows.push({label: '底层图形驱动', value: env.webglHint.renderer, mono: true});
+      }
+
+      const featureSet = new Set(gpu.features ?? []);
+      const gpuFeatureChips = KEY_WEBGPU_FEATURES.map(f => {
+        const ok = featureSet.has(f.id);
+        return `<span class="dbg-chip" data-ok="${ok}" title="${esc(f.id)}">${ok ? '✓' : '—'} ${esc(f.label)}</span>`;
+      }).join('');
+
+      const vfs = env.vfs ?? {};
+      const vfsRows = [
+        {label: 'Renderer SDK', value: `icexiv-renderer @ ${sdkRev}`, mono: true},
+        {
+          label: '资产清单版本',
+          value: vfs.manifestMeta?.gameVersion
+            ? `${vfs.manifestMeta.gameVersion}${vfs.manifestMeta.updatedAt ? ` (更新于 ${vfs.manifestMeta.updatedAt})` : ''}`
+            : '尚未加载或内联根模式',
+          mono: true,
+        },
+        {label: 'VFS B+Tree Root', value: vfs.vfsRoot || '未解析', mono: true},
+        {label: '索引 / 对象源', value: `index: ${vfs.indexBase || '—'} · blobs: ${vfs.blobsBase || '—'}`, mono: true},
+        {
+          label: 'VFS 内存缓存',
+          value: `B+Tree 节点 ${vfs.cachedNodes ?? 0} 个 · 游戏文件块 ${vfs.cachedBlobs ?? 0} 个 (${formatBytes(vfs.cachedBlobBytes ?? 0)})`,
+          mono: true,
+        },
+      ];
+
+      const allFeaturesDetails = gpu.features?.length
+        ? `<details class="dbg-details"><summary>全部已启用 WebGPU 特性 (${gpu.features.length} 项)</summary><pre><code>${esc(gpu.features.join('\n'))}</code></pre></details>`
+        : '';
+
+      dbgEnvPane.innerHTML = `<div class="dbg-grid">`
+        + `<div class="dbg-card"><h4 class="dbg-card-title">浏览器与宿主环境</h4>${renderKvHtml(hostRows)}<div class="dbg-chips">${capChips}</div></div>`
+        + `<div class="dbg-card"><h4 class="dbg-card-title">WebGPU 与图形硬件</h4>${renderKvHtml(gpuRows)}${gpu.adapterFound ? `<div class="dbg-chips">${gpuFeatureChips}</div>` : ''}</div>`
+        + `<div class="dbg-card full"><h4 class="dbg-card-title">渲染器 SDK 与内容寻址 VFS</h4>${renderKvHtml(vfsRows)}</div>`
+        + `</div>`
+        + allFeaturesDetails;
+    }
+
+    function refreshDebugViews() {
+      if (!debugOpen || signal.aborted) return;
+      if (activeDebugTab === 'files') renderDebugFilesPane();
+      else if (activeDebugTab === 'model') renderDebugModelPane();
+      else if (activeDebugTab === 'env') renderDebugEnvPane();
+    }
+
+    function syncDebugUi() {
+      debugToggle.setAttribute('aria-pressed', String(debugOpen));
+      debugPanelEl.hidden = !debugOpen;
+      for (const btn of dbgTabBtns) {
+        const active = btn.dataset.dbgTab === activeDebugTab;
+        btn.setAttribute('aria-selected', String(active));
+        btn.setAttribute('aria-pressed', String(active));
+      }
+      dbgFilesPane.hidden = activeDebugTab !== 'files';
+      dbgModelPane.hidden = activeDebugTab !== 'model';
+      dbgEnvPane.hidden = activeDebugTab !== 'env';
+      if (debugOpen) refreshDebugViews();
+    }
+
+    debugToggle.onclick = () => {
+      debugOpen = !debugOpen;
+      syncDebugUi();
+    };
+    for (const btn of dbgTabBtns) {
+      btn.onclick = () => {
+        if (activeDebugTab === btn.dataset.dbgTab) return;
+        activeDebugTab = btn.dataset.dbgTab;
+        syncDebugUi();
+      };
+    }
+    dbgSearchInput.oninput = () => {
+      fileSearchQuery = dbgSearchInput.value;
+      renderDebugFileRows();
+    };
+    dbgFilesListEl.onclick = e => {
+      const copyTarget = e.target.closest('[data-copy]');
+      if (!copyTarget) return;
+      copyText(copyTarget.dataset.copy, copyTarget, '已复制');
+    };
+    dbgRefreshBtn.onclick = () => refreshDebugViews();
+    dbgCopyBtn.onclick = async () => {
+      const env = await collectBrowserEnvironment({
+        sdkRev,
+        vp: debugCtx.vp,
+        vfsStats: source.stats(),
+      });
+      const report = buildDiagnosticReport({
+        env,
+        spec,
+        state: debugCtx.state,
+        scene: debugCtx.scene,
+        sceneControls: debugCtx.sceneControls,
+        camera: debugCtx.vp?.getCamera?.() ?? null,
+        timings: debugCtx.timings,
+        fileSnapshot: debugCtx.fileSnapshot,
+        error: debugCtx.error,
+      });
+      await copyText(JSON.stringify(report, null, 2), dbgCopyBtn, '已复制 ✓');
+    };
+
+    if (debugOpen) syncDebugUi();
+    source.manifest({signal}).then(() => {
+      if (debugOpen) refreshDebugViews();
+    }).catch(() => {});
 
     let loadRaf = 0;
     let pendingLoad = null;
@@ -770,15 +1555,30 @@ export function mountPreview(host, spec, assets, root) {
       noticeText.textContent = msg || '';
       noticeEl.hidden = !msg;
     };
+    const failInitial = err => {
+      if (signal.aborted) return;
+      if (err?.name === 'NotFoundError') {
+        close();
+        status.textContent = ' 该物品暂无可用的 3D 资源。';
+        return;
+      }
+      const msg = err?.message ?? String(err);
+      debugCtx.error = msg;
+      setLoading(null);
+      showNotice(`无法加载预览：${msg}`);
+      debugOpen = true;
+      activeDebugTab = 'env';
+      syncDebugUi();
+    };
 
     try {
       if (!navigator.gpu) throw Error('浏览器不支持 WebGPU');
       setLoading('engine');
 
       const tOpen0 = performance.now();
-      const source = sharedVfsSource(assets);
       const [sdk] = await Promise.all([import(viewportUrl), import(controlsUrl)]);
       const tSdk = performance.now();
+      debugCtx.timings.sdkImportMs = tSdk - tOpen0;
       console.log(`[icexiv-preview] import SDK: ${(tSdk - tOpen0).toFixed(1)}ms`);
       signal.throwIfAborted();
 
@@ -788,10 +1588,17 @@ export function mountPreview(host, spec, assets, root) {
       transport.hidden = true;
       stageEl.prepend(vp);
       footEl.append(transport);
+      debugCtx.vp = vp;
 
       vp.addEventListener('pointerdown', () => { hintEl.toggleAttribute('data-faded', true); }, {once: true});
       vp.addEventListener('loadprogress', ({detail}) => setLoading(detail.phase, detail.done, detail.total, detail.detail));
-      vp.addEventListener('error', ({detail}) => { setLoading(null); showNotice(detail?.message ?? String(detail)); });
+      vp.addEventListener('error', ({detail}) => {
+        const msg = detail?.message ?? String(detail);
+        debugCtx.error = msg;
+        setLoading(null);
+        showNotice(msg);
+        if (debugOpen) refreshDebugViews();
+      });
       vp.addEventListener('emptied', () => setLoading(null));
 
       // Fetch item metadata & shared actor/stain tables in parallel
@@ -803,7 +1610,12 @@ export function mountPreview(host, spec, assets, root) {
         spec.kind === 'emote' ? source.readJson(`_actions/${spec.itemId}.json`, {signal}).catch(() => null) : Promise.resolve(null),
         (spec.dyeCount > 0 && ['equipment', 'weapon'].includes(spec.kind)) ? loadStains(root) : Promise.resolve({}),
       ]);
-      console.log(`[icexiv-preview] meta (${spec.kind} #${spec.itemId ?? ''}): ${(performance.now() - tMeta0).toFixed(1)}ms`);
+      debugCtx.timings.metaLoadMs = performance.now() - tMeta0;
+      debugCtx.actors = actors;
+      debugCtx.mountMeta = mountMeta;
+      debugCtx.actionMeta = actionMeta;
+      debugCtx.stains = stains;
+      console.log(`[icexiv-preview] meta (${spec.kind} #${spec.itemId ?? ''}): ${debugCtx.timings.metaLoadMs.toFixed(1)}ms`);
       signal.throwIfAborted();
 
       if (spec.kind === 'emote' && !actionMeta) {
@@ -822,6 +1634,7 @@ export function mountPreview(host, spec, assets, root) {
       };
       const initGenders = availableGenders(state.race, {actors, mountMeta});
       if (!initGenders.includes(state.gender)) state.gender = initGenders[0] ?? 0;
+      debugCtx.state = state;
 
       // UI state (inspector defaults to expanded when available)
       let userCollapsedInspector = false;
@@ -1173,9 +1986,25 @@ export function mountPreview(host, spec, assets, root) {
 
       vp.addEventListener('scenechange', ({detail}) => {
         lastSceneControls = detail;
+        debugCtx.sceneControls = detail;
+        const activeScene = debugCtx.pendingScene ?? debugCtx.scene;
+        if (activeScene) {
+          debugCtx.scene = activeScene;
+          const snapKey = JSON.stringify([activeScene, detail?.selected ?? null]);
+          if (tracker.hasPendingReads() || !debugCtx.fileSnapshot || debugCtx.lastSnapshotKey !== snapKey) {
+            debugCtx.fileSnapshot = tracker.snapshotScene(activeScene, detail?.selected ?? activeScene.initial, {
+              spec,
+              state,
+              actors,
+            });
+            debugCtx.lastSnapshotKey = snapKey;
+            dbgCountEl.textContent = String(debugCtx.fileSnapshot.loaded.length);
+          }
+        }
         setLoading(null);
         transport.hidden = !detail.timeline && !detail.playback && !detail.resident;
         renderInspector();
+        if (debugOpen) refreshDebugViews();
       });
 
       async function commitScene({applyPreset = false} = {}) {
@@ -1191,10 +2020,19 @@ export function mountPreview(host, spec, assets, root) {
             actors, mountMeta, actionMeta, source, sdk, signal: sig,
           });
           const tBuild = performance.now();
+          debugCtx.timings.sceneBuildMs = tBuild - tCommit0;
           console.log(`[icexiv-preview] buildPreviewScene (${spec.kind}/${state.mode}): ${(tBuild - tCommit0).toFixed(1)}ms`);
           sig.throwIfAborted();
+          debugCtx.pendingScene = scene;
+          debugCtx.error = null;
           const result = await vp.loadScene(scene, {source, signal: sig});
           sig.throwIfAborted();
+          const tLoaded = performance.now();
+          debugCtx.pendingScene = null;
+          debugCtx.scene = scene;
+          debugCtx.sceneControls = result;
+          debugCtx.timings.sceneLoadMs = tLoaded - tBuild;
+          debugCtx.timings.commitTotalMs = tLoaded - tCommit0;
           if (applyPreset && recommendedPreset) {
             currentPreset = recommendedPreset;
             syncCameraHud();
@@ -1204,11 +2042,15 @@ export function mountPreview(host, spec, assets, root) {
           setLoading(null);
           console.log(`[icexiv-preview] commitScene total (${spec.kind}/${state.mode}): ${(performance.now() - tCommit0).toFixed(1)}ms`);
           if (result.warnings?.length) showNotice(result.warnings.join('；'));
+          if (debugOpen) refreshDebugViews();
         } catch (err) {
           if (sig.aborted) return;
+          debugCtx.pendingScene = null;
+          debugCtx.error = err?.message ?? String(err);
           setLoading(null);
           if (!hasRenderedOnce) throw err;
           showNotice(err?.message ?? String(err));
+          if (debugOpen) refreshDebugViews();
         }
       }
 

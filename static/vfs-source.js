@@ -74,14 +74,19 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
   const nodeInflight = new Map();
   const blobCache = new Map();
   const blobInflight = new Map();
+  let cachedBlobBytes = 0;
   const decoder = new TextDecoder();
   const manifestCache = new Map();
   const manifestInflight = new Map();
   let resolvedRoot = vfsRoot ?? null;
-  let resolvedManifest = vfsRoot ? {vfsRoot} : null;
+  let resolvedManifest = null;
 
   const loadManifest = async signal => {
     if (resolvedManifest) return resolvedManifest;
+    if (!manifestUrl) {
+      resolvedManifest = {vfsRoot: resolvedRoot};
+      return resolvedManifest;
+    }
     return dedupeFetch(manifestCache, manifestInflight, manifestUrl, async sig => {
       const resp = await fetcher(manifestUrl, {signal: sig});
       if (!resp.ok) throw Error(`VFS manifest: HTTP ${resp.status}`);
@@ -90,7 +95,7 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
         throw Error('Invalid vfsRoot in game-assets manifest');
       }
       resolvedManifest = doc;
-      resolvedRoot = doc.vfsRoot;
+      if (!resolvedRoot) resolvedRoot = doc.vfsRoot;
       return doc;
     }, signal);
   };
@@ -113,7 +118,9 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
     const opts = useIntegrity ? {signal: sig, integrity: sriIntegrity(sha)} : {signal: sig};
     const resp = await fetcher(url, opts);
     if (!resp.ok) throw Error(`${path}: HTTP ${resp.status}`);
-    return new Uint8Array(await resp.arrayBuffer());
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    if (!blobCache.has(sha)) cachedBlobBytes += bytes.byteLength;
+    return bytes;
   }, signal);
 
   async function lookup(rawPath, {signal} = {}) {
@@ -147,9 +154,21 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
 
   return {
     get vfsRoot() { return resolvedRoot; },
-    get manifestMeta() { return resolvedManifest; },
+    get manifestMeta() { return resolvedManifest ?? (resolvedRoot ? {vfsRoot: resolvedRoot} : null); },
     manifest: ({signal} = {}) => loadManifest(signal),
     identityFor: () => resolvedRoot ?? manifestUrl,
+    hasBlob: sha => blobCache.has(sha),
+    blobUrl: sha => (sha ? joinUrl(blobsBase, `${sha.slice(0, 2)}/${sha}`) : null),
+    stats: () => ({
+      indexBase,
+      blobsBase,
+      manifestUrl: manifestUrl ?? null,
+      vfsRoot: resolvedRoot,
+      manifestMeta: resolvedManifest ?? (resolvedRoot ? {vfsRoot: resolvedRoot} : null),
+      cachedNodes: nodeCache.size,
+      cachedBlobs: blobCache.size,
+      cachedBlobBytes,
+    }),
     lookup,
     exists,
     read,
