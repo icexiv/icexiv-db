@@ -255,7 +255,7 @@ test('preview-viewer mounts debug-toggle and auto-opens env debug tab when WebGP
         },
         querySelectorAll: sel => {
           if (sel === '[data-dbg-tab]') {
-            return ['files', 'model', 'env'].map(tab => {
+            return ['files', 'model', 'env', 'logs'].map(tab => {
               const b = new StubElement('button');
               b.dataset.dbgTab = tab;
               return b;
@@ -313,6 +313,10 @@ test('preview-viewer mounts debug-toggle and auto-opens env debug tab when WebGP
     assert.ok(ShellCls, 'icexiv-preview-shell custom element registered');
     const sampleShell = new ShellCls();
     assert.match(sampleShell.shadowRoot.innerHTML, /class="hbtn debug-toggle"/);
+    assert.match(sampleShell.shadowRoot.innerHTML, /class="hbtn report-btn"[\s\S]*?<span>上报<\/span>/);
+    assert.doesNotMatch(sampleShell.shadowRoot.innerHTML, /data-dbg-tab="report"/);
+    assert.match(sampleShell.shadowRoot.innerHTML, /class="report-backdrop"[\s\S]*?class="report-dialog"/);
+    assert.match(sampleShell.shadowRoot.innerHTML, /data-dbg-tab="logs"/);
     assert.match(sampleShell.shadowRoot.innerHTML, /class="debug-panel"/);
     close();
   } finally {
@@ -320,5 +324,72 @@ test('preview-viewer mounts debug-toggle and auto-opens env debug tab when WebGP
     globalThis.customElements = prevCustom;
     globalThis.document = prevDoc;
   }
+});
+
+test('buildDiagnosticReport embeds renderer logs, prepares images, and submitIssueReport posts unified diagnostic JSON', async () => {
+  const {ISSUE_CATEGORIES, buildDiagnosticReport, buildIssueSubmission, prepareReportImage, submitIssueReport} = await import(
+    pathToFileURL(path.join(ROOT, 'static/preview-debug.js')).href
+  );
+
+  assert.deepEqual(
+    ISSUE_CATEGORIES.map(c => c.id),
+    ['model', 'dye', 'vfx', 'animation', 'performance', 'feature', 'other'],
+  );
+
+  const report = buildDiagnosticReport({
+    env: {summary: 'Firefox 136 · Windows'},
+    spec: {kind: 'weapon', itemId: 51778, modelMain: '12885033061'},
+    state: {mode: 'actor', race: '6', gender: 1, stainIds: [1, 0]},
+    scene: {entities: [{id: 'item'}]},
+    sceneControls: {warnings: []},
+    camera: {yaw: 0.35, pitch: 0.1, zoom: 1, pan: [0, 0]},
+    timings: {sdkImportMs: 9.4, sceneLoadMs: 64.2},
+    renderer: {
+      loaded: true,
+      workerActive: true,
+      deviceLoss: null,
+      gpu: {adapter: {name: 'NVIDIA GeForce RTX 4070'}, bcCompression: true},
+      logs: [{t: 4.1, source: 'worker', level: 'info', message: '[icexiv-worker] init WASM: 4.1ms'}],
+    },
+    fileSnapshot: {loaded: [], absent: [], failed: [], totalBytes: 0, byCategory: {all: 0}},
+    error: null,
+  });
+
+  assert.equal(report.renderer.gpu.adapter.name, 'NVIDIA GeForce RTX 4070');
+  assert.equal(report.renderer.logs.length, 1);
+
+  const fakeWebp = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x10, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])], {type: 'image/webp'});
+  const img = await prepareReportImage(fakeWebp);
+  assert.equal(img.mime, 'image/webp');
+  assert.ok(img.dataBase64.length > 0);
+
+  const sub = buildIssueSubmission({
+    category: 'vfx',
+    itemTitle: '群星手锯',
+    description: '试穿时刀刃常驻光效异常',
+    images: [img],
+    report,
+  });
+  assert.equal(sub.category, 'vfx');
+  assert.equal(sub.itemTitle, '群星手锯');
+  assert.equal(sub.images.length, 1);
+
+  let capturedReq = null;
+  const res = await submitIssueReport(sub, {
+    endpoint: 'https://db.icexiv.top/_report/renderer',
+    fetcher: async (url, init) => {
+      capturedReq = {url, init, parsed: JSON.parse(init.body)};
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ok: true, issueNumber: 88, issueUrl: 'https://github.com/icexiv/icexiv-db/issues/88'}),
+      };
+    },
+  });
+
+  assert.equal(capturedReq.url, 'https://db.icexiv.top/_report/renderer');
+  assert.equal(capturedReq.parsed.report.itemSpec.itemId, 51778);
+  assert.equal(capturedReq.parsed.images.length, 1);
+  assert.equal(res.issueNumber, 88);
 });
 

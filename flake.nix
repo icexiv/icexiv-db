@@ -113,6 +113,9 @@
                     ./static/catalog.js
                     ./static/game-tables.js
                     ./static/item-list.js
+                    ./static/preview-debug.js
+                    ./static/preview-scene-builder.js
+                    ./static/preview-viewer.js
                     ./static/vfs-source.js
                   ];
                 };

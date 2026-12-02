@@ -11,12 +11,17 @@ import {
 } from './preview-scene-builder.js';
 import {
   FILE_CATEGORIES,
+  ISSUE_CATEGORIES,
   KEY_WEBGPU_FEATURES,
+  MAX_REPORT_IMAGES,
   buildDiagnosticReport,
+  buildIssueSubmission,
   collectBrowserEnvironment,
   createPreviewDebugTracker,
   describeModelSpec,
   formatBytes,
+  prepareReportImage,
+  submitIssueReport,
 } from './preview-debug.js';
 
 const PHASES = {
@@ -180,6 +185,16 @@ button:focus-visible, select:focus-visible {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.hbtn.report-btn {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+.hbtn.report-btn:hover {
+  border-color: #b91c1c;
+  background: #b91c1c;
+  color: #ffffff;
+}
 
 /* Main workspace */
 .body {
@@ -311,6 +326,20 @@ button:focus-visible, select:focus-visible {
   line-height: 1;
 }
 .notice button:hover { color: #fff; }
+.notice .notice-report {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(253, 230, 138, .4);
+  background: rgba(253, 230, 138, .14);
+  color: #fde68a;
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.notice .notice-report:hover {
+  background: rgba(253, 230, 138, .26);
+  color: #fff;
+}
 
 .cam-hud {
   position: absolute;
@@ -853,6 +882,247 @@ button:focus-visible, select:focus-visible {
   overflow-x: auto;
   max-height: 16rem;
 }
+.dbg-log-list {
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 8px;
+  background: var(--paper, #ffffff);
+  overflow: hidden;
+}
+.dbg-log-row {
+  display: grid;
+  grid-template-columns: 68px 66px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line, #e5e5e5);
+  font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.dbg-log-row:last-child { border-bottom: 0; }
+.dbg-log-row[data-level="warn"] { background: #fffbeb; color: #92400e; }
+.dbg-log-row[data-level="error"] { background: #fef2f2; color: #991b1b; }
+.dbg-log-t { color: var(--dim, #686868); text-align: right; font-variant-numeric: tabular-nums; }
+.dbg-log-src {
+  display: inline-block;
+  text-align: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  background: var(--rail, #f5f5f5);
+  color: var(--dim, #686868);
+}
+.dbg-log-msg { overflow-wrap: anywhere; }
+.report-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 12, 15, .52);
+  backdrop-filter: blur(3px);
+}
+.report-dialog {
+  width: min(33rem, 100%);
+  max-height: min(86vh, 44rem);
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--line, #e5e5e5);
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .28);
+  overflow: hidden;
+  transition: border-color 120ms;
+}
+.report-dialog[data-drop="true"] {
+  border-color: var(--accent, #171717);
+}
+.report-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line, #e5e5e5);
+  background: var(--paper, #ffffff);
+}
+.report-head-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.report-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dim, #686868);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.report-close:hover {
+  background: var(--rail, #f5f5f5);
+  color: var(--ink, #0a0a0a);
+}
+.report-body {
+  padding: 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-size: 12.5px;
+  scrollbar-width: thin;
+}
+.report-foot-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.report-media-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.report-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.report-thumb {
+  position: relative;
+  width: 96px;
+  height: 68px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  overflow: hidden;
+  background: #18181b;
+}
+.report-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.report-thumb-size {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .68);
+  color: #fff;
+  font: 10px/1.2 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.report-thumb-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .72);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.report-thumb-del:hover { background: #dc2626; }
+.report-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.report-cat {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  color: var(--dim, #686868);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+.report-cat:hover { border-color: #c8c8c8; color: var(--ink, #0a0a0a); }
+.report-cat[aria-pressed="true"] {
+  border-color: var(--accent, #171717);
+  background: var(--accent, #171717);
+  color: var(--paper, #ffffff);
+}
+.report-textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.report-textarea:focus {
+  outline: 2px solid var(--ring, #737373);
+  outline-offset: 1px;
+}
+.report-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.report-note {
+  font-size: 11.5px;
+  color: var(--dim, #686868);
+}
+.report-submit {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--accent, #171717);
+  border-radius: 7px;
+  background: var(--accent, #171717);
+  color: var(--paper, #ffffff);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.report-submit:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.report-result {
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.report-result[data-kind="ok"] {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+.report-result[data-kind="err"] {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+.report-result a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 
 @media (max-width: 720px) {
   .body {
@@ -941,6 +1211,10 @@ class IcexivPreviewShell extends HTMLElement {
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 8a3 3 0 0 1 6 0v4.5a3 3 0 0 1-6 0V8Z"/><path d="M8.5 5.2 7.2 3.6M11.5 5.2l1.3-1.6M4 10h3M13 10h3M4.6 7l2.5.9M15.4 7l-2.5.9M4.6 13.4l2.5-.9M15.4 13.4l-2.5-.9"/></svg>
               <span>调试</span>
             </button>
+            <button type="button" class="hbtn report-btn" title="上报渲染问题">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5v13"/><path d="M5 4.2h9.5l-2.1 3.3 2.1 3.3H5"/></svg>
+              <span>上报</span>
+            </button>
             <button type="button" class="hbtn icon fs-btn" aria-label="全屏" title="全屏">
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4"/></svg>
             </button>
@@ -954,7 +1228,7 @@ class IcexivPreviewShell extends HTMLElement {
               <span class="load-detail" hidden></span>
               <div class="load-bar" data-indeterminate><div class="load-bar-fill"></div></div>
             </div>
-            <div class="notice" role="status" hidden><span class="notice-text"></span><button type="button" aria-label="关闭提示">×</button></div>
+            <div class="notice" role="status" hidden><span class="notice-text"></span><button type="button" class="notice-report" title="提交渲染问题报告">上报</button><button type="button" class="notice-close" aria-label="关闭提示">×</button></div>
             <div class="cam-hud" role="group" aria-label="镜头控制">
               <button type="button" data-preset="full" aria-pressed="true" hidden>全身</button>
               <button type="button" data-preset="upper" aria-pressed="false" hidden>半身</button>
@@ -973,6 +1247,7 @@ class IcexivPreviewShell extends HTMLElement {
               <button type="button" role="tab" data-dbg-tab="files" aria-selected="true" aria-pressed="true">游戏文件 <span class="dbg-count">0</span></button>
               <button type="button" role="tab" data-dbg-tab="model" aria-selected="false" aria-pressed="false">模型与场景</button>
               <button type="button" role="tab" data-dbg-tab="env" aria-selected="false" aria-pressed="false">浏览器环境</button>
+              <button type="button" role="tab" data-dbg-tab="logs" aria-selected="false" aria-pressed="false">渲染日志</button>
             </div>
             <div class="dbg-actions">
               <button type="button" class="hbtn dbg-refresh" title="刷新实时状态">刷新</button>
@@ -989,7 +1264,17 @@ class IcexivPreviewShell extends HTMLElement {
           </div>
           <div class="dbg-view" data-dbg-pane="model" hidden></div>
           <div class="dbg-view" data-dbg-pane="env" hidden></div>
+          <div class="dbg-view" data-dbg-pane="logs" hidden></div>
         </section>
+        <div class="report-backdrop" hidden>
+          <div class="report-dialog" role="dialog" aria-modal="true" aria-label="上报渲染问题">
+            <div class="report-head">
+              <h4 class="report-head-title">上报渲染问题</h4>
+              <button type="button" class="report-close" aria-label="关闭上报窗口">×</button>
+            </div>
+            <div class="report-body"></div>
+          </div>
+        </div>
       </section>
     `;
   }
@@ -1009,7 +1294,7 @@ export function mountPreview(host, spec, assets, root) {
   host.append(button, status);
   host.hidden = false;
 
-  const sdkRev = '38ead995';
+  const sdkRev = 'c03f1312';
   const viewportUrl = new URL(`./model-sdk/icexiv-viewport.js?v=${sdkRev}`, import.meta.url);
   const controlsUrl = new URL(`./model-sdk/icexiv-controls.js?v=${sdkRev}`, import.meta.url);
   let session;
@@ -1042,6 +1327,7 @@ export function mountPreview(host, spec, assets, root) {
     const modeSeg = sr.querySelector('.mode-seg');
     const inspectorToggle = sr.querySelector('.inspector-toggle');
     const debugToggle = sr.querySelector('.debug-toggle');
+    const reportBtn = sr.querySelector('.report-btn');
     const fsBtn = sr.querySelector('.fs-btn');
     const closeBtn = sr.querySelector('.close-btn');
     const bodyEl = sr.querySelector('.body');
@@ -1053,7 +1339,8 @@ export function mountPreview(host, spec, assets, root) {
     const loadBarFill = sr.querySelector('.load-bar-fill');
     const noticeEl = sr.querySelector('.notice');
     const noticeText = sr.querySelector('.notice-text');
-    const noticeClose = noticeEl.querySelector('button');
+    const noticeReportBtn = sr.querySelector('.notice-report');
+    const noticeClose = sr.querySelector('.notice-close') ?? noticeEl.querySelector('button');
     const presetBtns = [...sr.querySelectorAll('.cam-hud [data-preset]')];
     const camDivider = sr.querySelector('.cam-divider');
     const camReset = sr.querySelector('.cam-reset');
@@ -1072,6 +1359,11 @@ export function mountPreview(host, spec, assets, root) {
     const dbgFilesListEl = sr.querySelector('.dbg-files-list');
     const dbgModelPane = sr.querySelector('[data-dbg-pane="model"]');
     const dbgEnvPane = sr.querySelector('[data-dbg-pane="env"]');
+    const dbgLogsPane = sr.querySelector('[data-dbg-pane="logs"]');
+    const reportBackdropEl = sr.querySelector('.report-backdrop');
+    const reportDialogEl = sr.querySelector('.report-dialog');
+    const reportCloseBtn = sr.querySelector('.report-close');
+    const reportBodyEl = sr.querySelector('.report-body');
 
     titleEl.textContent = document.querySelector('#item-detail h1')?.textContent || '3D 预览';
     status.before(shell);
@@ -1440,11 +1732,436 @@ export function mountPreview(host, spec, assets, root) {
         + allFeaturesDetails;
     }
 
+    async function collectFullReport() {
+      const [env, renderer] = await Promise.all([
+        collectBrowserEnvironment({
+          sdkRev,
+          vp: debugCtx.vp,
+          vfsStats: source.stats(),
+        }),
+        debugCtx.vp?.getDiagnostics?.().catch(() => null) ?? Promise.resolve(null),
+      ]);
+      return buildDiagnosticReport({
+        env,
+        spec,
+        state: debugCtx.state,
+        scene: debugCtx.scene,
+        sceneControls: debugCtx.sceneControls,
+        camera: debugCtx.vp?.getCamera?.() ?? null,
+        timings: debugCtx.timings,
+        fileSnapshot: debugCtx.fileSnapshot,
+        renderer,
+        error: debugCtx.error,
+      });
+    }
+
+    async function renderDebugLogsPane() {
+      const renderer = await (debugCtx.vp?.getDiagnostics?.().catch(() => null) ?? Promise.resolve(null));
+      if (signal.aborted) return;
+
+      const gpu = renderer?.gpu;
+      const adapterRows = [];
+      if (gpu?.adapter) {
+        const a = gpu.adapter;
+        adapterRows.push({
+          label: 'wgpu 适配器',
+          value: [a.name, a.deviceType, a.backend].filter(Boolean).join(' · ') || '未知',
+          mono: true,
+        });
+        if (a.driver || a.driverInfo) {
+          adapterRows.push({
+            label: '驱动版本',
+            value: [a.driver, a.driverInfo].filter(Boolean).join(' · '),
+            mono: true,
+          });
+        }
+        adapterRows.push({
+          label: 'Surface / 纹理压缩',
+          value: `${gpu.surfaceFormat ?? '—'} (${(gpu.canvasSize ?? [0, 0]).join('×')}) · BC 压缩 ${gpu.bcCompression ? '已启用' : '未启用'}`,
+          mono: true,
+        });
+      }
+      if (renderer?.deviceLoss) {
+        adapterRows.push({label: '设备丢失', value: renderer.deviceLoss});
+      }
+      if (gpu?.uncapturedErrors?.length) {
+        adapterRows.push({label: 'WebGPU 错误', value: gpu.uncapturedErrors.join('；')});
+      }
+      if (gpu?.panics?.length) {
+        adapterRows.push({label: 'WASM Panic', value: gpu.panics.join('；')});
+      }
+      const wasmDiag = [...(gpu?.diagnostics ?? []), ...(gpu?.offhandDiagnostics ?? [])];
+      if (wasmDiag.length) {
+        adapterRows.push({label: '引擎内部诊断', value: wasmDiag.join('；')});
+      }
+
+      const logs = renderer?.logs ?? [];
+      const logsHtml = logs.length
+        ? `<div class="dbg-log-list">${logs.map(entry => (
+          `<div class="dbg-log-row" data-level="${esc(entry.level)}">`
+          + `<span class="dbg-log-t">+${Number(entry.t || 0).toFixed(1)}ms</span>`
+          + `<span class="dbg-log-src">${esc(entry.source)}</span>`
+          + `<span class="dbg-log-msg">${esc(entry.message)}</span>`
+          + `</div>`
+        )).join('')}</div>`
+        : `<div class="dbg-empty">${debugCtx.vp ? '暂无渲染器日志记录。' : '渲染视口尚未启动（例如浏览器不支持 WebGPU）。'}</div>`;
+
+      dbgLogsPane.innerHTML = (adapterRows.length
+        ? `<div class="dbg-card"><h4 class="dbg-card-title">WASM / wgpu 渲染实例状态</h4>${renderKvHtml(adapterRows)}</div>`
+        : '')
+        + `<div class="dbg-summary"><span>时间线日志 <strong>${logs.length}</strong> 条</span>`
+        + (renderer ? `<span>Worker <strong>${renderer.workerActive ? '运行中' : '已停止'}</strong></span>` : '')
+        + `</div>`
+        + logsHtml;
+    }
+
+    let reportCategory = null;
+    let reportDescription = '';
+    let reportImages = [];
+    let reportSubmitting = false;
+    let reportOutcome = null;
+    let reportDom = null;
+
+    function defaultReportCategory() {
+      if (debugCtx.error) return 'other';
+      if (spec.kind === 'emote') return 'animation';
+      return 'model';
+    }
+
+    function clearReportImages() {
+      for (const img of reportImages) {
+        if (img.previewUrl) URL.revokeObjectURL?.(img.previewUrl);
+      }
+      reportImages = [];
+      renderReportThumbs();
+    }
+    signal.addEventListener?.('abort', clearReportImages, {once: true});
+
+    function renderReportThumbs() {
+      if (!reportDom) return;
+      const {thumbsEl, captureBtn, addImgBtn} = reportDom;
+      thumbsEl.replaceChildren();
+      thumbsEl.hidden = reportImages.length === 0;
+      const full = reportImages.length >= MAX_REPORT_IMAGES;
+      captureBtn.disabled = full || !debugCtx.vp?.captureScreenshot;
+      addImgBtn.disabled = full;
+      reportImages.forEach((img, idx) => {
+        const item = document.createElement('div');
+        item.className = 'report-thumb';
+        const pic = document.createElement('img');
+        pic.src = img.previewUrl || `data:${img.mime};base64,${img.dataBase64}`;
+        pic.alt = `附图 ${idx + 1}`;
+        const badge = document.createElement('span');
+        badge.className = 'report-thumb-size';
+        badge.textContent = formatBytes(img.bytes);
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'report-thumb-del';
+        del.setAttribute('aria-label', `移除附图 ${idx + 1}`);
+        del.textContent = '×';
+        del.onclick = () => {
+          const [removed] = reportImages.splice(idx, 1);
+          if (removed?.previewUrl) URL.revokeObjectURL?.(removed.previewUrl);
+          renderReportThumbs();
+        };
+        item.append(pic, badge, del);
+        thumbsEl.append(item);
+      });
+    }
+
+    async function appendImageBlobs(blobs) {
+      for (const blob of blobs) {
+        if (reportImages.length >= MAX_REPORT_IMAGES) {
+          reportOutcome = {kind: 'err', text: `最多可附带 ${MAX_REPORT_IMAGES} 张图片`};
+          syncReportOutcome();
+          break;
+        }
+        try {
+          const prepared = await prepareReportImage(blob);
+          reportImages.push(prepared);
+          reportOutcome = null;
+        } catch (err) {
+          reportOutcome = {kind: 'err', text: err?.message ?? String(err)};
+        }
+      }
+      renderReportThumbs();
+      syncReportOutcome();
+    }
+
+    let reportOpen = false;
+    function closeReportModal() {
+      if (!reportOpen) return;
+      reportOpen = false;
+      if (reportBackdropEl) reportBackdropEl.hidden = true;
+      reportBtn?.focus?.({preventScroll: true});
+    }
+
+    function ensureReportDom() {
+      if (reportDom) return reportDom;
+
+      const summaryEl = document.createElement('div');
+      summaryEl.className = 'dbg-summary';
+
+      const catsWrap = document.createElement('div');
+      catsWrap.className = 'report-cats';
+      catsWrap.setAttribute('role', 'radiogroup');
+      catsWrap.setAttribute('aria-label', '问题分类');
+
+      const catBtns = ISSUE_CATEGORIES.map(c => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'report-cat';
+        b.dataset.catId = c.id;
+        b.textContent = c.label;
+        if (c.hint) b.title = c.hint;
+        b.onclick = () => {
+          reportCategory = c.id;
+          for (const x of catBtns) x.setAttribute('aria-pressed', String(x.dataset.catId === reportCategory));
+          syncReportPreview();
+        };
+        catsWrap.append(b);
+        return b;
+      });
+
+      const textarea = document.createElement('textarea');
+      textarea.className = 'report-textarea';
+      textarea.maxLength = 2000;
+      textarea.placeholder = '简要描述遇到的问题（支持直接 Ctrl+V 粘贴截图，例如：拉拉菲尔试穿时袖口贴图异常、某特效缺失等）…';
+      textarea.oninput = () => {
+        reportDescription = textarea.value;
+      };
+      textarea.onpaste = e => {
+        const items = [...(e.clipboardData?.items ?? [])];
+        const imgBlobs = items.filter(it => it.type.startsWith('image/')).map(it => it.getAsFile()).filter(Boolean);
+        if (imgBlobs.length) {
+          e.preventDefault();
+          appendImageBlobs(imgBlobs);
+        }
+      };
+
+      if (reportDialogEl) {
+        reportDialogEl.ondragover = e => {
+          if ([...(e.dataTransfer?.types ?? [])].includes('Files')) {
+            e.preventDefault();
+            reportDialogEl.dataset.drop = 'true';
+          }
+        };
+        reportDialogEl.ondragleave = () => { delete reportDialogEl.dataset.drop; };
+        reportDialogEl.ondrop = e => {
+          delete reportDialogEl.dataset.drop;
+          const files = [...(e.dataTransfer?.files ?? [])].filter(f => f.type.startsWith('image/'));
+          if (files.length) {
+            e.preventDefault();
+            appendImageBlobs(files);
+          }
+        };
+      }
+
+      const mediaBar = document.createElement('div');
+      mediaBar.className = 'report-media-bar';
+
+      const captureBtn = document.createElement('button');
+      captureBtn.type = 'button';
+      captureBtn.className = 'hbtn';
+      captureBtn.textContent = '截取当前画面';
+      captureBtn.title = '直接抓取当前 3D 视口画面作为附图';
+      captureBtn.onclick = async () => {
+        if (!debugCtx.vp?.captureScreenshot) return;
+        captureBtn.disabled = true;
+        try {
+          const blob = await debugCtx.vp.captureScreenshot();
+          await appendImageBlobs([blob]);
+        } catch (err) {
+          reportOutcome = {kind: 'err', text: `视口截图失败：${err?.message ?? err}`};
+          syncReportOutcome();
+          renderReportThumbs();
+        }
+      };
+
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/png,image/jpeg,image/webp';
+      fileInput.multiple = true;
+      fileInput.hidden = true;
+      fileInput.onchange = () => {
+        const files = [...(fileInput.files ?? [])];
+        fileInput.value = '';
+        if (files.length) appendImageBlobs(files);
+      };
+
+      const addImgBtn = document.createElement('button');
+      addImgBtn.type = 'button';
+      addImgBtn.className = 'hbtn';
+      addImgBtn.textContent = '插入图片';
+      addImgBtn.onclick = () => fileInput.click();
+
+      const mediaHint = document.createElement('span');
+      mediaHint.className = 'report-note';
+      mediaHint.textContent = `支持粘贴 / 拖拽图片（最多 ${MAX_REPORT_IMAGES} 张）`;
+
+      mediaBar.append(captureBtn, addImgBtn, fileInput, mediaHint);
+
+      const thumbsEl = document.createElement('div');
+      thumbsEl.className = 'report-thumbs';
+      thumbsEl.hidden = true;
+
+      const previewDetails = document.createElement('details');
+      previewDetails.className = 'dbg-details';
+      const previewSummary = document.createElement('summary');
+      previewSummary.textContent = '查看自动随附的环境与渲染诊断 JSON';
+      const previewPre = document.createElement('pre');
+      const previewCode = document.createElement('code');
+      previewPre.append(previewCode);
+      previewDetails.append(previewSummary, previewPre);
+
+      const resultEl = document.createElement('div');
+      resultEl.className = 'report-result';
+      resultEl.hidden = true;
+
+      const foot = document.createElement('div');
+      foot.className = 'report-foot';
+      const note = document.createElement('span');
+      note.className = 'report-note';
+      note.textContent = '将自动随附硬件环境与渲染日志，同步至 GitHub Issue。';
+
+      const footBtns = document.createElement('div');
+      footBtns.className = 'report-foot-btns';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'hbtn';
+      cancelBtn.textContent = '取消';
+      cancelBtn.onclick = () => closeReportModal();
+
+      const submitBtn = document.createElement('button');
+      submitBtn.type = 'button';
+      submitBtn.className = 'report-submit';
+      submitBtn.textContent = '上报';
+      submitBtn.onclick = async () => {
+        if (reportSubmitting) return;
+        const effectiveCat = reportCategory ?? defaultReportCategory();
+        const desc = reportDescription.trim();
+        if (!desc && !debugCtx.error && !reportImages.length) {
+          reportOutcome = {kind: 'err', text: '请简要描述遇到的问题或附上一张截图后再上报。'};
+          syncReportOutcome();
+          textarea.focus();
+          return;
+        }
+        reportSubmitting = true;
+        reportOutcome = null;
+        submitBtn.disabled = true;
+        submitBtn.textContent = '正在上报…';
+        syncReportOutcome();
+        try {
+          const report = await collectFullReport();
+          const submission = buildIssueSubmission({
+            category: effectiveCat,
+            itemTitle: titleEl.textContent,
+            description: desc,
+            images: reportImages,
+            report,
+          });
+          const res = await submitIssueReport(submission, {signal});
+          reportOutcome = {
+            kind: 'ok',
+            issueNumber: res.issueNumber,
+            issueUrl: res.issueUrl,
+          };
+          reportDescription = '';
+          textarea.value = '';
+          clearReportImages();
+        } catch (err) {
+          if (signal.aborted) return;
+          reportOutcome = {
+            kind: 'err',
+            text: `${err?.message ?? err}`,
+          };
+        } finally {
+          reportSubmitting = false;
+          submitBtn.disabled = false;
+          submitBtn.textContent = '上报';
+          syncReportOutcome();
+        }
+      };
+
+      footBtns.append(cancelBtn, submitBtn);
+      foot.append(note, footBtns);
+      reportBodyEl?.replaceChildren(summaryEl, catsWrap, textarea, mediaBar, thumbsEl, previewDetails, resultEl, foot);
+      reportDom = {summaryEl, catBtns, textarea, captureBtn, addImgBtn, thumbsEl, resultEl, previewCode, previewDetails};
+      renderReportThumbs();
+      return reportDom;
+    }
+
+    function syncReportOutcome() {
+      if (!reportDom) return;
+      const {resultEl} = reportDom;
+      if (!reportOutcome) {
+        resultEl.hidden = true;
+        return;
+      }
+      resultEl.hidden = false;
+      resultEl.dataset.kind = reportOutcome.kind;
+      if (reportOutcome.kind === 'ok') {
+        const num = reportOutcome.issueNumber ? `#${reportOutcome.issueNumber}` : 'Issue';
+        const link = reportOutcome.issueUrl
+          ? `<a href="${esc(reportOutcome.issueUrl)}" target="_blank" rel="noopener noreferrer">查看 GitHub ${esc(num)} ↗</a>`
+          : esc(num);
+        resultEl.innerHTML = `已成功上报至 GitHub！${link}`;
+      } else {
+        resultEl.textContent = reportOutcome.text;
+      }
+    }
+
+    async function syncReportPreview() {
+      const dom = ensureReportDom();
+      const effectiveCat = reportCategory ?? defaultReportCategory();
+      for (const b of dom.catBtns) {
+        b.setAttribute('aria-pressed', String(b.dataset.catId === effectiveCat));
+      }
+      renderReportThumbs();
+      syncReportOutcome();
+      const report = await collectFullReport();
+      if (signal.aborted) return;
+      const logCount = report.renderer?.logs?.length ?? 0;
+      const fileCount = report.files?.loadedCount ?? 0;
+      dom.summaryEl.innerHTML = `<span>目标 <strong>${esc(titleEl.textContent)}</strong></span>`
+        + `<span>环境 <code>${esc(report.environment?.summary ?? '未知')}</code></span>`
+        + `<span>文件 <strong>${fileCount}</strong> · 日志 <strong>${logCount}</strong> 条</span>`
+        + (report.error ? `<span>异常 <code>${esc(report.error)}</code></span>` : '');
+      dom.previewCode.textContent = JSON.stringify(report, null, 2);
+    }
+
+    function openReportModal() {
+      reportOpen = true;
+      if (debugCtx.error && !reportCategory) reportCategory = 'other';
+      const dom = ensureReportDom();
+      if (reportBackdropEl) reportBackdropEl.hidden = false;
+      syncReportPreview();
+      dom.textarea.focus({preventScroll: true});
+    }
+
+    if (reportBtn) reportBtn.onclick = () => openReportModal();
+    if (noticeReportBtn) noticeReportBtn.onclick = () => openReportModal();
+    if (reportCloseBtn) reportCloseBtn.onclick = () => closeReportModal();
+    if (reportBackdropEl) {
+      reportBackdropEl.onclick = e => {
+        if (e.target === reportBackdropEl) closeReportModal();
+      };
+      reportBackdropEl.onkeydown = e => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          closeReportModal();
+        }
+      };
+    }
+
     function refreshDebugViews() {
+      if (reportOpen) syncReportPreview();
       if (!debugOpen || signal.aborted) return;
       if (activeDebugTab === 'files') renderDebugFilesPane();
       else if (activeDebugTab === 'model') renderDebugModelPane();
       else if (activeDebugTab === 'env') renderDebugEnvPane();
+      else if (activeDebugTab === 'logs') renderDebugLogsPane();
     }
 
     function syncDebugUi() {
@@ -1458,6 +2175,7 @@ export function mountPreview(host, spec, assets, root) {
       dbgFilesPane.hidden = activeDebugTab !== 'files';
       dbgModelPane.hidden = activeDebugTab !== 'model';
       dbgEnvPane.hidden = activeDebugTab !== 'env';
+      if (dbgLogsPane) dbgLogsPane.hidden = activeDebugTab !== 'logs';
       if (debugOpen) refreshDebugViews();
     }
 
@@ -1483,22 +2201,7 @@ export function mountPreview(host, spec, assets, root) {
     };
     dbgRefreshBtn.onclick = () => refreshDebugViews();
     dbgCopyBtn.onclick = async () => {
-      const env = await collectBrowserEnvironment({
-        sdkRev,
-        vp: debugCtx.vp,
-        vfsStats: source.stats(),
-      });
-      const report = buildDiagnosticReport({
-        env,
-        spec,
-        state: debugCtx.state,
-        scene: debugCtx.scene,
-        sceneControls: debugCtx.sceneControls,
-        camera: debugCtx.vp?.getCamera?.() ?? null,
-        timings: debugCtx.timings,
-        fileSnapshot: debugCtx.fileSnapshot,
-        error: debugCtx.error,
-      });
+      const report = await collectFullReport();
       await copyText(JSON.stringify(report, null, 2), dbgCopyBtn, '已复制 ✓');
     };
 

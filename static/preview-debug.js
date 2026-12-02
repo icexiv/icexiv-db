@@ -92,6 +92,18 @@ export const KEY_WEBGPU_FEATURES = [
   {id: 'dual-source-blending', label: '双源混合'},
 ];
 
+export const ISSUE_CATEGORIES = [
+  {id: 'model', label: '模型', hint: '网格穿模、材质贴图、挂点错位等'},
+  {id: 'dye', label: '染色', hint: '染色通道、色差、高光/材质染色表现异常等'},
+  {id: 'vfx', label: '特效', hint: '武器光效、AVFX 粒子、贴花、色调等'},
+  {id: 'animation', label: '动作', hint: '骨骼动画、表情、骑乘姿态、时间轴等'},
+  {id: 'performance', label: '性能', hint: '帧率卡顿、加载或编译慢、显存占用等'},
+  {id: 'feature', label: '功能', hint: '预览器控件交互异常或功能改进建议'},
+  {id: 'other', label: '其它', hint: '无法加载、渲染报错或其它问题'},
+];
+
+export const MAX_REPORT_IMAGES = 3;
+
 const pad4 = n => String(Number(n) || 0).padStart(4, '0');
 
 export function classifyGameFile(rawPath) {
@@ -234,6 +246,7 @@ export function createPreviewDebugTracker(baseSource) {
       cacheHit: Boolean(fields.cacheHit),
       durationMs: fields.durationMs ?? prev?.durationMs ?? 0,
       blobUrl: (fields.sha256 ?? prev?.sha256) ? (baseSource.blobUrl?.(fields.sha256 ?? prev?.sha256) ?? null) : null,
+      error: fields.error ?? null,
     };
     allRecords.set(path, rec);
     if (root) {
@@ -249,21 +262,36 @@ export function createPreviewDebugTracker(baseSource) {
   async function read(rawPath, options = {}) {
     const t0 = performance.now();
     const {signal, root} = options;
-    const sha = await baseSource.lookup(rawPath, {signal});
+    let sha;
+    try {
+      sha = await baseSource.lookup(rawPath, {signal});
+    } catch (err) {
+      if (!signal?.aborted) {
+        recordFile(rawPath, {status: 'error', sha256: null, bytes: 0, cacheHit: false, durationMs: performance.now() - t0, error: err?.message ?? String(err)}, root);
+      }
+      throw err;
+    }
     if (!sha) {
       recordFile(rawPath, {status: 'absent', sha256: null, bytes: 0, cacheHit: false, durationMs: performance.now() - t0}, root);
       throw new DOMException(`VFS 缺少 ${rawPath}`, 'NotFoundError');
     }
     const wasCached = Boolean(baseSource.hasBlob?.(sha));
-    const bytes = await baseSource.read(rawPath, {signal});
-    recordFile(rawPath, {
-      status: 'loaded',
-      sha256: sha,
-      bytes: bytes.byteLength,
-      cacheHit: wasCached,
-      durationMs: performance.now() - t0,
-    }, root);
-    return bytes;
+    try {
+      const bytes = await baseSource.read(rawPath, {signal});
+      recordFile(rawPath, {
+        status: 'loaded',
+        sha256: sha,
+        bytes: bytes.byteLength,
+        cacheHit: wasCached,
+        durationMs: performance.now() - t0,
+      }, root);
+      return bytes;
+    } catch (err) {
+      if (!signal?.aborted) {
+        recordFile(rawPath, {status: 'error', sha256: sha, bytes: 0, cacheHit: wasCached, durationMs: performance.now() - t0, error: err?.message ?? String(err)}, root);
+      }
+      throw err;
+    }
   }
 
   async function exists(rawPath, options = {}) {
@@ -336,6 +364,7 @@ export function createPreviewDebugTracker(baseSource) {
 
     const loaded = [];
     const absent = [];
+    const failed = [];
     let totalBytes = 0;
     let networkCount = 0;
     let cacheHitCount = 0;
@@ -352,12 +381,15 @@ export function createPreviewDebugTracker(baseSource) {
         byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
       } else if (item.status === 'absent') {
         absent.push(item);
+      } else if (item.status === 'error') {
+        failed.push(item);
       }
     }
 
     return {
       loaded,
       absent,
+      failed,
       totalBytes,
       networkCount,
       cacheHitCount,
@@ -698,6 +730,7 @@ export function buildDiagnosticReport({
   camera,
   timings,
   fileSnapshot,
+  renderer,
   error,
 }) {
   return {
@@ -711,9 +744,11 @@ export function buildDiagnosticReport({
     timingsMs: timings ?? null,
     scene: scene ?? null,
     sceneControls: sceneControls ?? null,
+    renderer: renderer ?? null,
     files: fileSnapshot ? {
       loadedCount: fileSnapshot.loaded.length,
       absentProbeCount: fileSnapshot.absent.length,
+      failedCount: fileSnapshot.failed?.length ?? 0,
       totalBytes: fileSnapshot.totalBytes,
       byCategory: fileSnapshot.byCategory,
       loaded: fileSnapshot.loaded.map(f => ({
@@ -729,6 +764,134 @@ export function buildDiagnosticReport({
         ext: f.ext,
         scopes: f.scopes,
       })),
+      ...(fileSnapshot.failed?.length ? {
+        failed: fileSnapshot.failed.map(f => ({
+          path: f.path,
+          ext: f.ext,
+          sha256: f.sha256,
+          scopes: f.scopes,
+          error: f.error,
+        })),
+      } : {}),
     } : null,
   };
+}
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/webp', 'image/png', 'image/jpeg']);
+
+export function bytesToBase64(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < u8.length; i += chunk) {
+    bin += String.fromCharCode(...u8.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+export async function prepareReportImage(blob, {maxDim = 1600, quality = 0.85, maxBytes = 1_500_000} = {}) {
+  if (!blob || typeof blob.arrayBuffer !== 'function') {
+    throw Error('无效的图片文件');
+  }
+  let targetBlob = blob;
+  if (typeof createImageBitmap === 'function' && (typeof OffscreenCanvas !== 'undefined' || typeof document !== 'undefined')) {
+    try {
+      const bmp = await createImageBitmap(blob);
+      const scale = Math.min(1, maxDim / Math.max(1, bmp.width, bmp.height));
+      const w = Math.max(1, Math.round(bmp.width * scale));
+      const h = Math.max(1, Math.round(bmp.height * scale));
+      if (scale < 1 || !ALLOWED_IMAGE_MIMES.has(blob.type) || blob.size > 450_000) {
+        if (typeof OffscreenCanvas !== 'undefined') {
+          const c = new OffscreenCanvas(w, h);
+          c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+          targetBlob = await c.convertToBlob({type: 'image/webp', quality});
+        } else {
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+          const encoded = await new Promise(res => c.toBlob(res, 'image/webp', quality));
+          if (encoded) targetBlob = encoded;
+        }
+      }
+      bmp.close?.();
+    } catch {}
+  }
+
+  const mime = ALLOWED_IMAGE_MIMES.has(targetBlob.type) ? targetBlob.type : 'image/png';
+  const buf = new Uint8Array(await targetBlob.arrayBuffer());
+  if (!buf.byteLength) throw Error('图片内容为空');
+  if (buf.byteLength > maxBytes) {
+    throw Error(`单张图片压缩后仍超过 ${(maxBytes / (1024 * 1024)).toFixed(1)} MB，请裁剪后重试`);
+  }
+  const previewUrl = typeof URL?.createObjectURL === 'function' ? URL.createObjectURL(targetBlob) : '';
+  return {
+    mime,
+    bytes: buf.byteLength,
+    dataBase64: bytesToBase64(buf),
+    previewUrl,
+  };
+}
+
+export function buildIssueSubmission({category, itemTitle, description, images = [], report}) {
+  const validCat = ISSUE_CATEGORIES.some(c => c.id === category) ? category : 'other';
+  const cleanTitle = String(itemTitle ?? '').trim().slice(0, 120);
+  const cleanDesc = String(description ?? '').trim().slice(0, 2000);
+  const cleanImages = (Array.isArray(images) ? images : [])
+    .slice(0, MAX_REPORT_IMAGES)
+    .filter(img => img && ALLOWED_IMAGE_MIMES.has(img.mime) && typeof img.dataBase64 === 'string' && img.dataBase64.length > 0)
+    .map(img => ({mime: img.mime, dataBase64: img.dataBase64}));
+
+  let safeReport = report;
+  const rawReportLen = JSON.stringify(safeReport ?? null).length;
+  if (rawReportLen > 110_000 && safeReport?.files?.loaded?.length > 40) {
+    safeReport = {
+      ...safeReport,
+      files: {
+        ...safeReport.files,
+        loadedTruncatedFrom: safeReport.files.loaded.length,
+        loaded: safeReport.files.loaded
+          .filter(f => f.ext === 'mdl' || f.ext === 'sgb' || f.ext === 'mtrl' || f.ext === 'avfx' || f.ext === 'sklb' || f.ext === 'pap' || f.ext === 'tmb')
+          .slice(0, 60),
+      },
+    };
+  }
+  return {
+    category: validCat,
+    itemTitle: cleanTitle,
+    description: cleanDesc,
+    ...(cleanImages.length ? {images: cleanImages} : {}),
+    report: safeReport,
+  };
+}
+
+export async function submitIssueReport(submission, {
+  endpoint,
+  fetcher = globalThis.fetch,
+  signal,
+} = {}) {
+  const payloadStr = JSON.stringify(submission);
+  const send = url => fetcher(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: payloadStr,
+    signal,
+  });
+
+  const primary = endpoint ?? '/_report/renderer';
+  let resp = await send(primary);
+
+  const host = globalThis.location?.hostname ?? '';
+  if (!endpoint && (resp.status === 404 || resp.status === 405) && (host === '127.0.0.1' || host === 'localhost')) {
+    resp = await send('http://127.0.0.1:18182/_report/renderer');
+  }
+
+  let body = null;
+  try {
+    body = await resp.json();
+  } catch {}
+  if (!resp.ok) {
+    throw Error(body?.error || `上报服务返回 HTTP ${resp.status}`);
+  }
+  return body;
 }
