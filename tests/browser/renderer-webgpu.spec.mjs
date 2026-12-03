@@ -19,14 +19,24 @@ test('a combined-slot robe loads a real scene from B+Tree bytes', async ({ page 
     reads.add(path.split('/')[1]);
     await route.fulfill({ path: file, headers, contentType: path.endsWith('.json') ? 'application/json' : path.endsWith('.webp') ? 'image/webp' : 'application/octet-stream' });
   });
-  await page.addInitScript(() => {
-    document.addEventListener('scenechange', e => {
-      if (e.target.localName === 'icexiv-viewport') document.body.dataset.sceneReady = 'yes';
-    }, true);
-  });
   await page.goto('items/708.html');
-  await page.getByRole('button', { name: '查看 3D 模型' }).click();
+  const launch = page.getByRole('button', { name: '查看 3D 模型' });
+  await expect(launch).toBeVisible();
+  await page.evaluate(() => {
+    const host = document.querySelector('#item-preview');
+    const observer = new MutationObserver(() => {
+      const shell = host.querySelector('icexiv-preview-shell');
+      if (!shell) return;
+      observer.disconnect();
+      shell.shadowRoot.addEventListener('scenechange', e => {
+        if (e.target.localName === 'icexiv-viewport') document.body.dataset.sceneReady = 'yes';
+      });
+    });
+    observer.observe(host, { childList: true });
+  });
+  await launch.click();
   const outcome = await page.waitForFunction(() => document.body.dataset.sceneReady
+    || document.querySelector('icexiv-preview-shell')?.shadowRoot.querySelector('.notice:not([hidden]) .notice-text')?.textContent.trim()
     || document.querySelector('#item-preview > [role=status]')?.textContent.trim(), undefined, { timeout: 65000 });
   expect(await outcome.jsonValue()).toBe('yes');
   for (const kind of ['manifest.json', 'index', 'blobs']) expect(reads.has(kind)).toBe(true);

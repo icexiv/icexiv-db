@@ -83,7 +83,11 @@ test('an installed renderer is loaded from the deployment base, only on activati
     const button = preview.getByRole('button', { name: '查看 3D 模型' });
     await expect(button).toBeVisible();
     expect(requests).toEqual([]);
-    const loaded = page.waitForResponse(new URL('model-sdk/icexiv-viewport.js', baseURL).href);
+    const sdkUrl = new URL('model-sdk/icexiv-viewport.js', baseURL);
+    const loaded = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.origin === sdkUrl.origin && url.pathname === sdkUrl.pathname;
+    });
     await button.click();
     expect((await loaded).status()).toBe(200);
   } else {

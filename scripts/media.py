@@ -56,7 +56,6 @@ PROFILES = {
 }
 
 SDK_FILES = (
-    "component.js",
     "icexiv-viewport.js",
     "scene-graph.js",
     "icexiv-controls.js",
@@ -64,7 +63,7 @@ SDK_FILES = (
     "icexiv_renderer.js",
     "icexiv_renderer_bg.wasm",
 )
-EFFECT_SDK = ("effects/icexiv_effects.js", "effects/icexiv_effects_bg.wasm", "effects/effect-worker.js")
+EFFECT_SDK = ("effect-worker.js",)
 DISABLED_VALUES = {"disabled", "none", "off", "false", "0"}
 KEY_PATTERN = re.compile(r"(icons|portraits|orchestrion|index|blobs)/[A-Za-z0-9_./-]+")
 

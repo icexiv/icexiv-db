@@ -44,6 +44,7 @@ export default defineConfig({
       __MEDIA_BASES__: JSON.stringify(media),
       __PREVIEW_SDK__: JSON.stringify(previewSdk),
       __DOMESTIC__: JSON.stringify(target === 'domestic'),
+      __PREVIEW_REPORT__: JSON.stringify(target !== 'pages'),
       __REVISION__: JSON.stringify(revision()),
     },
     build: { assetsInlineLimit: 0 },

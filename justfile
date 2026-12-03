@@ -31,3 +31,7 @@ build:
 # Sync game-assets/{blobs,index,icons,portraits,orchestrion,manifest.json} to Volcengine TOS
 sync-tos *args:
     cargo run --release --locked -p sync-tos -- {{args}}
+
+# Run the renderer diagnostic -> GitHub Issue relay service (pass --dry-run for local testing)
+issue-reporter *args:
+    cargo run --release --locked -p issue-reporter -- {{args}}

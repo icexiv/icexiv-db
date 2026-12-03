@@ -33,7 +33,7 @@ export default class GamePreview extends HTMLElement {
     try {
       const {mountPreview} = await import('../preview-viewer.js');
       if (revision === this.#revision) {
-        this.#close = mountPreview(body, spec, assets, root);
+        this.#close = mountPreview(body, spec, assets, root, {canReport: __PREVIEW_REPORT__});
       }
     } catch (e) {
       if (revision === this.#revision) body.textContent = `无法加载预览：${e.message}`;

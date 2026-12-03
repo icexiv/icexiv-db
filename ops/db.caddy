@@ -68,6 +68,48 @@
     }
 }
 
+(db_issue_reporter) {
+    handle /_report/* {
+        route {
+            @renderer_report {
+                method POST
+                path /_report/renderer
+                header Origin https://db.icexiv.top
+            }
+            handle @renderer_report {
+                @oversized_report expression `{http.request.header.Content-Length} != "" && int({http.request.header.Content-Length}) > 6291456`
+                respond @oversized_report 413
+                request_body {
+                    max_size 6MB
+                }
+                rewrite * /api/report/renderer
+                # Can point to 127.0.0.1:18182 or the Tailscale node (e.g. 100.119.68.25:18182) for direct api.github.com reachability.
+                reverse_proxy http://100.119.68.25:18182 {
+                    header_up X-Forwarded-For {http.request.remote.host}
+                    header_up -Forwarded
+                    header_up -CF-Connecting-IP
+                    header_up -X-Real-IP
+                    header_up -X-Client-IP
+                    header_up -Fastly-Client-IP
+                    header_up -Cookie
+                    header_up -Authorization
+                    header_down -Set-Cookie
+                    transport http {
+                        dial_timeout 3s
+                        response_header_timeout 18s
+                        read_timeout 18s
+                        write_timeout 5s
+                    }
+                }
+            }
+
+            handle {
+                respond 404
+            }
+        }
+    }
+}
+
 db.icexiv.top {
     encode zstd gzip
     root * /srv/db.icexiv.top/www
@@ -85,6 +127,7 @@ db.icexiv.top {
     }
 
     import db_medama_collector
+    import db_issue_reporter
 
     file_server
 }

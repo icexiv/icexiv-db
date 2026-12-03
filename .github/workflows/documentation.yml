@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ASTRO_TELEMETRY_DISABLED: 1
-      GAME_ASSETS_SOURCE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && (vars.GAME_ASSETS_SOURCE || vars.GAME_ASSET_CDN_ROOT || 'prod') || 'disabled' }}
+      GAME_ASSETS_SOURCE: ${{ vars.GAME_ASSETS_SOURCE || vars.GAME_ASSET_CDN_ROOT || 'prod' }}
     concurrency:
       group: db-build-${{ github.ref }}
       cancel-in-progress: true
@@ -68,24 +68,27 @@ jobs:
       - name: Build the pinned editorial content compiler
         run: nix build --no-update-lock-file --max-jobs 1 --cores 2 .#notist --out-link result-notist
       - run: npm ci --include=dev
-      - name: Run unit tests
+      - name: Build Python test/build environment
         run: |
           nix build --no-update-lock-file .#site-python --out-link result-python
           echo "$PWD/result-python/bin" >> "$GITHUB_PATH"
-          PATH="$PWD/result-python/bin:$PATH" python3 -m unittest discover -s tests -v
-          node --test tests/*.test.cjs
 
       - name: Install pinned renderer SDK
-        if: env.GAME_ASSETS_SOURCE != 'disabled' && vars.RENDERER_SDK_SHA256 != ''
+        if: vars.GAME_ASSETS_SOURCE != 'disabled'
         env:
           GH_TOKEN: ${{ github.token }}
           SDK_TAG: ${{ vars.RENDERER_RELEASE_TAG || 'dev-build' }}
-          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 }}
+          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || '2f9066b5b8ad92814795df7e75eaf6eef61813fd231c8867c806b63d3d310fce' }}
         run: |
           gh release download "$SDK_TAG" --repo icexiv/icexiv-renderer \
             --pattern icexiv-renderer-web.tgz --dir "$RUNNER_TEMP"
           python3 scripts/media.py install-sdk "$RUNNER_TEMP/icexiv-renderer-web.tgz" \
             --sha256 "$SDK_SHA256"
+
+      - name: Run unit tests
+        run: |
+          python3 -m unittest discover -s tests -v
+          node --test tests/*.test.cjs
 
       - name: Build and check both static deployments
         run: |

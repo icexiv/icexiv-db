@@ -40,10 +40,10 @@ const rows = [
         {item.bookCount > 0 && <section class="crafting-recipes"><h2 id={headingId(`解锁配方（${item.bookCount}）`)}>解锁配方（{item.bookCount}）</h2>
           <db-recipe-panel data-mode="book" data-id={id}><p>配方明细按需加载，需要启用 JavaScript。</p></db-recipe-panel></section>}
         {item.kitStatus && <PortraitKit {item}/>}
-        {item.ingredientCount ? <section class="crafting-recipes">
+        {item.ingredientCount > 0 && <section class="crafting-recipes">
           <h2 id={headingId(`如何制作此物品 · ${item.ingredientCount} 条配方`)}>如何制作此物品<span class="craft-count"> · {item.ingredientCount} 条配方</span></h2>
           <db-recipe-panel data-mode="ingredients" data-id={id}><p>配方明细按需加载，需要启用 JavaScript。</p></db-recipe-panel>
-        </section> : <section class="notice"><h2 id="获取途径">获取途径</h2><p>尚未收录获取途径。不能据此判断物品不可获得。</p></section>}
+        </section>}
         {item.useCount > 0 && <section class="crafting-uses">
           <h2 id={headingId(`此物品可用于制作 · ${item.useCount} 种成品`)}>此物品可用于制作<span class="craft-count"> · {item.useCount} 种成品</span></h2>
           <db-recipe-panel data-mode="uses" data-id={id}><p>材料用途按需加载，需要启用 JavaScript。</p></db-recipe-panel>
