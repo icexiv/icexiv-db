@@ -38,6 +38,24 @@ const PHASES = {
   geometry: '读取模型几何',
 };
 
+export const BACKGROUND_PRESETS = [
+  {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
+  {id: 'black', label: '纯黑 (光效)', mode: 'solid', color: '#09090b', swatch: '#09090b'},
+  {id: 'slate', label: '深蓝灰', mode: 'solid', color: '#1e293b', swatch: '#1e293b'},
+  {id: 'neutral', label: '中性灰', mode: 'solid', color: '#737373', swatch: '#737373'},
+  {id: 'white', label: '纯白 (轮廓)', mode: 'solid', color: '#ffffff', swatch: '#ffffff'},
+  {id: 'chroma', label: '绿幕', mode: 'solid', color: '#00b140', swatch: '#00b140'},
+  {id: 'transparent', label: '透明棋盘格', mode: 'transparent', color: '#252c31', checker: true},
+];
+
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+
+function wrapDeg180(rad) {
+  if (!Number.isFinite(rad)) return 0;
+  return Math.atan2(Math.sin(rad), Math.cos(rad)) * RAD_TO_DEG;
+}
+
 const SHELL_STYLES = `
 :host {
   display: block;
@@ -395,8 +413,8 @@ button:focus-visible, select:focus-visible {
   z-index: 2;
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(18, 22, 26, .45);
-  color: rgba(255, 255, 255, .58);
+  background: rgba(18, 22, 26, .62);
+  color: rgba(255, 255, 255, .78);
   font-size: 11px;
   pointer-events: none;
   transition: opacity 300ms;
@@ -417,6 +435,14 @@ button:focus-visible, select:focus-visible {
 .shell:fullscreen .inspector {
   max-height: none;
 }
+.insp-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line, #e5e5e5);
+  background: var(--paper, #ffffff);
+}
 .sec {
   padding: 12px;
   border-bottom: 1px solid var(--line, #e5e5e5);
@@ -425,6 +451,12 @@ button:focus-visible, select:focus-visible {
   gap: 10px;
 }
 .sec:last-child { border-bottom: 0; }
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .sec-title {
   margin: 0;
   font-size: 11px;
@@ -432,6 +464,25 @@ button:focus-visible, select:focus-visible {
   letter-spacing: .04em;
   text-transform: uppercase;
   color: var(--dim, #686868);
+}
+.sec-reset {
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 5px;
+  background: var(--paper, #ffffff);
+  color: var(--dim, #686868);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color 120ms, border-color 120ms, background-color 120ms;
+}
+.sec-reset:hover:not(:disabled) {
+  border-color: #c8c8c8;
+  color: var(--ink, #0a0a0a);
+}
+.sec-reset:disabled {
+  opacity: .38;
+  cursor: default;
 }
 .field {
   display: flex;
@@ -561,6 +612,167 @@ button:focus-visible, select:focus-visible {
 }
 .swatch.original {
   background: repeating-linear-gradient(-45deg, #fff, #fff 4px, #e2e8f0 4px, #e2e8f0 8px);
+}
+.swatch.checker {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+    linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 0 5px, 5px -5px, -5px 0;
+}
+
+.bg-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bg-color-pill {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink, #0a0a0a);
+}
+.bg-color-pill:hover { border-color: #c8c8c8; }
+.bg-color-input {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.bg-color-input::-webkit-color-swatch-wrapper { padding: 0; }
+.bg-color-input::-webkit-color-swatch { border: 1px solid rgba(0, 0, 0, .18); border-radius: 4px; }
+.bg-color-input::-moz-color-swatch { border: 1px solid rgba(0, 0, 0, .18); border-radius: 4px; }
+.bg-color-hex {
+  font: 11.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--dim, #686868);
+}
+
+/* Range sliders in Scene & Camera pane */
+.param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.param-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--dim, #686868);
+}
+.param-val {
+  border: 0;
+  background: transparent;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--ink, #0a0a0a);
+  font: 11.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.param-val:hover {
+  background: var(--selected, #eaeaea);
+}
+.param-range {
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --progress: 50%;
+}
+.param-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--accent, #171717) var(--progress), #dcdcdc var(--progress));
+}
+.param-range::-moz-range-track {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--accent, #171717) var(--progress), #dcdcdc var(--progress));
+}
+.param-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 50%;
+  border: 1.5px solid var(--paper, #ffffff);
+  background: var(--accent, #171717);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
+}
+.param-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1.5px solid var(--paper, #ffffff);
+  background: var(--accent, #171717);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
+}
+.quick-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.quick-chip {
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 4px;
+  background: var(--paper, #ffffff);
+  color: var(--dim, #686868);
+  font: 10.5px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  cursor: pointer;
+}
+.quick-chip:hover {
+  border-color: #c8c8c8;
+  color: var(--ink, #0a0a0a);
+}
+.export-btns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.export-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms, background-color 120ms;
+}
+.export-btn:hover:not(:disabled) {
+  border-color: #bdbdbd;
+  background: var(--selected, #f5f5f5);
+}
+.export-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
 }
 
 .preset-swatches {
@@ -1294,7 +1506,7 @@ export function mountPreview(host, spec, assets, root) {
   host.append(button, status);
   host.hidden = false;
 
-  const sdkRev = 'bbc36d9c';
+  const sdkRev = '6f25c126';
   const viewportUrl = new URL(`./model-sdk/icexiv-viewport.js?v=${sdkRev}`, import.meta.url);
   const controlsUrl = new URL(`./model-sdk/icexiv-controls.js?v=${sdkRev}`, import.meta.url);
   let session;
@@ -1536,7 +1748,20 @@ export function mountPreview(host, spec, assets, root) {
       if (cam) {
         runtimeRows.push({
           label: '镜头参数',
-          value: `yaw=${cam.yaw.toFixed(2)} · pitch=${cam.pitch.toFixed(2)} · zoom=${cam.zoom.toFixed(2)} · pan=[${cam.pan.map(v => v.toFixed(2)).join(', ')}]`,
+          value: `yaw=${cam.yaw.toFixed(2)} · pitch=${cam.pitch.toFixed(2)} · roll=${Number(cam.roll ?? 0).toFixed(2)} · zoom=${cam.zoom.toFixed(2)} · pan=[${cam.pan.map(v => v.toFixed(2)).join(', ')}]`,
+          mono: true,
+        });
+      }
+      const sceneEnv = debugCtx.vp?.getSceneEnvironment?.() ?? null;
+      if (sceneEnv) {
+        const bgDesc = sceneEnv.background.mode === 'transparent'
+          ? '透明棋盘格'
+          : sceneEnv.background.mode === 'solid'
+            ? `纯色 ${sceneEnv.background.color}`
+            : `默认深灰 (${sceneEnv.background.color})`;
+        runtimeRows.push({
+          label: '场景与光照',
+          value: `背景 ${bgDesc} · 光向 ${Math.round((sceneEnv.lighting.yaw || 0) * RAD_TO_DEG)}° · 主光 ${Math.round((sceneEnv.lighting.key ?? 1) * 100)}% · 环境 ${Math.round((sceneEnv.lighting.ambient ?? 1) * 100)}%`,
           mono: true,
         });
       }
@@ -1748,6 +1973,7 @@ export function mountPreview(host, spec, assets, root) {
         scene: debugCtx.scene,
         sceneControls: debugCtx.sceneControls,
         camera: debugCtx.vp?.getCamera?.() ?? null,
+        sceneEnvironment: debugCtx.vp?.getSceneEnvironment?.() ?? null,
         timings: debugCtx.timings,
         fileSnapshot: debugCtx.fileSnapshot,
         renderer,
@@ -2339,8 +2565,9 @@ export function mountPreview(host, spec, assets, root) {
       if (!initGenders.includes(state.gender)) state.gender = initGenders[0] ?? 0;
       debugCtx.state = state;
 
-      // UI state (inspector defaults to expanded when available)
-      let userCollapsedInspector = false;
+      // UI state (inspector defaults to expanded when model sections exist, always toggleable for Scene/Camera)
+      let userToggledInspector = null;
+      let activeInspectorTab = 'model';
       let activeDyeChannel = 0;
       const shadeBuckets = new Map();
       for (const [id, info] of Object.entries(stains)) {
@@ -2396,8 +2623,447 @@ export function mountPreview(host, spec, assets, root) {
         }
       }
 
+      const inspHeadEl = document.createElement('div');
+      inspHeadEl.className = 'insp-head';
+      const inspTabSeg = document.createElement('div');
+      inspTabSeg.className = 'seg full';
+      inspTabSeg.setAttribute('role', 'tablist');
+      inspTabSeg.setAttribute('aria-label', '参数分类');
+      const inspModelTabBtn = document.createElement('button');
+      inspModelTabBtn.type = 'button';
+      inspModelTabBtn.setAttribute('role', 'tab');
+      inspModelTabBtn.dataset.inspTab = 'model';
+      inspModelTabBtn.textContent = '模型 / 外观';
+      const inspSpaceTabBtn = document.createElement('button');
+      inspSpaceTabBtn.type = 'button';
+      inspSpaceTabBtn.setAttribute('role', 'tab');
+      inspSpaceTabBtn.dataset.inspTab = 'space';
+      inspSpaceTabBtn.textContent = '场景 / 相机';
+      inspTabSeg.append(inspModelTabBtn, inspSpaceTabBtn);
+      inspHeadEl.append(inspTabSeg);
+
+      const inspModelPane = document.createElement('div');
+      const inspSpacePane = document.createElement('div');
+      inspectorEl.replaceChildren(inspHeadEl, inspModelPane, inspSpacePane);
+
+      function makeRangeControl({label, title, min, max, step, defaultValue, format, onInput, onReset, extraHead}) {
+        const row = document.createElement('div');
+        row.className = 'param-row';
+        const head = document.createElement('div');
+        head.className = 'param-head';
+        const lbl = document.createElement('span');
+        lbl.textContent = label;
+        if (title) lbl.title = title;
+        const right = document.createElement('span');
+        right.style.display = 'inline-flex';
+        right.style.alignItems = 'center';
+        right.style.gap = '5px';
+        if (extraHead) right.append(extraHead);
+        const valBtn = document.createElement('button');
+        valBtn.type = 'button';
+        valBtn.className = 'param-val';
+        valBtn.title = '点击恢复此项默认值';
+        right.append(valBtn);
+        head.append(lbl, right);
+
+        const range = document.createElement('input');
+        range.type = 'range';
+        range.className = 'param-range';
+        range.min = String(min);
+        range.max = String(max);
+        range.step = String(step);
+        range.setAttribute('aria-label', label);
+
+        const setValue = raw => {
+          const v = Math.max(min, Math.min(max, Number(raw) || 0));
+          range.value = String(v);
+          const pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+          range.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+          valBtn.textContent = format(v);
+        };
+        setValue(defaultValue);
+
+        const reset = () => {
+          if (onReset) onReset();
+          else {
+            setValue(defaultValue);
+            onInput(defaultValue);
+          }
+        };
+        range.oninput = () => {
+          const v = Number(range.value);
+          setValue(v);
+          onInput(v);
+        };
+        range.ondblclick = reset;
+        valBtn.onclick = reset;
+        row.append(head, range);
+        return {row, range, valBtn, setValue};
+      }
+
+      // Build persistent Scene + Camera controls in inspSpacePane
+      const sceneSec = document.createElement('section');
+      sceneSec.className = 'sec';
+      const sceneHead = document.createElement('div');
+      sceneHead.className = 'sec-head';
+      const sceneTitle = document.createElement('h4');
+      sceneTitle.className = 'sec-title';
+      sceneTitle.textContent = '场景';
+      const sceneResetBtn = document.createElement('button');
+      sceneResetBtn.type = 'button';
+      sceneResetBtn.className = 'sec-reset';
+      sceneResetBtn.textContent = '重置';
+      sceneResetBtn.title = '恢复默认背景与光照';
+      sceneResetBtn.onclick = () => { vp.resetSceneEnvironment?.(); };
+      sceneHead.append(sceneTitle, sceneResetBtn);
+      sceneSec.append(sceneHead);
+
+      const bgField = document.createElement('div');
+      bgField.className = 'field';
+      bgField.innerHTML = `<span class="field-label">背景颜色</span>`;
+      const bgSwatchesEl = document.createElement('div');
+      bgSwatchesEl.className = 'swatch-grid';
+      const bgPresetBtns = BACKGROUND_PRESETS.map(p => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = p.checker ? 'swatch checker' : 'swatch';
+        if (!p.checker) b.style.background = p.swatch;
+        b.title = p.label;
+        b.setAttribute('aria-label', p.label);
+        b.dataset.bgPreset = p.id;
+        b.onclick = () => {
+          vp.setSceneEnvironment?.({background: {mode: p.mode, color: p.color}});
+        };
+        bgSwatchesEl.append(b);
+        return {preset: p, btn: b};
+      });
+
+      const bgCustomRow = document.createElement('div');
+      bgCustomRow.className = 'bg-custom-row';
+      const bgColorPill = document.createElement('label');
+      bgColorPill.className = 'bg-color-pill';
+      const bgColorInput = document.createElement('input');
+      bgColorInput.type = 'color';
+      bgColorInput.className = 'bg-color-input';
+      bgColorInput.value = '#252c31';
+      bgColorInput.setAttribute('aria-label', '自定义背景颜色');
+      const bgColorText = document.createElement('span');
+      bgColorText.textContent = '自定义颜色';
+      const bgColorHex = document.createElement('span');
+      bgColorHex.className = 'bg-color-hex';
+      bgColorHex.style.marginLeft = 'auto';
+      bgColorHex.textContent = '默认 #252c31';
+      bgColorInput.oninput = () => {
+        vp.setSceneEnvironment?.({background: {mode: 'solid', color: bgColorInput.value}});
+      };
+      bgColorPill.append(bgColorInput, bgColorText, bgColorHex);
+      bgCustomRow.append(bgColorPill);
+      bgField.append(bgSwatchesEl, bgCustomRow);
+      sceneSec.append(bgField);
+
+      const fmtSignedDeg = v => `${Math.round(v) > 0 ? '+' : ''}${Math.round(v)}°`;
+      const lightYawCtrl = makeRangeControl({
+        label: '平行光方向',
+        title: '水平旋转主平行光方向',
+        min: -180,
+        max: 180,
+        step: 1,
+        defaultValue: 0,
+        format: fmtSignedDeg,
+        onInput: deg => vp.setSceneEnvironment?.({lighting: {yaw: deg * DEG_TO_RAD}}),
+      });
+      const lightKeyCtrl = makeRangeControl({
+        label: '主光强度',
+        min: 0,
+        max: 200,
+        step: 5,
+        defaultValue: 100,
+        format: v => `${Math.round(v)}%`,
+        onInput: pct => vp.setSceneEnvironment?.({lighting: {key: pct / 100}}),
+      });
+      const lightAmbientCtrl = makeRangeControl({
+        label: '环境光亮度',
+        min: 0,
+        max: 200,
+        step: 5,
+        defaultValue: 100,
+        format: v => `${Math.round(v)}%`,
+        onInput: pct => vp.setSceneEnvironment?.({lighting: {ambient: pct / 100}}),
+      });
+      sceneSec.append(lightYawCtrl.row, lightKeyCtrl.row, lightAmbientCtrl.row);
+
+      const exportField = document.createElement('div');
+      exportField.className = 'field';
+      exportField.innerHTML = `<span class="field-label">画面导出</span>`;
+      const exportBtns = document.createElement('div');
+      exportBtns.className = 'export-btns';
+      const exportCurBtn = document.createElement('button');
+      exportCurBtn.type = 'button';
+      exportCurBtn.className = 'export-btn';
+      exportCurBtn.textContent = '保存截图';
+      exportCurBtn.title = '按当前背景与视角导出 PNG 图片';
+      const exportTransBtn = document.createElement('button');
+      exportTransBtn.type = 'button';
+      exportTransBtn.className = 'export-btn';
+      exportTransBtn.textContent = '透明底截图';
+      exportTransBtn.title = '临时去除背景并导出透明通道 PNG 图片';
+
+      let exportingShot = false;
+      const triggerDownloadShot = async transparent => {
+        if (exportingShot || !vp?.captureScreenshot) return;
+        exportingShot = true;
+        syncSpaceSceneUi();
+        try {
+          const blob = await vp.captureScreenshot({
+            type: 'image/png',
+            ...(transparent ? {background: 'transparent'} : {}),
+          });
+          if (signal.aborted) return;
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          const baseId = spec.itemId ?? spec.kind ?? 'preview';
+          a.href = url;
+          a.download = `icexiv-${baseId}${transparent ? '-transparent' : ''}.png`;
+          document.body?.append?.(a);
+          a.click();
+          a.remove?.();
+          setTimeout(() => URL.revokeObjectURL?.(url), 2000);
+        } catch (err) {
+          showNotice(`导出截图失败：${err?.message ?? err}`);
+        } finally {
+          exportingShot = false;
+          syncSpaceSceneUi();
+        }
+      };
+      exportCurBtn.onclick = () => triggerDownloadShot(false);
+      exportTransBtn.onclick = () => triggerDownloadShot(true);
+      exportBtns.append(exportCurBtn, exportTransBtn);
+      exportField.append(exportBtns);
+      sceneSec.append(exportField);
+
+      // Camera Section
+      const camSec = document.createElement('section');
+      camSec.className = 'sec';
+      const camHead = document.createElement('div');
+      camHead.className = 'sec-head';
+      const camTitle = document.createElement('h4');
+      camTitle.className = 'sec-title';
+      camTitle.textContent = '相机';
+      const camSecResetBtn = document.createElement('button');
+      camSecResetBtn.type = 'button';
+      camSecResetBtn.className = 'sec-reset';
+      camSecResetBtn.textContent = '复位视角';
+      camSecResetBtn.title = '复位全部相机旋转、缩放与平移 (Home)';
+      camSecResetBtn.onclick = () => {
+        currentPreset = 'full';
+        syncCameraHud();
+        vp.resetCamera?.();
+      };
+      camHead.append(camTitle, camSecResetBtn);
+      camSec.append(camHead);
+
+      const camYawCtrl = makeRangeControl({
+        label: '水平旋转 (Yaw)',
+        min: -180,
+        max: 180,
+        step: 1,
+        defaultValue: 20,
+        format: fmtSignedDeg,
+        onInput: deg => vp.setCamera?.({yaw: deg * DEG_TO_RAD}),
+        onReset: () => vp.setCamera?.({yaw: 0.35}),
+      });
+      const camPitchCtrl = makeRangeControl({
+        label: '俯仰角 (Pitch)',
+        min: -77,
+        max: 77,
+        step: 1,
+        defaultValue: 6,
+        format: fmtSignedDeg,
+        onInput: deg => vp.setCamera?.({pitch: deg * DEG_TO_RAD}),
+        onReset: () => vp.setCamera?.({pitch: 0.1}),
+      });
+
+      const rollQuick = document.createElement('span');
+      rollQuick.className = 'quick-chips';
+      for (const [deg, text] of [[-90, '-90°'], [90, '+90°']]) {
+        const qb = document.createElement('button');
+        qb.type = 'button';
+        qb.className = 'quick-chip';
+        qb.textContent = text;
+        qb.title = `绕屏幕法线旋转 ${text}`;
+        qb.onclick = () => vp.setCamera?.({roll: deg * DEG_TO_RAD});
+        rollQuick.append(qb);
+      }
+      const camRollCtrl = makeRangeControl({
+        label: '画面旋转 (Roll)',
+        title: '绕垂直于屏幕的轴旋转画面',
+        min: -180,
+        max: 180,
+        step: 1,
+        defaultValue: 0,
+        format: fmtSignedDeg,
+        extraHead: rollQuick,
+        onInput: deg => vp.setCamera?.({roll: deg * DEG_TO_RAD}),
+        onReset: () => vp.setCamera?.({roll: 0}),
+      });
+      const camZoomCtrl = makeRangeControl({
+        label: '缩放 (Zoom)',
+        min: 0.35,
+        max: 4.5,
+        step: 0.05,
+        defaultValue: 1,
+        format: v => `${Number(v).toFixed(2)}×`,
+        onInput: z => vp.setCamera?.({zoom: z}),
+        onReset: () => vp.setCamera?.({zoom: 1}),
+      });
+      const camPanXCtrl = makeRangeControl({
+        label: '水平平移 (X)',
+        min: -1.5,
+        max: 1.5,
+        step: 0.02,
+        defaultValue: 0,
+        format: v => `${v > 0.005 ? '+' : ''}${Number(v).toFixed(2)}`,
+        onInput: x => {
+          const py = vp.getCamera?.()?.pan?.[1] ?? 0;
+          vp.setCamera?.({pan: [x, py]});
+        },
+        onReset: () => {
+          const py = vp.getCamera?.()?.pan?.[1] ?? 0;
+          vp.setCamera?.({pan: [0, py]});
+        },
+      });
+      const camPanYCtrl = makeRangeControl({
+        label: '垂直平移 (Y)',
+        min: -1.5,
+        max: 1.5,
+        step: 0.02,
+        defaultValue: 0,
+        format: v => `${v > 0.005 ? '+' : ''}${Number(v).toFixed(2)}`,
+        onInput: y => {
+          const px = vp.getCamera?.()?.pan?.[0] ?? 0;
+          vp.setCamera?.({pan: [px, y]});
+        },
+        onReset: () => {
+          const px = vp.getCamera?.()?.pan?.[0] ?? 0;
+          vp.setCamera?.({pan: [px, 0]});
+        },
+      });
+      camSec.append(
+        camYawCtrl.row,
+        camPitchCtrl.row,
+        camRollCtrl.row,
+        camZoomCtrl.row,
+        camPanXCtrl.row,
+        camPanYCtrl.row,
+      );
+      inspSpacePane.append(sceneSec, camSec);
+
+      function syncSpaceSceneUi() {
+        const env = vp?.getSceneEnvironment?.() ?? {
+          background: {mode: 'studio', color: '#252c31'},
+          lighting: {yaw: 0, key: 1, ambient: 1},
+        };
+        const {mode, color} = env.background;
+        const normColor = String(color || '#252c31').toLowerCase();
+        for (const {preset, btn} of bgPresetBtns) {
+          const matched = preset.mode === 'transparent'
+            ? mode === 'transparent'
+            : preset.mode === 'studio'
+              ? mode === 'studio'
+              : (mode === 'solid' && normColor === preset.color.toLowerCase());
+          btn.setAttribute('aria-pressed', String(matched));
+        }
+        if (/^#[0-9a-f]{6}$/i.test(normColor)) bgColorInput.value = normColor;
+        bgColorHex.textContent = mode === 'transparent'
+          ? '透明棋盘格'
+          : mode === 'studio'
+            ? `默认 ${normColor}`
+            : normColor;
+
+        const ly = env.lighting?.yaw ?? 0;
+        const lk = env.lighting?.key ?? 1;
+        const la = env.lighting?.ambient ?? 1;
+        lightYawCtrl.setValue(Math.round(wrapDeg180(ly)));
+        lightKeyCtrl.setValue(Math.round(lk * 100));
+        lightAmbientCtrl.setValue(Math.round(la * 100));
+
+        const isDefaultScene = mode === 'studio'
+          && Math.abs(ly) < 1e-3
+          && Math.abs(lk - 1) < 1e-3
+          && Math.abs(la - 1) < 1e-3;
+        sceneResetBtn.disabled = isDefaultScene;
+        const canShot = hasRenderedOnce && !exportingShot && Boolean(vp?.captureScreenshot);
+        exportCurBtn.disabled = !canShot;
+        exportTransBtn.disabled = !canShot;
+      }
+
+      function syncSpaceCameraUi() {
+        const cam = vp?.getCamera?.() ?? {yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0]};
+        camYawCtrl.setValue(Math.round(wrapDeg180(cam.yaw)));
+        camPitchCtrl.setValue(Math.round((cam.pitch ?? 0) * RAD_TO_DEG));
+        camRollCtrl.setValue(Math.round(wrapDeg180(cam.roll ?? 0)));
+        camZoomCtrl.setValue(Number((cam.zoom ?? 1).toFixed(2)));
+        camPanXCtrl.setValue(Number((cam.pan?.[0] ?? 0).toFixed(2)));
+        camPanYCtrl.setValue(Number((cam.pan?.[1] ?? 0).toFixed(2)));
+
+        const isDefaultCam = Math.abs(wrapDeg180(cam.yaw - 0.35)) < 0.5
+          && Math.abs((cam.pitch ?? 0) - 0.1) < 0.01
+          && Math.abs(cam.roll ?? 0) < 0.01
+          && Math.abs((cam.zoom ?? 1) - 1) < 0.02
+          && Math.abs(cam.pan?.[0] ?? 0) < 0.01
+          && Math.abs(cam.pan?.[1] ?? 0) < 0.01;
+        camSecResetBtn.disabled = isDefaultCam;
+      }
+
+      let lastHasModelSections = false;
+      function syncInspectorVisibility() {
+        const effectiveTab = lastHasModelSections ? activeInspectorTab : 'space';
+        inspHeadEl.hidden = !lastHasModelSections;
+        for (const [btn, id] of [[inspModelTabBtn, 'model'], [inspSpaceTabBtn, 'space']]) {
+          const active = effectiveTab === id;
+          btn.setAttribute('aria-selected', String(active));
+          btn.setAttribute('aria-pressed', String(active));
+        }
+        inspModelPane.hidden = effectiveTab !== 'model';
+        inspSpacePane.hidden = effectiveTab !== 'space';
+
+        const openNow = userToggledInspector !== null
+          ? userToggledInspector
+          : (lastHasModelSections || activeInspectorTab === 'space');
+        inspectorToggle.hidden = false;
+        inspectorToggle.setAttribute('aria-pressed', String(openNow));
+        inspectorEl.hidden = !openNow;
+        bodyEl.dataset.inspector = openNow ? 'open' : 'closed';
+        if (openNow && effectiveTab === 'space') {
+          syncSpaceSceneUi();
+          syncSpaceCameraUi();
+        }
+      }
+
+      inspModelTabBtn.onclick = () => {
+        if (activeInspectorTab === 'model') return;
+        activeInspectorTab = 'model';
+        syncInspectorVisibility();
+      };
+      inspSpaceTabBtn.onclick = () => {
+        if (activeInspectorTab === 'space') return;
+        activeInspectorTab = 'space';
+        syncInspectorVisibility();
+      };
+
+      vp.addEventListener('camerachange', () => {
+        syncSpaceCameraUi();
+        if (debugOpen && activeDebugTab === 'model') renderDebugModelPane();
+      });
+      vp.addEventListener('environmentchange', () => {
+        syncSpaceSceneUi();
+        if (debugOpen && activeDebugTab === 'model') renderDebugModelPane();
+      });
+      syncSpaceSceneUi();
+      syncSpaceCameraUi();
+
       function renderInspector() {
-        inspectorEl.replaceChildren();
+        inspModelPane.replaceChildren();
         let sectionCount = 0;
 
         // Section 1: Item parts / variants
@@ -2472,7 +3138,7 @@ export function mountPreview(host, spec, assets, root) {
             }
           }
 
-          inspectorEl.append(sec);
+          inspModelPane.append(sec);
           sectionCount++;
         }
 
@@ -2572,7 +3238,7 @@ export function mountPreview(host, spec, assets, root) {
           }
           sec.append(grid);
 
-          inspectorEl.append(sec);
+          inspModelPane.append(sec);
           sectionCount++;
         }
 
@@ -2670,21 +3336,18 @@ export function mountPreview(host, spec, assets, root) {
             sec.append(extraRow);
           }
 
-          inspectorEl.append(sec);
+          inspModelPane.append(sec);
           sectionCount++;
         }
 
-        const hasSections = sectionCount > 0;
-        const openNow = hasSections && !userCollapsedInspector;
-        inspectorToggle.hidden = !hasSections;
-        inspectorToggle.setAttribute('aria-pressed', String(openNow));
-        inspectorEl.hidden = !openNow;
-        bodyEl.dataset.inspector = openNow ? 'open' : 'closed';
+        lastHasModelSections = sectionCount > 0;
+        syncInspectorVisibility();
       }
 
       inspectorToggle.onclick = () => {
-        userCollapsedInspector = !userCollapsedInspector;
-        renderInspector();
+        const currentlyOpen = !inspectorEl.hidden;
+        userToggledInspector = !currentlyOpen;
+        syncInspectorVisibility();
       };
 
       vp.addEventListener('scenechange', ({detail}) => {
@@ -2742,6 +3405,8 @@ export function mountPreview(host, spec, assets, root) {
             await vp.setCameraPreset?.(recommendedPreset);
           }
           hasRenderedOnce = true;
+          syncSpaceSceneUi();
+          syncSpaceCameraUi();
           setLoading(null);
           console.log(`[icexiv-preview] commitScene total (${spec.kind}/${state.mode}): ${(performance.now() - tCommit0).toFixed(1)}ms`);
           if (result.warnings?.length) showNotice(result.warnings.join('；'));

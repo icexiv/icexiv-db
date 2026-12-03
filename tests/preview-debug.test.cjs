@@ -393,3 +393,136 @@ test('buildDiagnosticReport embeds renderer logs, prepares images, and submitIss
   assert.equal(res.issueNumber, 88);
 });
 
+test('BACKGROUND_PRESETS and diagnostic sceneEnvironment / camera roll are structured and preserved', async () => {
+  const {BACKGROUND_PRESETS} = await import(pathToFileURL(path.join(ROOT, 'static/preview-viewer.js')).href);
+  const {buildDiagnosticReport} = await import(pathToFileURL(path.join(ROOT, 'static/preview-debug.js')).href);
+
+  assert.ok(BACKGROUND_PRESETS.some(p => p.mode === 'studio'));
+  assert.ok(BACKGROUND_PRESETS.some(p => p.mode === 'transparent' && p.checker));
+  assert.ok(BACKGROUND_PRESETS.some(p => p.mode === 'solid' && p.color === '#ffffff'));
+
+  const report = buildDiagnosticReport({
+    env: {summary: 'Chrome 135 · Linux'},
+    spec: {kind: 'weapon', itemId: 100, modelMain: '65537'},
+    state: {mode: 'standalone'},
+    scene: {entities: []},
+    sceneControls: {warnings: []},
+    camera: {yaw: 0.35, pitch: 0.1, roll: -1.57, zoom: 1.2, pan: [0.1, -0.2]},
+    sceneEnvironment: {
+      background: {mode: 'transparent', color: '#252c31'},
+      lighting: {yaw: 0.78, key: 1.2, ambient: 0.8},
+    },
+    timings: {},
+    fileSnapshot: null,
+  });
+
+  assert.equal(report.camera.roll, -1.57);
+  assert.equal(report.sceneEnvironment.background.mode, 'transparent');
+  assert.equal(report.sceneEnvironment.lighting.key, 1.2);
+});
+
+test('icexiv-viewport exposes roll, sceneEnvironment, camerachange, and screenshot background overrides', async () => {
+  const fs = require('node:fs');
+  const sdkViewport = path.join(ROOT, 'static/model-sdk/icexiv-viewport.js');
+  if (!fs.existsSync(sdkViewport)) return;
+
+  class DomEventTarget {
+    constructor() { this._listeners = new Map(); }
+    addEventListener(type, fn) {
+      if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+      this._listeners.get(type).add(fn);
+    }
+    removeEventListener(type, fn) { this._listeners.get(type)?.delete(fn); }
+    dispatchEvent(ev) {
+      for (const fn of this._listeners.get(ev.type) ?? []) fn(ev);
+      return true;
+    }
+  }
+  class StubHtmlEl extends DomEventTarget {
+    constructor() {
+      super();
+      this.attributes = new Map();
+      this.style = {
+        _props: new Map(),
+        setProperty(k, v) { this._props.set(k, v); },
+        removeProperty(k) { this._props.delete(k); },
+      };
+    }
+    setAttribute(k, v) { this.attributes.set(k, String(v)); }
+    removeAttribute(k) { this.attributes.delete(k); }
+    getAttribute(k) { return this.attributes.get(k) ?? null; }
+    attachShadow() {
+      const canvas = new DomEventTarget();
+      canvas.getBoundingClientRect = () => ({width: 400, height: 300});
+      this.shadowRoot = {
+        innerHTML: '',
+        querySelector: () => canvas,
+      };
+      return this.shadowRoot;
+    }
+  }
+
+  const prevHtml = globalThis.HTMLElement;
+  const prevCustom = globalThis.customElements;
+  const prevEvent = globalThis.CustomEvent;
+  const registry = new Map();
+  globalThis.HTMLElement = StubHtmlEl;
+  globalThis.customElements = {
+    get: n => registry.get(n),
+    define: (n, c) => registry.set(n, c),
+  };
+  globalThis.CustomEvent = class {
+    constructor(type, init = {}) {
+      this.type = type;
+      this.detail = init.detail;
+    }
+  };
+
+  try {
+    const {IcexivViewport} = await import(pathToFileURL(sdkViewport).href);
+    const vp = new IcexivViewport();
+
+    let camEvents = 0;
+    let envEvents = 0;
+    vp.addEventListener('camerachange', () => { camEvents++; });
+    vp.addEventListener('environmentchange', () => { envEvents++; });
+
+    assert.deepEqual(vp.getCamera(), {yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0]});
+    await vp.setCamera({roll: -Math.PI / 2, yaw: 1.2, pan: [0.3, -0.4]});
+    assert.equal(camEvents, 1);
+    assert.ok(Math.abs(vp.getCamera().roll + Math.PI / 2) < 1e-6);
+    assert.deepEqual(vp.getCamera().pan, [0.3, -0.4]);
+
+    await vp.resetCamera();
+    assert.equal(vp.getCamera().roll, 0);
+
+    assert.deepEqual(vp.getSceneEnvironment(), {
+      background: {mode: 'studio', color: '#252c31'},
+      lighting: {yaw: 0, key: 1, ambient: 1},
+    });
+    await vp.setSceneEnvironment({
+      background: {mode: 'transparent'},
+      lighting: {yaw: 0.5, key: 1.4, ambient: 0.6},
+    });
+    assert.equal(envEvents, 1);
+    assert.equal(vp.getAttribute('data-bg-mode'), 'transparent');
+    assert.deepEqual(vp.getSceneEnvironment(), {
+      background: {mode: 'transparent', color: '#252c31'},
+      lighting: {yaw: 0.5, key: 1.4, ambient: 0.6},
+    });
+
+    await vp.setSceneEnvironment({background: {mode: 'solid', color: '#FFF'}});
+    assert.equal(vp.getAttribute('data-bg-mode'), null);
+    assert.equal(vp.style._props.get('--viewport-bg'), '#ffffff');
+    assert.equal(vp.getSceneEnvironment().background.color, '#ffffff');
+
+    await vp.resetSceneEnvironment();
+    assert.equal(vp.getSceneEnvironment().background.mode, 'studio');
+    assert.equal(vp.getSceneEnvironment().lighting.key, 1);
+  } finally {
+    globalThis.HTMLElement = prevHtml;
+    globalThis.customElements = prevCustom;
+    globalThis.CustomEvent = prevEvent;
+  }
+});
+

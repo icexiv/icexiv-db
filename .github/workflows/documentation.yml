@@ -53,7 +53,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SDK_TAG: ${{ vars.RENDERER_RELEASE_TAG || 'dev-build' }}
-          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || 'f5d2144f53dd671437df368e82defe186f38a51f3793079c3f80ddd0f876a9e3' }}
+          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || '2f9066b5b8ad92814795df7e75eaf6eef61813fd231c8867c806b63d3d310fce' }}
         run: |
           gh release download "$SDK_TAG" --repo icexiv/icexiv-renderer \
             --pattern icexiv-renderer-web.tgz --dir "$RUNNER_TEMP"
