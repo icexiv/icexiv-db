@@ -32,7 +32,7 @@
             inherit system;
             overlays = [ (import rust-overlay) ];
           };
-          toolchain = pkgs.rust-bin.nightly."2026-10-01".default.override {
+          toolchain = pkgs.rust-bin.nightly."2026-12-01".default.override {
             extensions = [
               "rust-src"
               "rustfmt"
@@ -43,13 +43,53 @@
           craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
           notistPackage = notist.packages.${system}.default;
           sitePython = pkgs.python3;
-          nodejs = pkgs.nodejs_24;
+          bun = pkgs.bun;
+          siteDeps = pkgs.stdenvNoCC.mkDerivation {
+            name = "icexiv-db-bun-deps-${system}-${
+              builtins.substring 0 12 (builtins.hashFile "sha256" ./bun.lock)
+            }";
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./package.json
+                ./bun.lock
+              ];
+            };
+            nativeBuildInputs = [
+              bun
+              pkgs.writableTmpDirAsHomeHook
+            ];
+            SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+            dontConfigure = true;
+            dontFixup = true;
+            buildPhase = ''
+              runHook preBuild
+              bun install --frozen-lockfile --ignore-scripts --no-progress \
+                --cache-dir "$TMPDIR/bun-cache" --cafile "$SSL_CERT_FILE" --network-concurrency=12
+              runHook postBuild
+            '';
+            installPhase = ''
+              runHook preInstall
+              mkdir -p "$out"
+              cp -r node_modules "$out/"
+              runHook postInstall
+            '';
+            outputHashMode = "recursive";
+            # Bun installs only the native optional dependencies for the build platform.
+            outputHash =
+              {
+                x86_64-linux = "sha256-1PtzPSPRyFY08iNMMXDEBHwlmhgM8u2u8vKBO/xFaXU=";
+                aarch64-linux = "sha256-3jemBGk9s44F260+5vb/6hSWpw2Bohb/I/ozCXDciio=";
+                aarch64-darwin = "sha256-I5cDamuFaNgv47pQtR1QduDhArZssi6HPLEI+BEvh00=";
+              }
+              .${system};
+          };
           mkSite =
             {
               assetsSource ? "disabled",
               target ? "local",
             }:
-            pkgs.buildNpmPackage {
+            pkgs.stdenvNoCC.mkDerivation {
               pname = "icexiv-db";
               version = "0.1.0";
               src = pkgs.lib.fileset.toSource {
@@ -64,18 +104,25 @@
                   ./sources
                   ./ops/cn
                   ./package.json
-                  ./package-lock.json
+                  ./bun.lock
                   ./astro.config.mjs
                   ./tsconfig.json
                 ];
               };
               nativeBuildInputs = [
+                bun
                 notistPackage
                 sitePython
+                pkgs.writableTmpDirAsHomeHook
               ];
-              inherit nodejs;
-              npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
-              npmConfigHook = pkgs.importNpmLock.npmConfigHook;
+              dontConfigure = true;
+              buildPhase = ''
+                runHook preBuild
+                cp -r ${siteDeps}/node_modules .
+                chmod -R u+w node_modules
+                bun run build --silent
+                runHook postBuild
+              '';
               env = {
                 GAME_ASSETS_SOURCE = assetsSource;
                 SITE_TARGET = target;
@@ -118,7 +165,7 @@
               {
                 nativeBuildInputs = [
                   sitePython
-                  nodejs
+                  bun
                 ];
                 src = pkgs.lib.fileset.toSource {
                   root = ./.;
@@ -136,7 +183,7 @@
                 chmod -R u+w source
                 cd source
                 python3 -m unittest discover -s tests -v
-                node --test tests/*.test.cjs
+                bun run test:unit
                 touch "$out"
               '';
           formatter = pkgs.writeShellScriptBin "icexiv-db-fmt" ''
@@ -152,7 +199,7 @@
               pkgs.just
               pkgs.miniserve
               sitePython
-              nodejs
+              bun
             ];
           };
         }

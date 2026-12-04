@@ -355,6 +355,8 @@ fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
                 }
             }
             PreviewSpec::Emote {} => {}
+            // Every outfit member has its own equipment record in this same catalog.
+            PreviewSpec::Outfit {} => {}
         }
     }
 

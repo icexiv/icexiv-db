@@ -274,6 +274,8 @@ td .item-icon {margin-right:8px}
 .recipe-products p + p a {display:inline;color:var(--accent)}
 .preview-launch {display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .9rem;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:.875rem;font-weight:500;cursor:pointer;transition:background-color 120ms,border-color 120ms}
 .preview-launch:hover {background:var(--selected);border-color:#c8c8c8}
+.preview-choice {display:flex;align-items:center;gap:.6rem;margin-bottom:.75rem}
+.preview-choice select {max-width:100%;font:inherit}
 .model-files {margin-top:1rem}
 .model-files summary {cursor:pointer;color:var(--accent)}
 .model-files h3 {margin:.75rem 0 .25rem;font-size:.9rem}

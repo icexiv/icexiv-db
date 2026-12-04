@@ -2,12 +2,20 @@
 name = "db-documents"
 
 [site]
-title = "IceXIV DB 文档"
+title = "IceXIV DB · 物品渲染"
 base_url = "relative"
 content = "content/docs"
+theme = "builtins.book"
 templates = "scripts/document-templates"
 template = "docs"
 copy_content_assets = false
 # Only resources referenced by authored documents enter the fragment build.
 static_dir = "content/docs/_static"
 data = "content/docs/_data"
+
+[site.extensions.builtins.book]
+select = false
+
+[site.extensions.item-preview-flow]
+command = ["python3", "scripts/item_preview_flow.py"]
+watch = ["scripts/item_preview_flow.py", "static/item-routes.json.gz"]

@@ -9,6 +9,8 @@ import {
   availableGenders,
   buildPreviewScene,
   describeCapabilities,
+  loadEmoteProgram,
+  usesActor,
 } from './preview-scene-builder.js';
 import {
   FILE_CATEGORIES,
@@ -1498,7 +1500,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'preview-launch';
-  button.textContent = spec.kind === 'emote' ? '查看动作' : spec.kind === 'customize' ? '预览外观' : '查看 3D 模型';
+  button.textContent = ({emote: '查看动作', outfit: '整套试穿', customize: '预览外观'})[spec.kind] ?? '查看 3D 模型';
   const status = document.createElement('span');
   status.setAttribute('role', 'status');
   host.append(button, status);
@@ -2489,7 +2491,9 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       if (signal.aborted) return;
       if (err?.name === 'NotFoundError') {
         close();
-        status.textContent = ' 该物品暂无可用的 3D 资源。';
+        status.textContent = spec.kind === 'emote'
+          ? `「${spec.name}」#${spec.emote} 暂无可用的动作资源。`
+          : '该物品暂无可用的 3D 资源。';
         return;
       }
       const msg = err?.message ?? String(err);
@@ -2533,11 +2537,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       // Fetch item metadata & shared actor/stain tables in parallel
       const tMeta0 = performance.now();
-      const maybeActor = ['equipment', 'weapon', 'heldProp', 'facewear', 'mount', 'customize', 'emote'].includes(spec.kind);
       const [actors, mountMeta, actionMeta, stains] = await Promise.all([
-        maybeActor ? source.readJson('_actors.json', {signal}).catch(() => ({})) : Promise.resolve({}),
+        usesActor(spec.kind) ? source.readJson('_actors.json', {signal}).catch(() => ({})) : Promise.resolve({}),
         spec.kind === 'mount' ? source.readJson(`_mounts/${spec.itemId}.json`, {signal}).catch(() => null) : Promise.resolve(null),
-        spec.kind === 'emote' ? source.readJson(`_actions/${spec.itemId}.json`, {signal}).catch(() => null) : Promise.resolve(null),
+        spec.kind === 'emote' ? loadEmoteProgram(source, spec, {signal}) : Promise.resolve(null),
         (spec.dyeCount > 0 && ['equipment', 'weapon'].includes(spec.kind)) ? loadStains() : Promise.resolve({}),
       ]);
       debugCtx.timings.metaLoadMs = performance.now() - tMeta0;
@@ -2547,10 +2550,6 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       debugCtx.stains = stains;
       console.log(`[icexiv-preview] meta (${spec.kind} #${spec.itemId ?? ''}): ${debugCtx.timings.metaLoadMs.toFixed(1)}ms`);
       signal.throwIfAborted();
-
-      if (spec.kind === 'emote' && !actionMeta) {
-        throw new DOMException('动作资源尚未收录', 'NotFoundError');
-      }
 
       const caps = describeCapabilities(spec, {actors, mountMeta, stains});
       const state = {

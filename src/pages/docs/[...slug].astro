@@ -1,13 +1,27 @@
 ---
 import Site from '../../layouts/Site.astro';
 import { documents } from '../../lib/documents';
+import { registration, tracker } from '../../lib/publication';
+import { siteUrl } from '../../lib/urls';
 export function getStaticPaths() {
   return Object.keys(documents).map(slug => ({ params: { slug } }));
 }
 const slug = Astro.params.slug!;
 const doc = documents[slug];
+const path = `docs/${slug}.html`;
+if ('layout' in doc) {
+  // Notist renders the whole book, including its navigation and theme.
+  // Serve it directly so the catalog's styles and scripts stay in its layout.
+  const canonical = new URL('/' + path, Astro.site).href;
+  const links = `<link rel="canonical" href="${canonical}"><link rel="icon" href="${siteUrl('favicon.ico')}">`;
+  const html = doc.html.trimStart()
+    .replace('<html lang="en">', '<html lang="zh-CN">')
+    .replace('</head>', () => `${doc.meta}${links}${tracker}</head>`)
+    .replace('</footer>', () => `<a href="${siteUrl('index.html')}">返回 IceXIV DB</a>${registration}</footer>`);
+  return new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
 ---
-<Site title={doc.title} description={doc.description} path={`docs/${slug}.html`}>
+<Site title={doc.title} description={doc.description} path={path}>
   <Fragment slot="head">{doc.highlight && <link rel="stylesheet" href={doc.highlight}/>}</Fragment>
   <main class="docs-layout"><article class="docs-reader" set:html={doc.html}/></main>
   {doc.components && <script is:inline type="module" src={doc.components}></script>}

@@ -2,7 +2,7 @@ import styles from "./style.js";
 
 let library;
 function load() {
-  return library ??= import("https://cdn.jsdelivr.net/npm/pele@1.6.0/dist/pele.js")
+  return library ??= import("https://cdn.jsdelivr.net/npm/pele@1.9.0/dist/pele.js")
     .catch(error => { library = undefined; throw error; });
 }
 

@@ -114,6 +114,8 @@ pub enum PreviewSpec {
     },
     #[serde(rename = "emote")]
     Emote {},
+    #[serde(rename = "outfit")]
+    Outfit {},
 }
 
 #[derive(Debug, Deserialize)]
@@ -279,6 +281,10 @@ mod tests {
                         "id": 2,
                         "icon": 0,
                         "preview": {"kind": "customize", "featureKind": "hairstyle", "featureId": 129, "featureIds": [129, 130]}
+                    },
+                    {
+                        "id": 3,
+                        "preview": {"kind": "outfit", "itemIds": [1, 2]}
                     }
                 ]
             }"#,

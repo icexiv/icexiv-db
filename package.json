@@ -2,17 +2,16 @@
   "name": "icexiv-db",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=24.0.0"
-  },
+  "packageManager": "bun@1.4.2",
   "scripts": {
     "site:prepare": "python3 scripts/items.py prepare && python3 scripts/prepare_documents.py",
-    "dev": "npm run site:prepare && NODE_ENV=development astro dev",
-    "build": "npm run site:prepare && astro build",
-    "build:sites": "npm run site:prepare && SITE_TARGET=pages astro build --silent && SITE_TARGET=domestic astro build --silent",
-    "preview": "astro preview",
-    "check": "astro check",
-    "test:browser": "playwright test"
+    "dev": "NODE_ENV=development bun ./node_modules/.bin/astro dev",
+    "build": "bun run site:prepare && bun ./node_modules/.bin/astro build",
+    "build:sites": "bun run site:prepare && SITE_TARGET=pages bun ./node_modules/.bin/astro build --silent && SITE_TARGET=domestic bun ./node_modules/.bin/astro build --silent",
+    "preview": "bun ./node_modules/.bin/astro preview",
+    "check": "bun ./node_modules/.bin/astro check",
+    "test:unit": "bun test tests/*.test.cjs",
+    "test:browser": "bun ./node_modules/.bin/playwright test"
   },
   "dependencies": {
     "astro": "7.4.13"

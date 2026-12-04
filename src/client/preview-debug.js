@@ -6,6 +6,7 @@ import {
   RACES,
   charaModelPath,
   unpackWeaponModel,
+  usesActor,
   weaponMdlPath,
 } from './preview-scene-builder.js';
 
@@ -45,6 +46,7 @@ const EXT_INFO = {
 
 const KIND_LABELS = {
   equipment: '防具 / 首饰 (equipment)',
+  outfit: '幻化套装 (outfit)',
   weapon: '武器 / 盾牌 (weapon)',
   heldProp: '手持道具 (heldProp)',
   facewear: '面部配饰 (facewear)',
@@ -193,7 +195,7 @@ export function extractSceneUnits(scene, selection = {}) {
 export function expectedAuxEntries(spec, state, {actors = {}} = {}) {
   const entries = [];
   if (!spec) return entries;
-  if (['equipment', 'weapon', 'heldProp', 'facewear', 'mount', 'customize', 'emote'].includes(spec.kind)) {
+  if (usesActor(spec.kind)) {
     entries.push({path: '_actors.json', scope: 'meta'});
   }
   if (spec.kind === 'mount' && spec.itemId != null) {
@@ -433,7 +435,9 @@ export function describeModelSpec(spec, state, {stains = {}, actors = {}, mountM
   if (spec.itemId != null) rows.push({label: '物品 ID', value: `#${spec.itemId}`, mono: true});
   rows.push({label: '预览类型', value: KIND_LABELS[spec.kind] ?? spec.kind});
 
-  if (spec.kind === 'equipment') {
+  if (spec.kind === 'outfit') {
+    rows.push({label: '套装成员', value: spec.members.map(member => `${member.name} #${member.itemId}`).join('、')});
+  } else if (spec.kind === 'equipment') {
     const {id, variant} = unpackEquipmentModel(spec.modelMain);
     const acc = [9, 10, 11, 12].includes(spec.slot);
     const prefix = acc ? 'a' : 'e';

@@ -134,6 +134,38 @@ test('unified timeline projection preserves entity-anim clips and continuous res
   assert.equal(rows[1].node.replayable, true);
 });
 
+test('a multi-emote book only loads the selected target timeline from item-keyed programs', async () => {
+  const {previewChoices, loadEmoteProgram} = await import('../src/client/preview-scene-builder.js');
+  const book = {kind: 'emote', itemId: 30111, emotes: [
+    {emote: 207, name: '看书', timelines: [[7357, 'emote_sp/sp23']]},
+    {emote: 296, name: '认真看书', timelines: [[8164, 'emote_sp/sp71_loop']]},
+  ]};
+  const choices = previewChoices(book);
+  assert.deepEqual(choices.map(c => c.spec.emote), [207, 296]);
+  const source = {readJson: async path => {
+    assert.equal(path, '_actions/30111.json');
+    return {bundle: {entry: 'chara/action/emote_sp/sp23.tmb', timeline: 7357}};
+  }};
+  assert.equal((await loadEmoteProgram(source, choices[0].spec)).bundle.timeline, 7357);
+  await assert.rejects(loadEmoteProgram(source, choices[1].spec), {name: 'NotFoundError'});
+});
+
+test('an outfit defaults to all members on one actor and also offers each original equipment recipe', async () => {
+  const {previewChoices, describeCapabilities, buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
+  const members = [[2642, 3], [2965, 4], [3747, 8]].map(([id, slot]) => ({
+    kind: 'equipment', itemId: id, name: String(id), slot, modelMain: '65537',
+  }));
+  const outfit = {kind: 'outfit', itemId: 45094, members};
+  const choices = previewChoices(outfit);
+  assert.deepEqual(choices.map(c => c.spec), [outfit, ...members]);
+  assert.equal(describeCapabilities(outfit).actorOnly, true);
+  const {scene} = await buildPreviewScene(outfit, {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0]}, {
+    actors: {'6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb'}},
+  });
+  assert.deepEqual(scene.entities.slice(1).map(e => e.asset.piece.itemId), [2642, 2965, 3747]);
+  assert.deepEqual(scene.attachments, members.map(m => ({kind: 'wear', parent: 'wearer', child: `gear:${m.itemId}`})));
+});
+
 test('mount preview auto-attaches resident mount.pap animation when present in VFS', async () => {
   const {buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
   const existing = new Set(['chara/monster/m0997/animation/a0001/bt_common/resident/mount.pap']);

@@ -1,4 +1,4 @@
-# Serve local game-assets/ for `GAME_ASSETS_SOURCE=local npm run dev`
+# Serve local game-assets/ for `GAME_ASSETS_SOURCE=local bun run dev`
 serve-assets port="8015":
     miniserve game-assets \
       -i 127.0.0.1 \
@@ -20,13 +20,13 @@ verify-assets *args:
 
 # Prepare the database shards and editorial fragments for Astro
 prepare:
-    npm run site:prepare
+    bun run site:prepare
 
 dev:
-    npm run dev
+    bun run dev
 
 build:
-    npm run build:sites
+    bun run build:sites
 
 # Sync game-assets/{blobs,index,icons,portraits,orchestrion,manifest.json} to Volcengine TOS
 sync-tos *args:

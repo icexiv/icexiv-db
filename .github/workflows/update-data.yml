@@ -24,27 +24,30 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - name: Run db-data from datamining-cn
-        env:
-          COMMIT: ${{ github.event.inputs.commit || vars.DATAMINING_COMMIT || '' }}
+      - name: Check out the game tables
+        uses: actions/checkout@v4
+        with:
+          repository: thewakingsands/ffxiv-datamining-cn
+          ref: ${{ github.event.inputs.commit || vars.DATAMINING_COMMIT || '' }}
+          path: inputs/datamining-cn
+          persist-credentials: false
+      - name: Build and verify item routes from the same revision
         run: |
-          if [ -n "$COMMIT" ]; then
-            python3 -m scripts.db_data fetch --commit "$COMMIT" --output data
-          else
-            python3 -m scripts.db_data fetch --output data
-          fi
-      - name: Commit data/ if changed
+          commit="$(git -C inputs/datamining-cn rev-parse HEAD)"
+          python3 -m scripts.db_data build inputs/datamining-cn --commit "$commit" --output data
+          python3 scripts/audit_item_routes.py --csv-dir inputs/datamining-cn
+      - name: Commit the data and route snapshot if changed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- data/; then
-            echo "data/ unchanged; skipping commit"
+          if git diff --quiet -- data/ static/item-routes.json.gz; then
+            echo "Data and route snapshot unchanged; skipping commit"
             exit 0
           fi
           SHORT="$(python3 -c 'import json; print(json.load(open("data/manifest.json"))["source"]["commit"][:7])')"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/
+          git add data/ static/item-routes.json.gz
           git commit -m "data: sync datamining-cn@${SHORT}"
           git push
           # Pushes made with GITHUB_TOKEN do not start the push workflow.

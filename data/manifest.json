@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "source": {
     "kind": "datamining-cn",
     "commit": "ae29be8b21a32329e3356709422427540bf7e364",
@@ -24,6 +24,7 @@
       "ClassJobCategory.csv": "e8ae71217b1733ae8925a49c2e0a90cd06357dd51cdfcbce834e591823db521e",
       "Companion.csv": "f31a59f03c3567b312b28f5f9088f62bbfc5e76a3171c5dd9ce0c16cb27081e8",
       "ENpcResident.csv": "75f352da2257f61c01babdb4b94b568b9a7b48133f91c0205050e2347c8f19ce",
+      "EmjVoiceNpc.csv": "85a660055333d1c3aff05a89843aadd883c743fbd409254c484386d6a3a5530b",
       "Emote.csv": "b73f548c6d4062a7a1cdecaaca221acc863da864e6b045acd945ead96b80d696",
       "EquipSlotCategory.csv": "76c8150bf379a01680d6e82e231f9e2ecdf0d758349e5a2c63fda1d1f2fdc802",
       "ExVersion.csv": "9a2bc5c8aa3a1d0a9e5814cff90db0dd33f54fc620dece8984a392b5453329b8",
@@ -38,8 +39,10 @@
       "ItemUICategory.csv": "c664243f28c0b17f9e0a775ef486dfafa39832d40f804d206fc8917e9f0a0d28",
       "JournalCategory.csv": "66e6b0b6483c39aa260e42562c8cbd1fd93fa8f472740daa256a6b472e11e00b",
       "JournalGenre.csv": "afa97a1af6f22091c5274b4841378594b412aae6ed90a06b8c70df20e9c8c0ea",
+      "MirageStoreSetItem.csv": "08cba5d0af0f70f9daf96e8a0ac2ab1c17474d04c1dd3ccff4c0568515ab043c",
       "ModelChara.csv": "99d068b57c347e889c4f980b8484399be92cb44b5714c6de3126c2076e66ddea",
       "Mount.csv": "7d3f6a86e6a8130b02becffe5e7c1932aed0309dca8b5705c1926d2e55211500",
+      "MountSpeed.csv": "b794bc11cbc08e85ab95b0ede29d08b092fa61637d66358d4714511718737012",
       "OrchestrionPath.csv": "46d524c31bbe01beacc1410efa604fa05d2913c2c68f847c72e49507c93df776",
       "Ornament.csv": "ec9795a94c02a18f197205f67d6e8388e2611eeb4d2d2dbce65205ebd83d84ea",
       "PlaceName.csv": "14a20a0d34726276418917a3ec0cb961ee9fdfee04d8be79968a4f453a2530b4",
@@ -52,7 +55,7 @@
   "files": {
     "items": {
       "path": "items.json",
-      "sha256": "9385ccbf403bb4aff6c0e8840088d4ac0d531b21317085e43fc3563ef819d72b",
+      "sha256": "fb1c5434e9e69c6aae547d246a67a69ac0668deec4e39d21de3bf3a375c3108c",
       "count": 51228
     },
     "recipes": {

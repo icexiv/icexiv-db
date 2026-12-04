@@ -42,11 +42,14 @@ class Tables:
     base_params: dict[int, str] = field(default_factory=dict)
     statuses: dict[int, str] = field(default_factory=dict)
     orchestrion_paths: dict[int, str] = field(default_factory=dict)
-    emotes: dict[int, list[list]] = field(default_factory=dict)
+    emotes_by_unlock: dict[int, dict] = field(default_factory=dict)
+    riding_map_unlocks: set[int] = field(default_factory=set)
+    mahjong_voice_unlocks: set[int] = field(default_factory=set)
     chara_links: dict[str, dict[int, int]] = field(default_factory=dict)
     model_chara: dict[int, list[int]] = field(default_factory=dict)
     bardings: dict[int, list[int]] = field(default_factory=dict)
     glasses: dict[int, tuple[int, int]] = field(default_factory=dict)
+    outfits: dict[int, list[int]] = field(default_factory=dict)
     furniture: dict[int, list[tuple[str, int]]] = field(default_factory=dict)
     customize: dict[int, dict] = field(default_factory=dict)
 
@@ -142,19 +145,40 @@ def load_tables(csv_dir: Path, categories_base: Path) -> Tables:
             as_int(r, "#"): r.get("File", "") for r in sheet(csv_dir / "OrchestrionPath.csv")
         }
 
-    if (csv_dir / "Emote.csv").is_file() and (csv_dir / "ActionTimeline.csv").is_file():
-        timelines = {as_int(r, "#"): r.get("Key", "") for r in sheet(csv_dir / "ActionTimeline.csv")}
+    if (csv_dir / "Emote.csv").is_file():
+        timeline_csv = csv_dir / "ActionTimeline.csv"
+        timelines = {as_int(r, "#"): r["Key"] for r in sheet(timeline_csv)} if timeline_csv.is_file() else {}
         for row in sheet(csv_dir / "Emote.csv"):
             eid = as_int(row, "#")
-            keys: list[list] = []
-            for col, val in row.items():
-                if col.startswith("ActionTimeline[") and val and val != "0":
-                    tid = int(val)
-                    key = timelines.get(tid)
-                    if key:
-                        keys.append([tid, key])
-            if keys:
-                tables.emotes[eid] = keys
+            link = as_int(row, "UnlockLink")
+            if not eid or not link:
+                continue
+            timeline_ids = [as_int(row, col) for col in row if col.startswith("ActionTimeline[")]
+            target = {"emote": eid, "name": row["Name"],
+                      "timelines": [[tid, timelines[tid]] for tid in timeline_ids if tid and timelines.get(tid)]}
+            spec = tables.emotes_by_unlock.setdefault(link, {"kind": "emote", "emotes": []})
+            if as_int(row, "TextCommand"):
+                spec["emotes"].append(target)
+            else:
+                spec.setdefault("variants", []).append(target)
+
+    # Both MountSpeed condition slots can hold an unlock key. The published CN
+    # sheets leave the second condition and EmjVoiceNpc's unlock column unnamed.
+    if (csv_dir / "MountSpeed.csv").is_file():
+        for row in raw_rows(csv_dir / "MountSpeed.csv")[1]:
+            if int(row[0]):
+                tables.riding_map_unlocks.update(int(link) for link in row[1:3] if int(link))
+    if (csv_dir / "EmjVoiceNpc.csv").is_file():
+        tables.mahjong_voice_unlocks = {
+            int(row[1]) for row in raw_rows(csv_dir / "EmjVoiceNpc.csv")[1] if int(row[0]) and int(row[1])
+        }
+
+    if (csv_dir / "MirageStoreSetItem.csv").is_file():
+        for row in sheet(csv_dir / "MirageStoreSetItem.csv"):
+            item_id = as_int(row, "#")
+            members = [as_int(row, col) for col in row if col.startswith("Item[")]
+            if item_id and any(members):
+                tables.outfits[item_id] = [member for member in members if member]
 
     for kind, fname, col in (
         ("mount", "Mount.csv", "ModelChara"),

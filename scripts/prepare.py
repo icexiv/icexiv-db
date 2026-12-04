@@ -31,9 +31,8 @@ def _read(root, rel_path):
 
 
 def _build_relations(records, by_id, families, peers, versions):
-    family_members, named_families = {}, {}
+    family_members = {}
     for name, ids in families:
-        named_families.setdefault(name, []).append(ids)
         for i in ids:
             family_members.setdefault(i, []).append((name, ids))
 
@@ -60,21 +59,11 @@ def _build_relations(records, by_id, families, peers, versions):
             key = group_key("同套装装备 · " + name, ids, i)
             if key is not None:
                 found.append([key, "同套装装备 · " + name])
-        if item["category"] == 112 and i not in family_members:
-            variants = named_families.get(item["name"], [])
-            labels = []
-            for members in variants:
-                suffixes = {m[0].lstrip("·") if (m := re.search(r"(?:\+\d+|·[^·+]+)$", by_id[j]["name"])) else "普通版"
-                            for j in members if j in by_id}
-                labels.append(suffixes.pop() if len(suffixes) == 1 else None)
-            for n, members in enumerate(variants):
-                title = "套装相关装备"
-                if len(variants) > 1:
-                    label = labels[n]
-                    title += " · " + (label if label and labels.count(label) == 1 else f"第 {n + 1} 组")
-                key = group_key(title, members, i)
-                if key is not None:
-                    found.append([key, title])
+        preview = item.get("preview", {})
+        if preview.get("kind") == "outfit":
+            key = group_key("套装成员", preview["itemIds"], i)
+            if key is not None:
+                found.append([key, "套装成员"])
         if i in peers:
             key = group_key("同模型装备", peers[i], i)
             if key is not None:
@@ -234,7 +223,7 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
                 item, gear, gear_snapshot, versions, counts,
                 kits, previews, relations_by_item,
                 music_ids, consumable_buffs.get(str(item["id"])),
-                categories,
+                categories, by_id,
             ))
         emit_json(private / "items" / f"{chunk}.json", details)
 
@@ -450,7 +439,7 @@ def _consumable_fields(buff, hq_capable):
 
 
 def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
-                 relations, music_ids, buff, categories=None):
+                 relations, music_ids, buff, categories, by_id):
     i = item["id"]
     extra = gear.get(i)
     item_counts = counts.get(i, {})
@@ -478,6 +467,15 @@ def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
     preview_spec = None
     if preview:
         spec = dict(preview, itemId=i)
+        if preview["kind"] == "outfit":
+            # Each member reuses its own equipment recipe and dye channels.
+            spec["members"] = []
+            for member_id in spec.pop("itemIds"):
+                member = by_id.get(member_id)
+                if not member or member.get("preview", {}).get("kind") != "equipment":
+                    raise ValueError(f"Outfit {i} member {member_id} has no equipment preview")
+                spec["members"].append(dict(member["preview"], itemId=member_id, name=member["name"],
+                                            dyeCount=member.get("dyeCount", 0)))
         if item.get("dyeCount"):
             spec["dyeCount"] = item["dyeCount"]
         preview_spec = spec

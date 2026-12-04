@@ -1,0 +1,6 @@
+{
+  "layout": "book",
+  "title": {{page.title | to_json}},
+  "meta": {% filter to_json %}{% if page.attrs.description %}<meta name="description" content="{{page.attrs.description | escape}}">{% endif %}{% endfilter %},
+  "html": {% filter to_json %}{% include "page" %}{% endfilter %}
+}

@@ -1,26 +1,29 @@
 # IceXIV DB
 
-最终幻想 XIV 国服物品与任务图鉴。Astro 将固定的数据快照渲染成静态 HTML；搜索、筛选、配方和模型预览按页加载。公开站点不需要 Node 服务。
+最终幻想 XIV 国服物品与任务图鉴。Astro 将固定的数据快照渲染成静态 HTML；搜索、筛选、配方和模型预览按页加载。生产环境只需托管静态文件。
 
 ## 本地开发
 
 ```sh
 nix develop
-npm ci --include=dev
-npm run dev
+bun install --frozen-lockfile
+bun run site:prepare
+bun run dev
 ```
 
-也可以使用 Node 24、Python 3 和锁定的 Notist CLI。`nix build .#notist --out-link result-notist` 可单独安装文档编译器；`NOTIST=/path/to/notist` 可指定可执行文件。`npm run dev` 自动准备数据，修改快照或手写文档后会刷新相应产物。设备资源是可选的；使用本地客户端资源时，另开 `just serve-assets`，以 `GAME_ASSETS_SOURCE=local npm run dev` 启动站点。
+`bun run dev` 复用已有生成产物，开发服务器运行时会监听数据快照和手写文档的变动并刷新产物。首次启动、清理产物后，或服务器停止期间更新了快照或文档时，先运行 `bun run site:prepare`（也可用 `just prepare`）。
+
+也可以直接使用 `package.json` 中固定的 Bun 版本、Python 3 和锁定的 Notist CLI。`nix build .#notist --out-link result-notist` 可单独安装文档编译器，也可以用 `NOTIST=/path/to/notist` 指定可执行文件。使用本地客户端资源时，另开 `just serve-assets`，以 `GAME_ASSETS_SOURCE=local bun run dev` 启动站点。
 
 ## 构建和部署
 
 | 目标 | 入口 | 输出 |
 | --- | --- | --- |
-| 本地静态站 | `npm run build` | `dist/local/`，挂载于 `/` |
-| GitHub Pages 镜像 | `SITE_TARGET=pages npm run build` | `dist/pages/`，挂载于 `/icexiv-db/` |
-| 国内主站 | `SITE_TARGET=domestic npm run build` | `dist/domestic/`，挂载于 `/`，含备案与统计 |
+| 本地静态站 | `bun run build` | `dist/local/`，挂载于 `/` |
+| GitHub Pages 镜像 | `SITE_TARGET=pages bun run build` | `dist/pages/`，挂载于 `/icexiv-db/` |
+| 国内主站 | `SITE_TARGET=domestic bun run build` | `dist/domestic/`，挂载于 `/`，含备案与统计 |
 
-`GAME_ASSETS_SOURCE=prod npm run build:sites` 共享一次 prepare，分别生成两个发布包；未指定媒体来源时，这两个目标默认使用占位图。用 `SITE_TARGET=pages npm run preview` 可在真实子路径预览镜像。`nix build` 生成无需游戏资源的本地静态站。站内路由统一使用 [`src/lib/urls.ts`](src/lib/urls.ts)，保留 `items/708.html`、`quests/index.html` 和任务系列锚点；主站是两个版本的 canonical。
+`GAME_ASSETS_SOURCE=prod bun run build:sites` 共享一次 prepare，分别生成两个发布包；未指定媒体来源时，这两个目标默认使用占位图。用 `SITE_TARGET=pages bun run preview` 可在真实子路径预览镜像。`nix build` 生成无需游戏资源的本地静态站。站内路由统一使用 [`src/lib/urls.ts`](src/lib/urls.ts)，保留 `items/708.html`、`quests/index.html` 和任务系列锚点；主站是两个版本的 canonical。
 
 [发布工作流](.github/workflows/documentation.yml)在 CI 构站并校验。Pages 接收静态文件，国内节点从 TOS 中转取包、校验摘要、解压并原子切换 Caddy 的站点目录。建站不访问客户端 SqPack 或媒体 CDN。关于可选的 3D SDK，见[预览资源交付](docs/preview-release.md)。
 
@@ -28,7 +31,7 @@ npm run dev
 
 - [`scripts/db_data/`](scripts/db_data/) 生成进 Git 的 `data/` 快照。[`scripts/prepare.py`](scripts/prepare.py) 和 [`scripts/quest_data.py`](scripts/quest_data.py) 计算关系、目录和视图投影：`content/.data/` 只供构建，`static/generated/` 才发布给浏览器。
 - [`src/pages/`](src/pages/) 定义路由。[构建侧 loader](src/lib/data.ts) 只在 `getStaticPaths()` 中保存 ID 与分片位置，分别缓存最近的物品/任务分片。列表、详情和任务关系都有静态 HTML；浏览器组件在 [`src/client/`](src/client/) 按需增强。
-- [`content/docs/`](content/docs/) 是手写 Notist 文档。`Notist.toml` 只编译这个目录。[文档适配器](scripts/prepare_documents.py)交付 `{title, description, html, components, highlight}` 与相对资源树；[Astro 文档页](src/pages/docs/[...slug].astro)负责布局和路由。
+- [`content/docs/`](content/docs/) 是手写 Notist 文档。《从物品到渲染资源》使用 `builtins.book`，章节顺序、侧栏和前后章链接由 [SUMMARY.md](content/docs/SUMMARY.md) 生成。[文档适配器](scripts/prepare_documents.py)把书页、普通文章片段和相对资源交给 [Astro 文档路由](src/pages/docs/[...slug].astro)。
 
 ### Notist 的 Vite 接入点
 
@@ -38,13 +41,13 @@ npm run dev
 
 ```sh
 python3 -m unittest discover -s tests
-node --test tests/*.test.cjs
-npm run check
-npm run build:sites
+bun run test:unit
+bun run check
+bun run build:sites
 python3 scripts/check_site.py dist/pages --base /icexiv-db/
 python3 scripts/check_site.py dist/domestic --domestic
-npx playwright install chromium
-npm run test:browser
+bun --bun playwright install chromium
+bun run test:browser
 ```
 
 已有 Chromium 的环境可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。浏览器测试分别将两个产物挂在对应的根路径；全量校验还会遍历任务图 JSON 中的链接以及配方/关联分片。`GAME_ASSETS_DIR` 可把 VFS 集成测试指向本地真实资产库。

@@ -9,12 +9,16 @@ ARMOR_SLOTS = frozenset({3, 4, 5, 7, 8, 9, 10, 11, 12, 15, 16, 18, 19, 20, 21, 2
 WEAPON_SLOTS = frozenset({1, 2, 13, 14})
 # Concrete appearances of Minion of Light and the three Grand Company leaders.
 COMPANION_FORMS = {67: (68, 69, 70), 71: (72, 73, 74)}
+# The four pre-7.0 eyeglass ornaments are paired with the base-color Glasses
+# rows of their current facewear styles. See the migration in docs/renderer/routing.
+LEGACY_ORNAMENT_GLASSES = {22: 1, 25: 13, 26: 25, 32: 37}
 
 
-def resolve_unlock(name: str, category: int, slot: int, action: ActionRow | None) -> str | None:
-    """Classify non-equipment collection unlock items by ItemAction.Type / name / category."""
-    if slot or action is None:
+def resolve_unlock(item_id: int, row: dict[str, str], action: ActionRow | None, tables: Tables) -> str | None:
+    """Derive the collection label from the action and its linked game tables."""
+    if as_int(row, "EquipSlotCategory") or action is None:
         return None
+    category = as_int(row, "ItemUICategory")
     match action.kind:
         case 1322:
             return "坐骑"
@@ -23,7 +27,7 @@ def resolve_unlock(name: str, category: int, slot: int, action: ActionRow | None
         case 25183:
             return "乐谱"
         case 20086:
-            return "时尚配饰"
+            return "面部配饰" if action.data[0] in LEGACY_ORNAMENT_GLASSES else "时尚配饰"
         case 37312:
             return "面部配饰"
         case 2136:
@@ -37,17 +41,17 @@ def resolve_unlock(name: str, category: int, slot: int, action: ActionRow | None
         case 3357:
             return "九宫幻卡"
         case 2633:
-            for prefix, label in (
-                ("演技教材", "情感动作"),
-                ("发型样式", "发型与面妆"),
-                ("面妆样式", "发型与面妆"),
-                ("方城金句集", "方城声援"),
-                ("肖像教材", "肖像教材"),
-            ):
-                if name.startswith(prefix):
-                    return label
-            if name.endswith("详细地图"):
+            link = action.data[0]
+            if link in tables.emotes_by_unlock:
+                return "情感动作"
+            if item_id in tables.customize:
+                return "发型与面妆"
+            if link in tables.riding_map_unlocks:
                 return "详细地图"
+            if link in tables.mahjong_voice_unlocks:
+                return "方城声援"
+            if row["Name"].startswith("肖像教材"):
+                return "肖像教材"
             if category == 81:
                 return "宠物"
             if category == 94:
@@ -174,15 +178,22 @@ def resolve_preview(item_id: int, row: dict[str, str], action: ActionRow | None,
     sub = pack_model(row.get("Model{Sub}", ""))
     action_kind = action.kind if action else 0
     d0 = action.data[0] if action else 0
-    d2 = action.data[2] if action else 0
 
     # 1. Unlockable emotes & character customization (hairstyle / facepaint)
-    if action_kind == 2633 and d2 in tables.emotes:
-        return {"kind": "emote", "emote": d2, "timelines": tables.emotes[d2]}
+    if action_kind == 2633 and d0 in tables.emotes_by_unlock:
+        return tables.emotes_by_unlock[d0]
     if item_id in tables.customize:
         return tables.customize[item_id]
+    if action_kind == 2633 and (d0 in tables.riding_map_unlocks or d0 in tables.mahjong_voice_unlocks):
+        return None
 
     # 2. ItemAction-driven 3D objects (mount / companion / ornament / barding / facewear)
+    if action_kind == 37312 or (action_kind == 20086 and d0 in LEGACY_ORNAMENT_GLASSES):
+        key = additional if action_kind == 37312 else LEGACY_ORNAMENT_GLASSES[d0]
+        if key in tables.glasses:
+            model, style = tables.glasses[key]
+            return {"kind": "facewear", "glasses": key, "model": str(model), "style": style}
+        return None
     match action_kind:
         case 1322:
             if spec := _resolve_chara_preview("mount", d0, tables):
@@ -197,10 +208,10 @@ def resolve_preview(item_id: int, row: dict[str, str], action: ActionRow | None,
             parts = tables.bardings.get(d0)
             if parts and any(parts):
                 return {"kind": "barding", "target": d0, "parts": parts}
-        case 37312:
-            if additional in tables.glasses:
-                model, style = tables.glasses[additional]
-                return {"kind": "facewear", "glasses": additional, "model": str(model), "style": style}
+
+    if as_int(row, "ItemUICategory") == 112:
+        members = tables.outfits.get(item_id)
+        return {"kind": "outfit", "itemIds": members} if members else None
 
     # 3. Housing furniture / yard objects (matched by Item ID)
     if item_id in tables.furniture:

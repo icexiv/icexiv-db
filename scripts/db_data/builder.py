@@ -15,7 +15,7 @@ from .routes import resolve_consumable, resolve_orchestrion, resolve_preview, re
 from .tables import PORTRAIT_CSVS, build_portraits, build_recipes, load_tables
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_REPO = "thewakingsands/ffxiv-datamining-cn"
 
 USED_CSVS = (
@@ -25,6 +25,7 @@ USED_CSVS = (
     "ActionTimeline.csv", "Mount.csv", "Companion.csv", "Ornament.csv",
     "ModelChara.csv", "BuddyEquip.csv", "Glasses.csv", "HousingFurniture.csv",
     "HousingYardObject.csv", "CharaMakeCustomize.csv", "Stain.csv",
+    "MirageStoreSetItem.csv", "MountSpeed.csv", "EmjVoiceNpc.csv",
     "Quest.csv", "ExVersion.csv", "JournalGenre.csv", "JournalCategory.csv",
     "PlaceName.csv", "ENpcResident.csv", "BeastTribe.csv", "Festival.csv",
     *PORTRAIT_CSVS,
@@ -68,7 +69,7 @@ def build(
     for iid in sorted_ids:
         row = raw_by_id[iid]
         action = tables.actions.get(as_int(row, "ItemAction"))
-        unlock = resolve_unlock(row["Name"], as_int(row, "ItemUICategory"), as_int(row, "EquipSlotCategory"), action)
+        unlock = resolve_unlock(iid, row, action, tables)
         if unlock:
             unlock_by_id[iid] = unlock
             if unlock == "肖像教材":

@@ -59,15 +59,14 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
+          bun-version-file: package.json
       - uses: cachix/install-nix-action@v31
       - uses: DeterminateSystems/magic-nix-cache-action@main
       - name: Build the pinned editorial content compiler
         run: nix build --no-update-lock-file --max-jobs 1 --cores 2 .#notist --out-link result-notist
-      - run: npm ci --include=dev
+      - run: bun install --frozen-lockfile
       - name: Build Python test/build environment
         run: |
           nix build --no-update-lock-file .#site-python --out-link result-python
@@ -88,18 +87,18 @@ jobs:
       - name: Run unit tests
         run: |
           python3 -m unittest discover -s tests -v
-          node --test tests/*.test.cjs
+          bun run test:unit
 
       - name: Build and check both static deployments
         run: |
-          npm run build:sites
-          npm run check
+          bun run build:sites
+          bun run check
           python3 scripts/check_site.py dist/pages --base /icexiv-db/
           python3 scripts/check_site.py dist/domestic --domestic
       - name: Test the deployed sites in Chromium
         run: |
-          npx --no-install playwright install --with-deps chromium
-          npm run test:browser
+          bun --bun playwright install --with-deps chromium
+          bun run test:browser
       - name: Archive the verified domestic build
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: tar -cf - -C dist/domestic . | zstd -10 --long=27 -T2 -o domestic.tar.zst

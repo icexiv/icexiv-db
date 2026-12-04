@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 // The static site should work without a game CDN or third-party diagram service.
 test.beforeEach(async ({ page }) => {
@@ -53,10 +54,67 @@ test('quest graph and recipe shards resolve under the same mount', async ({ page
   await expect(panel.locator('a').first()).toHaveAttribute('href', new RegExp(new URL('items/', baseURL).pathname + '\\d+\\.html'));
 });
 
-test('editorial document includes static text and registers its own diagram element', async ({ page }) => {
+test('renderer book links its chapters and loads the item routing table', async ({ page, baseURL }) => {
   await page.goto('docs/renderer.html');
-  await expect(page.locator('.docs-reader h1')).toHaveText('从物品到渲染资源');
+  await expect(page.locator('article h1')).toHaveText('从物品到渲染资源');
   await expect.poll(() => page.locator('[notist-source]').first().evaluate(el => !!customElements.get(el.localName))).toBe(true);
+  await page.locator('#book-nav').getByRole('link', { name: /物品分流与核验/ }).click();
+  await expect(page).toHaveURL(new URL('docs/renderer/routing.html', baseURL).href);
+  const table = page.getByRole('region', { name: '物品分流表' });
+  await table.getByRole('searchbox').fill('30111');
+  const book = table.getByRole('row').filter({ hasText: '演技教材·看书' });
+  await expect(book.getByRole('cell', { name: /情感动作.*#207、#296/ })).toHaveCount(2);
+  await expect(book.getByRole('cell', { name: '一致', exact: true })).toBeVisible();
+  await table.getByRole('searchbox').fill('45094');
+  const outfit = table.getByRole('row').filter({ hasText: '梦幻套装' });
+  await expect(outfit.getByRole('cell', { name: /幻化套装.*#2642、#2965、#3747/ })).toHaveCount(2);
+
+  await page.locator('a[rel="next"]').click();
+  await expect(page).toHaveURL(new URL('docs/renderer/appearance.html', baseURL).href);
+  await page.locator('a[rel="next"]').click();
+  await expect(page).toHaveURL(new URL('docs/renderer/resources.html', baseURL).href);
+  await expect(page.locator('article h1')).toHaveText('模型、动作与资源引用');
+  await page.locator('a[rel="prev"]').click();
+  await expect(page.locator('article h1')).toHaveText('人物外观');
+});
+
+test('the routing Sankey accounts for every published item and preview kind', async ({ page }) => {
+  await page.goto('docs/renderer/routing.html');
+  const chart = page.locator('article [notist-source*="sankey"]');
+  await expect(chart).toHaveAttribute('notist-source', /\nsankey\n/);
+  const csv = (await chart.getAttribute('notist-source')).split('\nsankey\n')[1];
+  const incoming = new Map(), outgoing = new Map();
+  for (const row of csv.trim().split('\n')) {
+    const [from, to, value] = row.split(',');
+    const count = Number(value);
+    expect(Number.isSafeInteger(count) && count > 0, row).toBe(true);
+    incoming.set(to, (incoming.get(to) ?? 0) + count);
+    outgoing.set(from, (outgoing.get(from) ?? 0) + count);
+  }
+
+  const { items } = JSON.parse(await readFile(new URL('../../data/items.json', import.meta.url), 'utf8'));
+  expect([...outgoing.keys()].filter(name => !incoming.has(name))).toEqual(['Items']);
+  expect(outgoing.get('Items')).toBe(items.length);
+  for (const [name, count] of incoming) {
+    if (outgoing.has(name)) expect(outgoing.get(name), name).toBe(count);
+  }
+
+  const names = {
+    emote: '情感动作', hairstyle: '发型', facepaint: '面妆', mount: '坐骑', companion: '宠物',
+    ornament: '时尚配饰', barding: '鸟甲', facewear: '面部配饰', indoor: '室内家具', outdoor: '庭具',
+    weapon: '武器／工具', heldProp: '手持道具', outfit: '幻化套装', none: '无 3D 配方',
+  };
+  const expected = new Map();
+  for (const { preview, unlock } of items) {
+    let name = names[preview?.kind ?? 'none'];
+    if (!preview && !['详细地图', '方城声援'].includes(unlock)) name = '未命中 · 无 3D 配方';
+    if (preview?.kind === 'customize') name = names[preview.featureKind];
+    if (preview?.kind === 'equipment') name = [9, 10, 11, 12].includes(preview.slot) ? '首饰' : '防具';
+    expected.set(name, (expected.get(name) ?? 0) + 1);
+  }
+  const leaves = new Map([...incoming].filter(([name]) => !outgoing.has(name)));
+  expect(leaves).toEqual(expected);
+  expect(csv.trim().split('\n')).toContain(`Items,未命中 · 无 3D 配方,${expected.get('未命中 · 无 3D 配方')}`);
 });
 
 test('site lookup works from a detail page and uses the active catalog', async ({ page, baseURL }) => {

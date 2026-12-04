@@ -14,7 +14,7 @@ interface ItemCatalog extends Catalog { source: { gameVersion: string } }
 interface QuestCatalog extends Catalog { source: { textCount: number }; series: [string, string, number][] }
 export const items = read<ItemCatalog>('catalog');
 export const quests = read<QuestCatalog>('quests/catalog');
-if (read<{ assetPath: string }>('prepared').assetPath !== items.assetPath) throw Error('Stale site data; run npm run site:prepare.');
+if (read<{ assetPath: string }>('prepared').assetPath !== items.assetPath) throw Error('Stale site data; run bun run site:prepare.');
 const catalog = { items, quests };
 
 export interface Item {

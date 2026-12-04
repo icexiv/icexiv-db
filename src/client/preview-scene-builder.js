@@ -93,10 +93,42 @@ export function subPartLabels(spec) {
   return null;
 }
 
+// The page offers whole scenes: an independently selected Emote, the whole
+// outfit, or one of its members. Each viewer receives only the selected scene.
+export function previewChoices(spec) {
+  if (spec.kind === 'emote') {
+    const choice = (target, variant = false) => ({
+      label: `${target.name} #${target.emote}${variant ? '（关联变体）' : ''}`,
+      spec: {kind: 'emote', itemId: spec.itemId, ...target},
+    });
+    return [
+      ...spec.emotes.map(target => choice(target)),
+      ...(spec.variants ?? []).map(target => choice(target, true)),
+    ];
+  }
+  if (spec.kind === 'outfit') {
+    return [{label: '整套试穿', spec}, ...spec.members.map(member => ({label: member.name, spec: member}))];
+  }
+  return [{spec}];
+}
+
+export function usesActor(kind) {
+  return ['equipment', 'outfit', 'weapon', 'heldProp', 'facewear', 'mount', 'customize', 'emote'].includes(kind);
+}
+
+export async function loadEmoteProgram(source, spec, {signal} = {}) {
+  // Item-keyed published programs identify their actual target by ActionTimeline.
+  const meta = await source.readJson(`_actions/${spec.itemId}.json`, {signal});
+  const matches = spec.timelines.some(([id, key]) =>
+    id === meta.bundle.timeline && meta.bundle.entry === `chara/action/${key}.tmb`);
+  if (!matches) throw new DOMException(`动作 #${spec.emote} 的时间轴尚未收录`, 'NotFoundError');
+  return meta;
+}
+
 export function describeCapabilities(spec, {actors = {}, mountMeta = null, stains = {}} = {}) {
-  const canUseActor = ['equipment', 'weapon', 'heldProp', 'facewear', 'mount', 'customize', 'emote'].includes(spec.kind);
+  const canUseActor = usesActor(spec.kind);
   const availRaces = canUseActor ? RACES.filter(([id]) => actors[`${id}-0`] || actors[`${id}-1`]) : [];
-  const actorOnly = spec.kind === 'emote' || spec.kind === 'customize';
+  const actorOnly = ['emote', 'customize', 'outfit'].includes(spec.kind);
   const hasTryOn = !actorOnly && availRaces.length > 0 && (
     ['equipment', 'weapon', 'heldProp', 'facewear'].includes(spec.kind) || Boolean(mountMeta?.seats?.length)
   );
@@ -226,23 +258,18 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
   if (!baseActor) throw Error(`缺少角色预设 ${actorKey}`);
   const clade = baseActor.sklb.split('/')[2];
 
-  if (spec.kind === 'equipment' || spec.kind === 'facewear') {
-    const piece = equipmentPiece(spec, stainIds);
+  if (spec.kind === 'equipment' || spec.kind === 'facewear' || spec.kind === 'outfit') {
+    const outfit = spec.kind === 'outfit';
+    const gear = (outfit ? spec.members : [spec]).map(member => ({
+      id: outfit ? `gear:${member.itemId}` : 'gear',
+      asset: {kind: 'equipment', piece: equipmentPiece(member, stainIds)},
+    }));
     return {
       scene: {
-        entities: [
-          {id: 'wearer', asset: {kind: 'actor', ...baseActor}},
-          {
-            id: 'gear',
-            asset: {
-              kind: 'equipment',
-              piece,
-            },
-          },
-        ],
-        attachments: [{kind: 'wear', parent: 'wearer', child: 'gear'}],
+        entities: [{id: 'wearer', asset: {kind: 'actor', ...baseActor}}, ...gear],
+        attachments: gear.map(({id}) => ({kind: 'wear', parent: 'wearer', child: id})),
       },
-      recommendedPreset: [3, 9, 10].includes(piece.equipSlotCategory) ? 'head' : 'full',
+      recommendedPreset: !outfit && [3, 9, 10].includes(gear[0].asset.piece.equipSlotCategory) ? 'head' : 'full',
     };
   }
 
@@ -303,7 +330,7 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
         actions: [{
           id: 'emote',
           target: 'actor',
-          label: '情感动作',
+          label: spec.name,
           program,
           preview,
         }],

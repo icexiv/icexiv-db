@@ -35,7 +35,7 @@ def data_fixture(root, records=None, *, recipes=None, stains=None):
     items.write_json(directory / "items.json", items_doc)
     items.write_json(directory / "recipes.json", recipes_doc)
     manifest = {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "source": {
             "kind": "datamining-cn",
             "gameVersion": "synthetic",

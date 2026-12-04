@@ -72,7 +72,7 @@ def parse_items(records):
 
 
 def _check_manifest(manifest):
-    if manifest.get("schemaVersion") != 1:
+    if manifest.get("schemaVersion") != 2:
         raise ValueError(f"Unsupported data/manifest.json schemaVersion: {manifest.get('schemaVersion')!r}")
     source = manifest.get("source", {})
     if source.get("kind") != "datamining-cn" or not source.get("gameVersion"):
