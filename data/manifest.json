@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "source": {
     "kind": "datamining-cn",
-    "commit": "ae29be8b21a32329e3356709422427540bf7e364",
-    "gameVersion": "datamining-cn@ae29be8",
+    "commit": "8e2848311c2b15a0c675752ab234851cd866a34c",
+    "gameVersion": "datamining-cn@8e28483",
     "language": "chs",
     "files": {
       "Action.csv": "0725590d42972be12665e27800154e47aba78b6a6d12d563c97dd7b6e1e467d8",
@@ -62,7 +62,7 @@
     },
     "quests": {
       "path": "quests.json",
-      "sha256": "63f792d71d8caf23ef49028502a95886b97758366acaff0ff52da527d833e28b",
+      "sha256": "d86c7f17f2b6e17b8157fd396f6614dfa961b792e9911803d9809355909f34ed",
       "count": 5378
     }
   }
