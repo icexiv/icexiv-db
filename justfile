@@ -6,10 +6,6 @@ serve-cdn port="8015":
       --header "Access-Control-Allow-Origin: *" \
       --header "Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges"
 
-# Alias for serving the local cdn/ mirror
-serve-assets port="8015":
-    just serve-cdn {{port}}
-
 # Program 1 (db-data, Python): fetch latest datamining-cn CSVs and rebuild cdn/data/
 update-data *args:
     python3 -m scripts.db_data fetch {{args}}
