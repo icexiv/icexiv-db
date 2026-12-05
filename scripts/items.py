@@ -1,4 +1,4 @@
-"""Prepare the build-time projections and public browser shards from the data snapshot."""
+"""Prepare browser catalog search indexes from canonical cdn/data/icexiv.sqlite."""
 
 import argparse
 from pathlib import Path
@@ -14,25 +14,23 @@ ROOT = _loader.ROOT
 PLACEHOLDER = _loader.PLACEHOLDER
 write_json = _loader.write_json
 sha256 = _loader.sha256
-parse_items = _loader.parse_items
-catalog_pages = _loader.catalog_pages
 category_name = _loader.category_name
 
 
-def load_data(directory):
-    return _loader.load_data(directory, root=ROOT)
+def open_database(directory):
+    return _loader.open_database(directory)
 
 
 def catalog_metadata(manifest, digest, count):
     return _loader.catalog_metadata(manifest, digest, count, root=ROOT)
 
 
-def prepared_quests():
-    return _loader.prepared_quests(root=ROOT)
+def prepared_quests(data_dir=None):
+    return _loader.prepared_quests(root=ROOT, data_dir=data_dir)
 
 
-def prepared_catalog():
-    return _loader.prepared_catalog(root=ROOT)
+def prepared_catalog(data_dir=None):
+    return _loader.prepared_catalog(root=ROOT, data_dir=data_dir)
 
 
 def prepare(input_path=None):

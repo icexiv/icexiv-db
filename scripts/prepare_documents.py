@@ -4,11 +4,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTES_DATA = ROOT / "cdn/data/db/item-routes.json"
+DB_PATH = ROOT / "cdn/data/icexiv.sqlite"
 
 
 def write_if_changed(path, data):
@@ -24,6 +25,57 @@ def write_if_changed(path, data):
         pending.replace(path)
     finally:
         pending.unlink(missing_ok=True)
+
+
+def export_item_routes_gz(db_path: Path) -> bytes | None:
+    if not db_path.is_file():
+        return None
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        source_row = conn.execute(
+            "SELECT value FROM meta WHERE key = 'item_routes_source_json'"
+        ).fetchone()
+        rows_raw = conn.execute(
+            """
+            SELECT item_id, name, input_json, preview_json, check_status,
+                   semantic_json, review, issue, expected_json, expected_unlock
+            FROM item_routes
+            ORDER BY item_id
+            """
+        ).fetchall()
+        if not rows_raw:
+            return None
+        rows = []
+        for (
+            item_id, name, input_json, preview_json, check_status,
+            semantic_json, review, issue, expected_json, expected_unlock,
+        ) in rows_raw:
+            row = {
+                "id": item_id,
+                "name": name,
+                "input": json.loads(input_json),
+                "preview": json.loads(preview_json) if preview_json else None,
+                "check": check_status,
+            }
+            if semantic_json:
+                row["semantic"] = json.loads(semantic_json)
+            if review:
+                row["review"] = review
+            if issue:
+                row["issue"] = issue
+            if expected_json is not None:
+                row["expected"] = json.loads(expected_json)
+            if expected_unlock is not None:
+                row["expectedUnlock"] = expected_unlock
+            rows.append(row)
+        snapshot = {
+            "source": json.loads(source_row[0]) if source_row else {},
+            "rows": rows,
+        }
+        payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        return gzip.compress(payload, compresslevel=9, mtime=0)
+    finally:
+        conn.close()
 
 
 def publish_documents(output, assets, target, *, extra_assets=None):
@@ -62,10 +114,8 @@ def prepare():
     if not notist:
         raise SystemExit("需要 Notist 编译手写文档。请进入 nix develop，或设置 NOTIST=/path/to/notist。")
     extra_assets = {}
-    if ROUTES_DATA.is_file():
-        extra_assets[Path("item-routes.json.gz")] = gzip.compress(
-            ROUTES_DATA.read_bytes(), compresslevel=9, mtime=0
-        )
+    if routes_gz := export_item_routes_gz(DB_PATH):
+        extra_assets[Path("item-routes.json.gz")] = routes_gz
     # A dev refresh and a site build can compile the same sources at the same time.
     with tempfile.TemporaryDirectory(prefix="icexiv-notist-") as output:
         subprocess.run([notist, "build", "-j", "2", "--out-dir", output], cwd=ROOT, check=True)

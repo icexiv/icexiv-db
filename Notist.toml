@@ -2,7 +2,7 @@
 name = "db-documents"
 
 [site]
-title = "IceXIV DB · 物品渲染"
+title = "IceXIV DB · 技术文档"
 base_url = "relative"
 content = "content/docs"
 theme = "builtins.book"
@@ -18,4 +18,4 @@ select = false
 
 [site.extensions.item-preview-flow]
 command = ["python3", "scripts/item_preview_flow.py"]
-watch = ["scripts/item_preview_flow.py", "cdn/data/db/item-routes.json"]
+watch = ["scripts/item_preview_flow.py", "cdn/data/icexiv.sqlite"]

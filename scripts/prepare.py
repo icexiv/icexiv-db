@@ -1,27 +1,25 @@
-"""Prepare detail projections for Astro and browser search/recipe/relation shards.
+"""Emit browser search indexes and facets directly from canonical cdn/data/icexiv.sqlite.
 
-Zero asset URL coupling: stores only logical IDs (icon ID, portrait image ID,
-and media availability flags). Concrete asset URLs (disabled / local / remote)
-are resolved when Astro renders with the selected deployment profile.
+Zero asset URL coupling: stores only logical IDs (icon ID, portrait image ID).
+All runtime SSR queries read canonical icexiv.sqlite directly without duplicating data.
 """
 
 import json
 import re
 import shutil
+import sqlite3
 
 if __package__:
     from .export_loader import (
-        CATEGORIES, ITEM_CHUNK, ROOT,
-        catalog_metadata, catalog_pages, category_name, load_data, write_json,
+        CATEGORIES, ROOT,
+        catalog_metadata, category_name, load_lookups, open_database, write_json,
     )
-    from .recipe_data import write_recipe_and_relations
     from .quest_data import prepare_quests
 else:
     from export_loader import (
-        CATEGORIES, ITEM_CHUNK, ROOT,
-        catalog_metadata, catalog_pages, category_name, load_data, write_json,
+        CATEGORIES, ROOT,
+        catalog_metadata, category_name, load_lookups, open_database, write_json,
     )
-    from recipe_data import write_recipe_and_relations
     from quest_data import prepare_quests
 
 
@@ -30,212 +28,138 @@ def _read(root, rel_path):
     return json.loads(path.read_bytes()) if path.is_file() else {}
 
 
-def _build_relations(records, by_id, families, peers, versions):
-    family_members = {}
-    for name, ids in families:
-        for i in ids:
-            family_members.setdefault(i, []).append((name, ids))
-
-    relation_keys = {}
-    relation_tables = []
-
-    def group_key(title, ids, current):
-        members = tuple(j for j in ids if j in by_id)
-        if not any(j != current for j in members):
-            return None
-        identity = (title, members)
-        if identity not in relation_keys:
-            key = len(relation_tables)
-            relation_keys[identity] = key
-            rows = [[str(j), by_id[j]["name"], by_id[j]["icon"], category_name(by_id[j]),
-                     versions.get(j, "未归档")] for j in members]
-            relation_tables.append([str(key), title, rows])
-        return relation_keys[identity]
-
-    def relations_for(item):
-        i = item["id"]
-        found = []
-        for name, ids in family_members.get(i, []):
-            key = group_key("同套装装备 · " + name, ids, i)
-            if key is not None:
-                found.append([key, "同套装装备 · " + name])
-        preview = item.get("preview", {})
-        if preview.get("kind") == "outfit":
-            key = group_key("套装成员", preview["itemIds"], i)
-            if key is not None:
-                found.append([key, "套装成员"])
-        if i in peers:
-            key = group_key("同模型装备", peers[i], i)
-            if key is not None:
-                found.append([key, "同模型装备"])
-        return found
-
-    by_item = {item["id"]: relations_for(item) for item in records}
-    return by_item, relation_tables
-
-
-def _same_model_peers(records):
-    """Group equipment/weapon/facewear items that share identical CSV model identity."""
-    groups = {}
-    for item in records:
-        p = item.get("preview")
-        if not p:
-            continue
-        kind = p.get("kind")
-        if kind in ("equipment", "weapon"):
-            key = (kind, p.get("slot", 0), p.get("modelMain", ""), p.get("modelSub", ""))
-        elif kind == "facewear":
-            key = (kind, p.get("model", ""))
-        else:
-            continue
-        groups.setdefault(key, []).append(item["id"])
-    return {iid: ids for ids in groups.values() if len(ids) > 1 for iid in ids}
-
-
 def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
     data_dir = input_path or (root / "cdn/data")
-    manifest, items_doc, recipes, digest = load_data(data_dir, root=root)
-    records = items_doc["items"]
-    categories = items_doc.get("categories") or CATEGORIES
-    (root / "content/.data/prepared.json").unlink(missing_ok=True)
+    manifest, db_path, digest = open_database(data_dir)
+
+    private = root / "content/.data"
+    (private / "prepared.json").unlink(missing_ok=True)
+    # Remove any legacy build-time duplicate database or JSON chunk directories.
+    (private / "icexiv.sqlite").unlink(missing_ok=True)
+    (private / "catalog.json").unlink(missing_ok=True)
+    for legacy in ("items", "catalog", "quests"):
+        shutil.rmtree(private / legacy, ignore_errors=True)
 
     # This namespace belongs exclusively to this preparation script.
     shutil.rmtree(root / "static/generated", ignore_errors=True)
 
     reference = _read(root, "sources/reference.json")
     releases = reference.get("releases", {})
-    versions = {i: releases["labels"][label] for first, last, label in releases.get("ranges", [])
-                for i in range(first, last + 1)}
     families = reference.get("sets", {}).get("groups", [])
 
-    equip_slots = items_doc.get("equipSlots", {})
-    job_labels = items_doc.get("jobCategories", {})
-    job_members = items_doc.get("jobMembers", {})
-    stains = items_doc.get("stains", {})
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        lookups = load_lookups(conn)
+        categories = lookups.get("categories") or CATEGORIES
+        equip_slots = lookups.get("equip_slots", {})
+        job_categories = lookups.get("job_categories", {})
+        job_members = {k: v["members"] for k, v in job_categories.items()}
+        stains = lookups.get("stains", {})
 
-    gear = {}
-    unlocks = {}
-    kits = {}
-    music_ids = set()
-    consumable_buffs = {}
-    for item in records:
-        iid = item["id"]
-        sid = str(iid)
-        if "equip" in item:
-            eq = item["equip"]
-            gear[iid] = [eq["itemLevel"], eq["slot"], eq["jobCategory"]]
-        if "unlock" in item:
-            unlocks.setdefault(item["unlock"], []).append(iid)
-        if "portrait" in item:
-            kits[sid] = item["portrait"]
-        if "orchestrion" in item:
-            music_ids.add(iid)
-        if "consumable" in item:
-            consumable_buffs[sid] = item["consumable"]
+        craftable_ids = {row[0] for row in conn.execute("SELECT DISTINCT result_item_id FROM recipes")}
+        has_recipes = bool(craftable_ids)
 
-    books = recipes.get("books", {})
-    crafting = recipes.get("byResult", {})
-    peers = _same_model_peers(records)
+        item_rows = conn.execute(
+            """
+            SELECT id, name, description, icon, category, equip_level,
+                   untradable, hq, item_level, equip_slot, job_category,
+                   patch, unlock, consumable_json, portrait_json
+            FROM items
+            ORDER BY id
+            """
+        ).fetchall()
 
-    by_id = {i["id"]: i for i in records}
-    relations_by_item, relation_tables = _build_relations(records, by_id, families, peers, versions)
+        catalog = catalog_metadata(manifest, digest, len(item_rows), root=root)
+        asset_path = catalog["assetPath"]
+        assets = root / "static" / asset_path
 
-    uses = {}
-    for result, formulas in crafting.items():
-        for recipe, craft, _, ingredients in formulas:
-            for material, amount in ingredients:
-                uses.setdefault(material, {}).setdefault(result, []).append([str(recipe), craft, str(amount)])
+        if stains:
+            emit_json(assets / "stains.json", stains)
 
-    catalog = catalog_metadata(manifest, digest, len(records), root=root)
-    asset_path = catalog["assetPath"]
-    assets = root / "static" / asset_path
+        unlocks: dict[str, list[int]] = {}
+        previews: dict[str, list] = {}
+        consumables: dict[str, str] = {}
+        consumables_hq: dict[str, str] = {}
+        consumable_data: dict[str, dict] = {}
+        card_buffs: dict[str, list] = {}
+        card_buffs_hq: dict[str, list] = {}
+        card_durations: dict[str, str] = {}
+        buff_counts: dict[str, list[int]] = {}
+        index_rows: list[list] = []
 
-    counts = write_recipe_and_relations(assets, by_id, books, crafting, uses,
-                                        relation_tables, emit_json)
-    if stains:
-        emit_json(assets / "stains.json", stains)
+        for (
+            iid, name, description, icon, category, equip_level,
+            untradable, hq, item_level, equip_slot, job_category,
+            patch, unlock, consumable_json, portrait_json,
+        ) in item_rows:
+            sid = str(iid)
+            is_hq = bool(hq)
+            if unlock:
+                unlocks.setdefault(unlock, []).append(iid)
+            if portrait_json:
+                sections = json.loads(portrait_json)
+                if sections:
+                    image = next((p[2] for rows in sections.values() for p in rows if p[2]), 0)
+                    previews[sid] = [image, " · ".join(f"{kind} {len(rows)} 件" for kind, rows in sections.items())]
 
-    previews = {}
-    for id_, sections in kits.items():
-        if sections:
-            image = next((p[2] for rows in sections.values() for p in rows if p[2]), 0)
-            previews[id_] = [image, " · ".join(f"{kind} {len(rows)} 件" for kind, rows in sections.items())]
+            kind_name = category_name({"category": category}, categories)
+            if kind_name in CONSUMABLE_KINDS:
+                if consumable_json:
+                    buff = json.loads(consumable_json)
+                    _, summary, hq_summary, _, _ = _consumable_fields(buff, is_hq)
+                    consumables[sid] = summary
+                    consumables_hq[sid] = hq_summary if is_hq else summary
+                    values = _buff_values(buff)
+                    consumable_data[sid] = {"hq": is_hq, "values": values}
+                    card_buffs[sid] = _buff_card_lines(buff)
+                    card_buffs_hq[sid] = _buff_card_lines(buff, hq=True) if is_hq else card_buffs[sid]
+                    if buff.get("duration"):
+                        card_durations[sid] = _format_duration(buff["duration"])
+                    for tag in values:
+                        per_category = buff_counts.setdefault(tag, [0, 0])
+                        per_category[0 if category == 46 else 1] += 1
+                else:
+                    summary = _consumable_summary(description)
+                    consumables[sid] = summary
+                    consumables_hq[sid] = summary
 
-    consumables = {}
-    consumables_hq = {}
-    consumable_data = {}
-    card_buffs = {}
-    card_buffs_hq = {}
-    card_durations = {}
-    buff_counts = {}
-    for item in records:
-        if category_name(item, categories) not in CONSUMABLE_KINDS:
-            continue
-        iid = str(item["id"])
-        buff = consumable_buffs.get(iid)
-        if buff:
-            _, summary, hq_summary, _, _ = _consumable_fields(buff, item["hq"])
-            consumables[iid] = summary
-            consumables_hq[iid] = hq_summary if item["hq"] else summary
-            values = _buff_values(buff)
-            consumable_data[iid] = {"hq": item["hq"], "values": values}
-            card_buffs[iid] = _buff_card_lines(buff)
-            card_buffs_hq[iid] = _buff_card_lines(buff, hq=True) if item["hq"] else card_buffs[iid]
-            if buff.get("duration"):
-                card_durations[iid] = _format_duration(buff["duration"])
-            for tag in values:
-                per_category = buff_counts.setdefault(tag, [0, 0])
-                per_category[0 if item["category"] == 46 else 1] += 1
-        else:
-            summary = _consumable_summary(item["description"])
-            consumables[iid] = summary
-            consumables_hq[iid] = summary
-    buff_groups = []
-    for group in BUFF_GROUP_ORDER:
-        tags = [tag for tag in buff_counts if BUFF_TAG_GROUP.get(tag, "抗性/特殊") == group]
-        tags.sort(key=lambda tag: (-sum(buff_counts[tag]), tag))
-        if tags:
-            buff_groups.append([group, tags])
-    emit_json(assets / "filters.json", {
-        "categories": categories, "sets": families, "releaseOrder": releases.get("labels", []),
-        "unlocks": unlocks, "portraits": previews, "slots": equip_slots,
-        "jobs": job_members, "consumables": consumables,
-        "consumablesHq": consumables_hq, "consumableBuffs": consumable_data,
-        "cardBuffs": card_buffs, "cardBuffsHq": card_buffs_hq, "cardDurations": card_durations,
-        "buffCounts": buff_counts, "buffGroups": buff_groups,
-    })
-    emit_json(assets / "index.json", [[
-        i["id"], i["name"], i["category"], i["icon"], i["equipLevel"],
-        *gear.get(i["id"], [None] * 3), versions.get(i["id"], "未归档"),
-        int(not i["untradable"]),
-        int(str(i["id"]) in crafting) if crafting else None,
-    ] for i in records])
+            index_rows.append([
+                iid, name, category, icon, equip_level,
+                item_level, equip_slot, job_category,
+                patch, int(not untradable),
+                int(iid in craftable_ids) if has_recipes else None,
+            ])
 
-    pages = catalog_pages(records, manifest["source"], categories)
-    private = root / "content/.data"
-    shutil.rmtree(private, ignore_errors=True)
+        buff_groups = []
+        for group in BUFF_GROUP_ORDER:
+            tags = [tag for tag in buff_counts if BUFF_TAG_GROUP.get(tag, "抗性/特殊") == group]
+            tags.sort(key=lambda tag: (-sum(buff_counts[tag]), tag))
+            if tags:
+                buff_groups.append([group, tags])
 
-    gear_snapshot = {"slots": equip_slots, "jobLabels": job_labels}
-    for chunk, start in enumerate(range(0, len(records), ITEM_CHUNK)):
-        details = []
-        for item in records[start:start + ITEM_CHUNK]:
-            details.append(_item_record(
-                item, gear, gear_snapshot, versions, counts,
-                kits, previews, relations_by_item,
-                music_ids, consumable_buffs.get(str(item["id"])),
-                categories, by_id,
-            ))
-        emit_json(private / "items" / f"{chunk}.json", details)
+        emit_json(assets / "filters.json", {
+            "categories": categories, "sets": families, "releaseOrder": releases.get("labels", []),
+            "unlocks": unlocks, "portraits": previews, "slots": equip_slots,
+            "jobs": job_members, "consumables": consumables,
+            "consumablesHq": consumables_hq, "consumableBuffs": consumable_data,
+            "cardBuffs": card_buffs, "cardBuffsHq": card_buffs_hq, "cardDurations": card_durations,
+            "buffCounts": buff_counts, "buffGroups": buff_groups,
+        })
+        emit_json(assets / "index.json", index_rows)
 
-    for page, record in enumerate(pages, 1):
-        emit_json(private / "catalog" / f"page-{page}.json", record)
+        quest_asset_path = prepare_quests(
+            root=root, conn=conn, lookups=lookups, emit_json=emit_json, digest=digest,
+        )
+    finally:
+        conn.close()
 
-    # The build reads only this directory: routes plus the catalog identity.
-    emit_json(private / "catalog.json", dict(catalog, items=[item["id"] for item in records]))
-    prepare_quests(root=root, records=records, emit_json=emit_json, data_dir=data_dir)
     # Publish the receipt last: incomplete preparation must not be used by a build.
-    emit_json(private / "prepared.json", {"assetPath": asset_path})
-    print(f"Prepared {len(records)} item records and {len(pages)} catalog pages")
+    emit_json(private / "prepared.json", {
+        "exportSha256": digest,
+        "assetPath": asset_path,
+        "questAssetPath": quest_asset_path,
+    })
+    print(f"Prepared {len(item_rows)} item search records -> static/{asset_path}")
 
 
 CONSUMABLE_KINDS = {"食品", "药品"}
@@ -270,13 +194,6 @@ EFFECT_VALUE = re.compile(r"[+＋]\s*\d|\d+\s*%")
 
 
 def _split_consumable(description):
-    """Split a food/medicine description into flavor text and effect lines.
-
-    The game data only exposes a single description string.  The first line is
-    the flavor text; following mechanical lines become effects, and a duration
-    is lifted out for the item facts table.  Nothing is discarded: lines that
-    cannot be classified stay in the flavor text.
-    """
     lines = [line.strip() for line in description.splitlines() if line.strip()]
     if not lines:
         return description, [], ""
@@ -299,7 +216,6 @@ def _split_consumable(description):
 
 
 def _consumable_summary(description):
-    """One compact effect line for catalog cards."""
     flavor, effects, duration = _split_consumable(description)
     lines = [line for line in effects if not line.startswith(("（", "("))]
     valued = [line for line in lines if EFFECT_VALUE.search(line)]
@@ -436,80 +352,3 @@ def _consumable_fields(buff, hq_capable):
 
     has_hq = bool(hq_capable) and any(row[2] and row[2] != row[1] for row in rows)
     return rows, _buff_summary(buff), _buff_summary(buff, hq=True), has_hq, duration
-
-
-def _item_record(item, gear, gear_snapshot, versions, counts, kits, previews,
-                 relations, music_ids, buff, categories, by_id):
-    i = item["id"]
-    extra = gear.get(i)
-    item_counts = counts.get(i, {})
-    kind = category_name(item, categories)
-    flavor, effects, duration = (
-        _split_consumable(item["description"]) if kind in CONSUMABLE_KINDS
-        else (item["description"], [], "")
-    )
-    buff_rows, buff_summary, buff_has_hq = [], "", False
-    if buff:
-        buff_rows, buff_summary, _, buff_has_hq, buff_duration = _consumable_fields(buff, item["hq"])
-        if buff_rows:
-            if buff_duration:
-                duration = buff_duration
-            effects = []
-    kit_status, sections = "", []
-    kit = kits.get(str(i))
-    if kit is not None:
-        kit_status = "已收录" if str(i) in previews else "未匹配"
-        if kit_status == "已收录":
-            sections = [[group, [[title, label, str(image) if image else ""]
-                                 for title, label, image in parts]]
-                        for group, parts in kit.items()]
-    preview = item.get("preview")
-    preview_spec = None
-    if preview:
-        spec = dict(preview, itemId=i)
-        if preview["kind"] == "outfit":
-            # Each member reuses its own equipment recipe and dye channels.
-            spec["members"] = []
-            for member_id in spec.pop("itemIds"):
-                member = by_id.get(member_id)
-                if not member or member.get("preview", {}).get("kind") != "equipment":
-                    raise ValueError(f"Outfit {i} member {member_id} has no equipment preview")
-                spec["members"].append(dict(member["preview"], itemId=member_id, name=member["name"],
-                                            dyeCount=member.get("dyeCount", 0)))
-        if item.get("dyeCount"):
-            spec["dyeCount"] = item["dyeCount"]
-        preview_spec = spec
-    return {
-        "id": str(i),
-        "name": item["name"],
-        "description": item["description"],
-        "flavor": flavor,
-        "effects": effects,
-        "duration": duration,
-        "buffRows": buff_rows,
-        "buffSummary": buff_summary,
-        "buffHasHq": buff_has_hq,
-        "buffsStructured": bool(buff_rows),
-        "category": str(item["category"]),
-        "kind": kind,
-        "searchCategory": str(item["searchCategory"]),
-        "equipLevel": str(item["equipLevel"]),
-        "rarity": str(item["rarity"]),
-        "stackSize": str(item["stackSize"]),
-        "unique": item["unique"],
-        "untradable": item["untradable"],
-        "hq": item["hq"],
-        "icon": str(item["icon"]),
-        "version": versions.get(i, "未归档"),
-        "ilvl": str(extra[0]) if extra else "",
-        "slots": "、".join(gear_snapshot["slots"][str(extra[1])]) if extra else "",
-        "jobs": gear_snapshot["jobLabels"][str(extra[2])] if extra else "",
-        "ingredientCount": item_counts.get("ingredientCount", 0),
-        "bookCount": item_counts.get("bookCount", 0),
-        "useCount": item_counts.get("useCount", 0),
-        "kitStatus": kit_status,
-        "kitSections": sections,
-        "relations": relations.get(i, []),
-        "hasOrchestrion": i in music_ids,
-        "preview": preview_spec,
-    }

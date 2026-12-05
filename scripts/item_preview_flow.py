@@ -1,15 +1,15 @@
-"""Supply the routing chapter's Sankey from the same audited rows as its table."""
+"""Supply the routing chapter's Sankey from the item_routes table in canonical icexiv.sqlite."""
 
 from collections import Counter
 import csv
-import gzip
 from io import StringIO
 import json
 from pathlib import Path
+import sqlite3
 import sys
 
 
-SNAPSHOT = Path(__file__).resolve().parents[1] / "cdn/data/db/item-routes.json"
+DB_PATH = Path(__file__).resolve().parents[1] / "cdn/data/icexiv.sqlite"
 
 # Diagram order. Keep the non-3D unlocks above equipment so Pele lays out
 # the unmatched terminal at the bottom of the first branch column.
@@ -77,16 +77,27 @@ def sankey(rows):
     return source.getvalue()
 
 
+def load_rows(db_path: Path) -> list[dict]:
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        return [
+            {
+                "input": json.loads(input_json),
+                "preview": json.loads(preview_json) if preview_json else None,
+            }
+            for input_json, preview_json in conn.execute(
+                "SELECT input_json, preview_json FROM item_routes ORDER BY item_id"
+            )
+        ]
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
     for line in sys.stdin:
         request = json.loads(line)
         reply = {"version": request["version"], "event": request["event"]}
         if request["event"] == "before_compile":
-            if SNAPSHOT.suffix == ".gz":
-                with gzip.open(SNAPSHOT, "rt", encoding="utf-8") as snapshot:
-                    rows = json.load(snapshot)["rows"]
-            else:
-                rows = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["rows"]
-            source = sankey(rows)
+            source = sankey(load_rows(DB_PATH))
             reply["data_files"] = {**request["data_files"], "_data/item-preview.sankey": source}
         print(json.dumps(reply, ensure_ascii=False), flush=True)

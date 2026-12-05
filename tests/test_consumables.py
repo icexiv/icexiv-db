@@ -1,5 +1,6 @@
 import csv
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,16 +73,23 @@ class ConsumableSnapshotTests(unittest.TestCase):
                         [[18, "中毒"], [275, "中毒"]])
             out_dir = root / "out"
             db_data.build(root, out_dir)
-            items = {i["id"]: i for i in json.loads((out_dir / "items.json").read_text(encoding="utf-8"))["items"]}
-            self.assertEqual(items[1]["consumable"]["stats"], [{
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                items = {
+                    iid: json.loads(raw)
+                    for iid, raw in conn.execute("SELECT id, consumable_json FROM items WHERE consumable_json IS NOT NULL")
+                }
+            finally:
+                conn.close()
+            self.assertEqual(items[1]["stats"], [{
                 "name": "力量", "relative": True, "value": 8, "max": 280,
                 "hqValue": 10, "hqMax": 351,
             }])
-            self.assertEqual(items[1]["consumable"]["duration"], 30)
-            self.assertEqual(items[2]["consumable"]["restore"], [{
+            self.assertEqual(items[1]["duration"], 30)
+            self.assertEqual(items[2]["restore"], [{
                 "name": "体力", "percent": 32, "max": 160, "hqPercent": 40, "hqMax": 200,
             }])
-            self.assertEqual(items[3]["consumable"]["cures"], ["中毒"])
+            self.assertEqual(items[3]["cures"], ["中毒"])
 
 
 if __name__ == "__main__":

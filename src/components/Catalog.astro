@@ -8,6 +8,7 @@ const { section, page = 1, home = false } = Astro.props;
 const isItem = section === 'items';
 const info = isItem ? items : quests;
 const data = catalogPage(section, page);
+if (!data) throw new Error(`Invalid catalog page ${section}/${page}`);
 const title = isItem ? '物品图鉴' : '任务图鉴';
 const prefix = isItem ? 'catalog' : 'quest-catalog';
 const path = home ? 'index.html' : `${section}/${page === 1 ? 'index' : `page/${page}`}.html`;

@@ -1,0 +1,29 @@
+[Unit]
+Description=IceXIV DB Astro SSR server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/srv/db.icexiv.top/current
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=4321
+Environment=HOME=/tmp
+Environment=BUN_TMPDIR=/tmp
+Environment=ICEXIV_DATA_DIR=/srv/db.icexiv.top/current/data
+# Adjust if bun is installed outside /usr/local/bin (e.g. /home/deploy/.bun/bin/bun).
+ExecStart=/usr/local/bin/bun /srv/db.icexiv.top/current/server/entry.mjs
+Restart=on-failure
+RestartSec=2
+LimitNOFILE=65536
+MemoryMax=512M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadOnlyPaths=/srv/db.icexiv.top
+
+[Install]
+WantedBy=multi-user.target

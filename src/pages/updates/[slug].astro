@@ -2,6 +2,7 @@
 import Site from '../../layouts/Site.astro';
 import { changelog, changelogAssetUrl, formatChangelogDate, type ChangelogEntry } from '../../lib/changelog';
 
+export const prerender = true;
 export function getStaticPaths() {
   return changelog.map(entry => ({ params: { slug: entry.slug }, props: { entry } }));
 }

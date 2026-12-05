@@ -1,6 +1,12 @@
 ---
+import NotFound from '../../../components/NotFound.astro';
 import QuestCatalog from '../../../components/QuestCatalog.astro';
-import { paginationPaths } from '../../../lib/data';
-export function getStaticPaths() { return paginationPaths('quests'); }
+import { quests } from '../../../lib/data';
+
+const raw = Astro.params.page ?? '';
+const match = raw.match(/^(\d+)(?:\.html)?$/);
+const page = match ? Number(match[1]) : NaN;
+const valid = Number.isSafeInteger(page) && page >= 2 && page <= quests.pageCount;
+if (!valid) Astro.response.status = 404;
 ---
-<QuestCatalog page={Number(Astro.params.page)}/>
+{valid ? <QuestCatalog page={page}/> : <NotFound message={`未找到任务目录第 ${raw} 页。`}/>}

@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -17,8 +18,22 @@ def _write_csv(path: Path, columns: list[str], rows: list[list]):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _read_items(db_path: Path) -> dict[int, dict]:
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        out = {}
+        for row in conn.execute("SELECT * FROM items"):
+            rec = dict(row)
+            rec["preview"] = json.loads(rec["preview_json"]) if rec["preview_json"] else None
+            out[rec["id"]] = rec
+        return out
+    finally:
+        conn.close()
+
+
 class DbDataTests(unittest.TestCase):
-    def test_build_outputs_lined_json_and_resolves_preview_specs(self):
+    def test_build_outputs_sqlite_and_resolves_preview_specs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             csv_dir = root / "csv"
@@ -55,19 +70,22 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "Stain.csv", ["#", "Color", "Shade", "Name"], [[1, 0xFFFFFF, 1, "素雪白"]])
 
             manifest = db_data.build(csv_dir, out_dir, commit="deadbeef" * 5)
-            self.assertEqual(manifest["schemaVersion"], 2)
-            self.assertEqual(manifest["files"]["items"]["count"], 6)
+            self.assertEqual(manifest["schemaVersion"], 3)
+            self.assertEqual(manifest["files"]["database"]["items"], 6)
+            self.assertTrue((out_dir / "icexiv.sqlite").is_file())
+            self.assertTrue((out_dir / "profiles/market.json").is_file())
+            self.assertFalse((out_dir / "items.json").exists())
 
-            items_text = (out_dir / "items.json").read_text(encoding="utf-8")
-            # Every item occupies its own single line inside "items": [ ... ]
-            item_lines = [ln for ln in items_text.splitlines() if ln.startswith('    {"id":')]
-            self.assertEqual(len(item_lines), 6)
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                stain_json = conn.execute("SELECT value_json FROM lookups WHERE kind = 'stains' AND id = '1'").fetchone()[0]
+                self.assertEqual(json.loads(stain_json)["name"], "素雪白")
+            finally:
+                conn.close()
 
-            items_doc = json.loads(items_text)
-            self.assertEqual(items_doc["stains"]["1"]["name"], "素雪白")
-            by_id = {x["id"]: x for x in items_doc["items"]}
+            by_id = _read_items(out_dir / "icexiv.sqlite")
             self.assertEqual(by_id[708]["preview"], {"kind": "equipment", "slot": 15, "modelMain": "65565"})
-            self.assertEqual(by_id[51778]["dyeCount"], 2)
+            self.assertEqual(by_id[51778]["dye_count"], 2)
             self.assertEqual(by_id[51778]["preview"], {
                 "kind": "weapon", "slot": 1, "modelMain": "17180398476", "modelSub": "4295037913",
             })
@@ -77,6 +95,9 @@ class DbDataTests(unittest.TestCase):
             })
             self.assertEqual(by_id[32838]["preview"], {"kind": "mount", "target": 233, "modelChara": [3, 685, 1, 1]})
             self.assertEqual(by_id[14221]["orchestrion"], "music/ffxiv/Orchestrion/BGM_ORCH_001.scd")
+
+            market = json.loads((out_dir / "profiles/market.json").read_text(encoding="utf-8"))
+            self.assertEqual(market["708"], {"name": "过期草布僧袍", "icon": 43601, "canBeHq": True})
 
     def test_shared_unlocks_and_grouped_preview_targets(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +135,7 @@ class DbDataTests(unittest.TestCase):
             ])
 
             manifest = db_data.build(csv_dir, out)
-            items = {item["id"]: item for item in json.loads((out / "items.json").read_bytes())["items"]}
+            items = _read_items(out / "icexiv.sqlite")
             self.assertEqual(items[30111]["preview"], {
                 "kind": "emote", "emotes": [
                     {"emote": 207, "name": "看书", "timelines": [[111, "read"]]},
@@ -123,11 +144,11 @@ class DbDataTests(unittest.TestCase):
             })
             for iid, label in [(20585, "详细地图"), (500, "方城声援"), (501, "其他解锁")]:
                 self.assertEqual(items[iid]["unlock"], label)
-                self.assertNotIn("preview", items[iid])
+                self.assertIsNone(items[iid]["preview"])
             self.assertEqual(items[36345]["unlock"], "面部配饰")
             self.assertEqual(items[36345]["preview"], items[44259]["preview"])
             self.assertEqual(items[44259]["preview"], {"kind": "facewear", "glasses": 1, "model": "9001", "style": 7})
             self.assertEqual(items[45094]["preview"], {"kind": "outfit", "itemIds": [2642, 2965]})
-            self.assertNotIn("preview", items[45095])
+            self.assertIsNone(items[45095]["preview"])
             self.assertEqual(items[6107]["preview"]["kind"], "equipment")
             self.assertIn("MirageStoreSetItem.csv", manifest["source"]["files"])

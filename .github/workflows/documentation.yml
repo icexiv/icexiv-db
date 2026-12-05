@@ -49,7 +49,7 @@ jobs:
           path: target/release/sync-tos
           retention-days: 7
 
-  offline-site:
+  site:
     runs-on: ubuntu-latest
     env:
       ASTRO_TELEMETRY_DISABLED: 1
@@ -91,24 +91,18 @@ jobs:
           python3 -m unittest discover -s tests -v
           bun run test:unit
 
-      - name: Build and check both static deployments
+      - name: Build and verify the SSR release
         run: |
-          bun run build:sites
+          bun run build:domestic
           bun run check
-          python3 scripts/check_site.py dist/pages --base /icexiv-db/
           python3 scripts/check_site.py dist/domestic --domestic
-      - name: Test the deployed sites in Chromium
+      - name: Test the SSR site in Chromium
         run: |
           bun --bun playwright install --with-deps chromium
           bun run test:browser
-      - name: Archive the verified domestic build
+      - name: Archive the verified domestic SSR bundle
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: tar -cf - -C dist/domestic . | zstd -10 --long=27 -T2 -o domestic.tar.zst
-
-      - uses: actions/upload-pages-artifact@v3
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        with:
-          path: dist/pages
 
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -117,26 +111,8 @@ jobs:
           path: domestic.tar.zst
           retention-days: 7
 
-  pages:
-    needs: offline-site
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: db-deploy-pages
-      cancel-in-progress: false
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@v5
-      - id: deploy
-        uses: actions/deploy-pages@v4
-
   server:
-    needs: [offline-site, sync-tos]
+    needs: [site, sync-tos]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30

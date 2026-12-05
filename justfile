@@ -34,7 +34,10 @@ dev:
     bun run dev
 
 build:
-    bun run build:sites
+    bun run build:domestic
+
+start:
+    bun run start
 
 # Sync cdn/assets/{blobs,index,icons,portraits,orchestrion,manifest.json} to Volcengine TOS /assets/*
 sync-tos *args:

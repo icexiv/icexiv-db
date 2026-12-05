@@ -112,15 +112,15 @@
 
 db.icexiv.top {
     encode zstd gzip
-    root * /srv/db.icexiv.top/www
+    root * /srv/db.icexiv.top/current/client
 
-    @bundled path /_astro/*
+    @bundled path /_astro/* /generated/*
     header @bundled Cache-Control "public, max-age=31536000, immutable"
-    @pages {
-        path / *.html *.css *.js *.wasm
-        not path /_astro/*
+    @static_assets {
+        path /docs/* /updates/* /model-sdk/* *.ico *.png *.svg *.webp *.css *.js *.wasm
+        not path /_astro/* /generated/*
     }
-    header @pages Cache-Control "no-cache"
+    header @static_assets Cache-Control "no-cache"
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy strict-origin-when-cross-origin
@@ -129,5 +129,26 @@ db.icexiv.top {
     import db_medama_collector
     import db_issue_reporter
 
-    file_server
+    # Serve static assets and prerendered editorial pages directly from Caddy.
+    @static {
+        file {
+            try_files {path}
+        }
+        path *.*
+    }
+    handle @static {
+        file_server
+    }
+
+    # Dynamic HTML pages and API endpoints are rendered by the local Astro SSR server.
+    handle {
+        reverse_proxy http://127.0.0.1:4321 {
+            transport http {
+                dial_timeout 2s
+                response_header_timeout 5s
+                read_timeout 5s
+                write_timeout 5s
+            }
+        }
+    }
 }

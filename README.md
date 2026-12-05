@@ -1,6 +1,6 @@
 # IceXIV DB
 
-最终幻想 XIV 国服物品与任务图鉴。Astro 将固定的数据快照渲染成静态 HTML；搜索、筛选、配方和模型预览按页加载。生产环境只需托管静态文件。
+最终幻想 XIV 国服物品与任务图鉴。Astro SSR（`@astrojs/node` standalone，由 Bun 运行）从本地只读 SQLite (`icexiv.sqlite`) 实时渲染物品、配方、关联装备与任务详情，文档与更新日志在构建期预渲染；目录搜索、筛选和 3D 模型预览在浏览器按需加载。
 
 ## 本地开发
 
@@ -19,21 +19,20 @@ bun run dev
 
 | 目标 | 入口 | 输出 |
 | --- | --- | --- |
-| 本地静态站 | `bun run build` | `dist/local/`，挂载于 `/` |
-| GitHub Pages 镜像 | `SITE_TARGET=pages bun run build` | `dist/pages/`，挂载于 `/icexiv-db/` |
-| 国内主站 | `SITE_TARGET=domestic bun run build` | `dist/domestic/`，挂载于 `/`，含备案与统计 |
+| 本地 SSR 构建 | `bun run build` | `dist/local/{server,client,data}` |
+| 国内主站（生产） | `bun run build:domestic` | `dist/domestic/{server,client,data}`，含备案与统计 |
 
-`GAME_ASSETS_SOURCE=prod bun run build:sites` 共享一次 prepare，分别生成两个发布包；未指定媒体来源时，这两个目标默认使用占位图。用 `SITE_TARGET=pages bun run preview` 可在真实子路径预览镜像。站内路由统一使用 [`src/lib/urls.ts`](src/lib/urls.ts)，保留 `items/708.html`、`quests/index.html` 和任务系列锚点；主站是两个版本的 canonical。
+`GAME_ASSETS_SOURCE=prod bun run build:domestic` 产出完整的自包含发布包（`server/entry.mjs`、`client/` 静态与预渲染产物、`data/icexiv.sqlite` 与 `data/documents.json`）；未指定媒体来源时默认使用占位图。站内路由统一使用 [`src/lib/urls.ts`](src/lib/urls.ts)，保留 `items/708.html`、`quests/index.html` 和任务系列锚点，并由 [`src/middleware.ts`](src/middleware.ts) 兼容无 `.html` 后缀访问（301 跳转至规范路径）。
 
-[发布工作流](.github/workflows/documentation.yml)在 CI 从 CDN 拉取最新 `/data/*`，构站并校验。Pages 接收静态文件，国内节点从 TOS 中转取包、校验摘要、解压并原子切换 Caddy 的站点目录。建站不访问客户端 SqPack 或媒体 CDN。关于可选的 3D SDK，见[预览资源交付](docs/preview-release.md)。
+[发布工作流](.github/workflows/documentation.yml)在 CI 从 CDN 拉取最新 `/data/*`，构建并校验 SSR 产物，打包上传至 TOS 中转；国内节点通过 [`ops/deploy-db-site.sh`](ops/deploy-db-site.sh) 取包、校验摘要、解压并原子切换 `/srv/db.icexiv.top/current`，重启 [`ops/icexiv-db.service`](ops/icexiv-db.service) 后探测 `/healthz`（失败自动回滚），静态资源由 [`ops/db.caddy`](ops/db.caddy) 直接托管。建站不访问客户端 SqPack 或媒体 CDN。
 
 ## 内容分工
 
 - `cdn/` 是线上 `https://cdn.icexiv.top/` 的 1:1 本地镜像（整体 gitignore）：`cdn/data/` 对应 `/data/*`，`cdn/assets/` 对应 `/assets/*`。
-- [`scripts/db_data/`](scripts/db_data/) 与 [`scripts/audit_item_routes.py`](scripts/audit_item_routes.py) 由[数据更新 CI](.github/workflows/update-data.yml) 运行，从 `datamining-cn` 生成 `cdn/data/`（含 `items.json`、`recipes.json`、`quests.json`、`profiles/market.json`、`db/item-routes.json` 和 `manifest.json`），再由 [`scripts/publish_data.py`](scripts/publish_data.py) 发布至 TOS `/data/*` 并触发构站；不向 Git 提交数据文件。手工维护的 `sources/reference.json` 仍留在 Git。
-- [`scripts/fetch_data.py`](scripts/fetch_data.py) 按 `/data/manifest.json` 校验并按需同步 `cdn/data/`；[`scripts/prepare.py`](scripts/prepare.py) 和 [`scripts/quest_data.py`](scripts/quest_data.py) 从 `cdn/data/` 计算关系、目录和视图投影：`content/.data/` 只供构建，`static/generated/` 才发布给浏览器。
-- [`src/pages/`](src/pages/) 定义路由。[构建侧 loader](src/lib/data.ts) 只在 `getStaticPaths()` 中保存 ID 与分片位置，分别缓存最近的物品/任务分片。列表、详情和任务关系都有静态 HTML；浏览器组件在 [`src/client/`](src/client/) 按需增强。
-- [`content/docs/`](content/docs/) 是手写 Notist 文档。《从物品到渲染资源》使用 `builtins.book`，章节顺序、侧栏和前后章链接由 [SUMMARY.md](content/docs/SUMMARY.md) 生成。[文档适配器](scripts/prepare_documents.py)把书页、普通文章片段和相对资源交给 [Astro 文档路由](src/pages/docs/[...slug].astro)。
+- [`scripts/db_data/`](scripts/db_data/) 与 [`scripts/audit_item_routes.py`](scripts/audit_item_routes.py) 由[数据更新 CI](.github/workflows/update-data.yml) 运行，从 `datamining-cn` 与 `sources/reference.json` 直接构建**单一权威数据库 `cdn/data/icexiv.sqlite`**、供 `market.icexiv.top` 直连的 `cdn/data/profiles/market.json` 以及 `manifest.json`，再由 [`scripts/publish_data.py`](scripts/publish_data.py) 发布至 TOS `/data/*` 并触发构站；不向 Git 提交数据文件。完整表结构设计见 [`content/docs/database.md`](content/docs/database.md)。
+- [`scripts/fetch_data.py`](scripts/fetch_data.py) 按 `/data/manifest.json` 校验并按需同步 `cdn/data/icexiv.sqlite`；[`scripts/prepare.py`](scripts/prepare.py) 与 [`scripts/quest_data.py`](scripts/quest_data.py) 从 `cdn/data/icexiv.sqlite` 仅派生前端目录搜索索引 `static/generated/`（不重复建库）。
+- [`src/pages/`](src/pages/) 定义路由。[`src/lib/data.ts`](src/lib/data.ts) 通过 [`src/lib/sqlite.ts`](src/lib/sqlite.ts)（同时兼容 `bun:sqlite` 与 Node 24 `node:sqlite`）直接查询 `icexiv.sqlite` 渲染列表、物品、配方、关联装备与任务详情；长配方用途列表由 `/api/items/[id]/recipes.json` 服务端分页；手写文档与更新日志通过 `prerender = true` 在构建期预渲染。
+- [`content/docs/`](content/docs/) 是手写 Notist 文档，包含《从物品到渲染资源》与《数据库表设计》两大章节，章节顺序、侧栏和前后章链接由 [SUMMARY.md](content/docs/SUMMARY.md) 生成。[文档适配器](scripts/prepare_documents.py)从 `cdn/data/icexiv.sqlite` 导出分流核验表并把书页、普通文章片段和相对资源交给 [Astro 文档路由](src/pages/docs/[...slug].astro)。
 
 ### 更新日志
 
@@ -61,11 +60,10 @@ bun run dev
 python3 -m unittest discover -s tests
 bun run test:unit
 bun run check
-bun run build:sites
-python3 scripts/check_site.py dist/pages --base /icexiv-db/
+bun run build:domestic
 python3 scripts/check_site.py dist/domestic --domestic
 bun --bun playwright install chromium
 bun run test:browser
 ```
 
-已有 Chromium 的环境可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。浏览器测试分别将两个产物挂在对应的根路径；全量校验还会遍历任务图 JSON 中的链接以及配方/关联分片。`GAME_ASSETS_DIR` 可把 VFS 集成测试指向本地真实资产库。
+已有 Chromium 的环境可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。`check_site.py` 与 Playwright 浏览器测试都会实际拉起独立的 Bun SSR 服务进行端到端校验。`GAME_ASSETS_DIR` 可把 VFS 集成测试指向本地真实资产库。

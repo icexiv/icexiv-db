@@ -1,20 +1,22 @@
 ---
 import Site from '../../layouts/Site.astro';
 import Fields from '../../components/Fields.astro';
+import NotFound from '../../components/NotFound.astro';
 import QuestLinks from '../../components/QuestLinks.astro';
 import QuestRewards from '../../components/QuestRewards.astro';
-import { detailPaths, questDetail, type Locator } from '../../lib/data';
+import { questDetail } from '../../lib/data';
 import { catalogUrl, detailUrl, headingId, seriesUrl } from '../../lib/urls';
 import '../../styles/quest.css';
-export function getStaticPaths() { return detailPaths('quests'); }
-type Props = Locator;
-const q = questDetail(Astro.params.id!, Astro.props);
-const { series } = q;
-const graph = { ...q.graph, nodes: q.graph.nodes.map(node => ({
+
+const raw = Astro.params.id ?? '';
+const match = raw.match(/^(\d+)(?:\.html)?$/);
+const q = match ? questDetail(Number(match[1])) : null;
+if (!q) Astro.response.status = 404;
+const graph = q ? { ...q.graph, nodes: q.graph.nodes.map(node => ({
   ...node, href: node.id === 'more' ? '' : detailUrl('quests', node.id),
-})) };
+})) } : null;
 ---
-<Site title={q.name} section="quests" path={`quests/${q.id}.html`}>
+{!q ? <NotFound message={`未找到任务 ${raw}。`}/> : <Site title={q.name} section="quests" path={`quests/${q.id}.html`}>
   <main id="quest-detail">
     <p class="back-link"><a href={catalogUrl('quests')}>← 任务目录</a></p>
     <div class="detail-heading quest-detail-head">
@@ -26,11 +28,11 @@ const graph = { ...q.graph, nodes: q.graph.nodes.map(node => ({
     ]}/>
     <section class="quest-graph-panel">
       <h2 id="任务关系">任务关系</h2>
-      <p class="quest-graph-head">系列 · {series.name} · {series.index + 1} / {series.total}
-        {series.total > 1 && <a href={`${seriesUrl(series.slug)}#q${q.id}`}>完整系列 · {series.total} 个任务</a>}</p>
+      <p class="quest-graph-head">系列 · {q.series.name} · {q.series.index + 1} / {q.series.total}
+        {q.series.total > 1 && <a href={`${seriesUrl(q.series.slug)}#q${q.id}`}>完整系列 · {q.series.total} 个任务</a>}</p>
       <db-quest-graph data-graph={JSON.stringify(graph)}>
         <div class="quest-graph-fallback">
-          <h3 id={headingId(`系列 · ${series.name}`)}>系列 · {series.name}</h3><QuestLinks rows={q.seriesWindow} current={q.id} ordered/>
+          <h3 id={headingId(`系列 · ${q.series.name}`)}>系列 · {q.series.name}</h3><QuestLinks rows={q.seriesWindow} current={q.id} ordered/>
           <p><strong>前置任务</strong></p><QuestLinks rows={q.prev}/>
           <p><strong>后续任务</strong></p><QuestLinks rows={q.nextShow}/>
         </div>
@@ -55,4 +57,4 @@ const graph = { ...q.graph, nodes: q.graph.nodes.map(node => ({
     import QuestGraph from '../../client/elements/quest-graph.js';
     customElements.define('db-quest-graph', QuestGraph);
   </script>
-</Site>
+</Site>}

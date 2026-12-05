@@ -1,4 +1,4 @@
-"""Rebuild the DB documentation's full, measured item routing table."""
+"""Audit every item's preview route against datamining-cn CSVs and write item_routes into icexiv.sqlite."""
 
 import argparse
 from collections import Counter
@@ -6,11 +6,13 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 
 from db_data import routes
 from db_data.csv_io import as_int, file_sha256, pack_model, sheet
+from db_data.schema import write_item_routes
 from db_data.tables import load_tables
 from item_route_evidence import RouteEvidence
 
@@ -78,22 +80,32 @@ def source_fields(raw, action_id, action, item):
     return fields
 
 
-def audit(csv_dir, output, data_dir=None):
+def audit(csv_dir, output=None, data_dir=None):
     data_dir = Path(data_dir) if data_dir is not None else (ROOT / "cdn/data")
     manifest_path = data_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_bytes())
     source = manifest["source"]
     hashes = checked_sheet_hashes(csv_dir, source)
-    catalog = manifest["files"]["items"]
-    items_path = data_dir / catalog["path"]
-    items_hash = file_sha256(items_path)
-    if items_hash != catalog["sha256"]:
-        raise ValueError("items.json: SHA-256 differs from manifest.json")
+    db_meta = manifest["files"]["database"]
+    db_path = data_dir / db_meta["path"]
+    db_hash = file_sha256(db_path)
+    if db_hash != db_meta["sha256"]:
+        raise ValueError("icexiv.sqlite: SHA-256 differs from manifest.json")
+
     published = {}
-    for item in json.loads(items_path.read_bytes())["items"]:
-        if item["id"] in published:
-            raise ValueError(f"duplicate items.json ID {item['id']}")
-        published[item["id"]] = item
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        for item_id, name, unlock, preview_json in conn.execute(
+            "SELECT id, name, unlock, preview_json FROM items ORDER BY id"
+        ):
+            published[item_id] = {
+                "id": item_id,
+                "name": name,
+                "unlock": unlock,
+                "preview": json.loads(preview_json) if preview_json else None,
+            }
+    finally:
+        conn.close()
     published_count = len(published)
 
     tables = load_tables(csv_dir, ROOT / "scripts/categories.json")
@@ -117,7 +129,7 @@ def audit(csv_dir, output, data_dir=None):
         if item is None or replay != preview or unlock != fields.get("unlock"):
             row.update(check="mismatch", expected=replay, expectedUnlock=unlock)
             if item is None:
-                row["issue"] = "Item.csv 有此物品，items.json 缺少此 ID。"
+                row["issue"] = "Item.csv 有此物品，icexiv.sqlite 缺少此 ID。"
         semantic = evidence.check(item_id, raw, action, preview)
         if semantic and "unlock" in semantic["target"] and semantic["status"] == "match":
             if fields.get("unlock") != semantic["target"]["unlock"]:
@@ -131,59 +143,49 @@ def audit(csv_dir, output, data_dir=None):
     source_count = len(rows)
     extra_count = len(published)
     for item_id, item in published.items():
-        rows[item_id] = {"id": item_id, "name": item["name"], "input": {}, "preview": item.get("preview"),
-                         "check": "mismatch", "issue": "items.json 有此物品，Item.csv 缺少对应的有名物品。"}
+        rows[item_id] = {
+            "id": item_id, "name": item["name"], "input": {}, "preview": item.get("preview"),
+            "check": "mismatch", "issue": "icexiv.sqlite 有此物品，Item.csv 缺少对应的有名物品。",
+        }
     ordered = [rows[key] for key in sorted(rows)]
     if not ordered:
         raise ValueError("no items to audit")
-    snapshot = {
-        "source": {
-            "gameVersion": source["gameVersion"], "csvCommit": source["commit"],
-            "csvSha256": hashes, "itemsSha256": items_hash, "resolverSha256": file_sha256(Path(routes.__file__)),
-            "sourceIds": source_count, "commonIds": published_count - extra_count, "extraIds": extra_count,
-        },
-        "rows": ordered,
-    }
-    output.parent.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    payload = data
-    if output.suffix == ".gz":
-        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
-            name = Path(tmp.name)
-            try:
-                with gzip.GzipFile(filename="", fileobj=tmp, mode="wb", mtime=0) as gz:
-                    gz.write(data)
-                tmp.flush()
-                name.chmod(0o644)
-                name.replace(output)
-            finally:
-                name.unlink(missing_ok=True)
-        payload = output.read_bytes()
-    else:
-        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
-            name = Path(tmp.name)
-            try:
-                tmp.write(data)
-                tmp.flush()
-                name.chmod(0o644)
-                name.replace(output)
-            finally:
-                name.unlink(missing_ok=True)
 
-    try:
-        rel = output.resolve().relative_to(data_dir.resolve()).as_posix()
-    except ValueError:
-        rel = None
-    if rel is not None:
-        manifest["files"]["itemRoutes"] = {
-            "path": rel,
-            "sha256": hashlib.sha256(payload).hexdigest(),
-            "bytes": len(payload),
-            "count": len(ordered),
-        }
-        tmp_manifest = manifest_path.with_suffix(".json.tmp")
-        tmp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        tmp_manifest.replace(manifest_path)
+    route_source = {
+        "gameVersion": source["gameVersion"],
+        "csvCommit": source["commit"],
+        "csvSha256": hashes,
+        "resolverSha256": file_sha256(Path(routes.__file__)),
+        "sourceIds": source_count,
+        "commonIds": published_count - extra_count,
+        "extraIds": extra_count,
+    }
+
+    write_item_routes(db_path, route_source, ordered)
+    manifest["files"]["database"]["sha256"] = file_sha256(db_path)
+    manifest["files"]["database"]["bytes"] = db_path.stat().st_size
+    manifest["files"]["database"]["itemRoutes"] = len(ordered)
+    tmp_manifest = manifest_path.with_suffix(".json.tmp")
+    tmp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp_manifest.replace(manifest_path)
+
+    if output is not None:
+        snapshot = {"source": route_source, "rows": ordered}
+        output.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
+            name = Path(tmp.name)
+            try:
+                if output.suffix == ".gz":
+                    with gzip.GzipFile(filename="", fileobj=tmp, mode="wb", mtime=0) as gz:
+                        gz.write(data)
+                else:
+                    tmp.write(data)
+                tmp.flush()
+                name.chmod(0o644)
+                name.replace(output)
+            finally:
+                name.unlink(missing_ok=True)
 
     mismatches = sum(row["check"] == "mismatch" for row in ordered)
     statuses = Counter(row["semantic"]["status"] for row in ordered if row.get("semantic"))
@@ -193,14 +195,13 @@ def audit(csv_dir, output, data_dir=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Writes a deterministic JSON snapshot. "
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Writes item_routes into icexiv.sqlite. "
                                      "Exit 1 means the replay or an independent target check differs.")
     parser.add_argument("--csv-dir", required=True, type=Path,
                         help="datamining-cn CSV checkout at the commit in cdn/data/manifest.json")
     parser.add_argument("--data-dir", type=Path, default=ROOT / "cdn/data",
-                        help="CDN data directory containing manifest.json and items.json")
+                        help="CDN data directory containing manifest.json and icexiv.sqlite")
     parser.add_argument("--output", type=Path, default=None,
-                        help="Output path (defaults to <data-dir>/db/item-routes.json)")
+                        help="Optional path to also dump item-routes JSON/JSON.gz")
     args = parser.parse_args()
-    output = args.output if args.output is not None else (args.data_dir / "db/item-routes.json")
-    raise SystemExit(audit(args.csv_dir, output, data_dir=args.data_dir))
+    raise SystemExit(audit(args.csv_dir, args.output, data_dir=args.data_dir))

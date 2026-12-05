@@ -7,13 +7,15 @@
     "site:prepare": "python3 scripts/fetch_data.py && python3 scripts/items.py prepare && python3 scripts/prepare_documents.py",
     "dev": "NODE_ENV=development bun ./node_modules/.bin/astro dev",
     "build": "bun run site:prepare && bun ./node_modules/.bin/astro build",
-    "build:sites": "bun run site:prepare && SITE_TARGET=pages bun ./node_modules/.bin/astro build --silent && SITE_TARGET=domestic bun ./node_modules/.bin/astro build --silent",
+    "build:domestic": "bun run site:prepare && SITE_TARGET=domestic bun ./node_modules/.bin/astro build --silent",
+    "start": "bun ./dist/local/server/entry.mjs",
     "preview": "bun ./node_modules/.bin/astro preview",
     "check": "bun ./node_modules/.bin/astro check",
     "test:unit": "bun test tests/*.test.cjs",
     "test:browser": "bun ./node_modules/.bin/playwright test"
   },
   "dependencies": {
+    "@astrojs/node": "^11.1.15",
     "astro": "7.4.13"
   },
   "devDependencies": {

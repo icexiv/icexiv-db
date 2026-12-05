@@ -1,22 +1,28 @@
-"""Check the entire static release at its actual deployment base, without a server."""
+"""Verify the built SSR release (server bundle, SQLite DB, prerendered docs, live HTTP routes)."""
+
 import argparse
-from functools import lru_cache
 from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
 import posixpath
+import re
+import shutil
+import socket
+import sqlite3
+import subprocess
+import time
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
 
-from export_loader import RECIPE_SHARD, RELATIONS_PER_SHARD, ROOT, prepared_catalog, prepared_quests
+from export_loader import ROOT, prepared_catalog, prepared_quests
 
 
 class Links(HTMLParser):
-    def __init__(self, item_assets, *, read_media=False):
+    def __init__(self, *, read_media=False):
         super().__init__()
         self.urls = set()
-        self.item_assets = item_assets
-        self.shards = set()
         self.ids = set()
         self.quest_fallback = False
         self.preview = False
@@ -44,11 +50,7 @@ class Links(HTMLParser):
             self.media_urls.add(attrs.get("src"))
         elif tag == "a" and "portrait-open" in attrs.get("class", "").split():
             self.media_urls.add(attrs.get("href"))
-        if tag == "db-recipe-panel":
-            self.shards.add(f"{self.item_assets}/recipes/{int(attrs['data-id']) // RECIPE_SHARD}.json")
-        elif tag == "db-gear-group":
-            self.shards.add(f"{self.item_assets}/relations/{int(attrs['data-key']) // RELATIONS_PER_SHARD}.json")
-        elif tag == "db-quest-graph":
+        if tag == "db-quest-graph":
             for node in json.loads(attrs["data-graph"])["nodes"]:
                 if node["id"] != "more":
                     self.urls.add(node["href"])
@@ -60,82 +62,242 @@ class Links(HTMLParser):
     def handle_data(self, text):
         if self.in_config:
             config = json.loads(text)
-            self.media_bases = tuple(config[k].rstrip("/") + "/" for k in ("icons", "portraits", "orchestrion")
-                                     if config.get(k, "").startswith("/"))
+            self.media_bases = tuple(
+                config[k].rstrip("/") + "/"
+                for k in ("icons", "portraits", "orchestrion")
+                if config.get(k, "").startswith("/")
+            )
 
     def handle_endtag(self, tag):
         if tag == "script":
             self.in_config = False
 
 
-@lru_cache(maxsize=32768)
-def local_target(directory, url, base):
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_SSR_ROUTE_RE = re.compile(
+    r"^(?:index\.html|(?:items|quests)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html)$"
+)
+
+
+def _local_target(directory: str, url: str) -> str | None:
     parsed = urlsplit(url)
     if parsed.scheme or parsed.netloc or not parsed.path:
         return None
     path = unquote(parsed.path)
     if path.startswith("/"):
-        if not path.startswith(base):
-            raise ValueError(f"{url}: URL escapes site base {base}")
-        path = path[len(base):]
+        path = path[1:]
     else:
         path = posixpath.join(directory, path)
     return posixpath.normpath(path + ("index.html" if not path or path.endswith("/") else ""))
 
 
-def verify(output, base, domestic):
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _pick_runtime() -> str:
+    for candidate in ("bun", "node"):
+        if path := shutil.which(candidate):
+            return path
+    raise RuntimeError("Neither bun nor node is available to verify the SSR server")
+
+
+def verify(output: Path, domestic: bool) -> None:
+    output = output.resolve()
+    client_dir = output / "client"
+    server_entry = output / "server" / "entry.mjs"
+    db_path = output / "data" / "icexiv.sqlite"
+    receipt_path = output / "data" / "prepared.json"
+    docs_path = output / "data" / "documents.json"
+
+    for required in (server_entry, db_path, receipt_path, docs_path):
+        assert required.is_file(), f"Missing release artifact: {required}"
+    assert client_dir.is_dir(), f"Missing client asset directory: {client_dir}"
+
     ids, items = prepared_catalog()
     quests = prepared_quests()
-    files = {(Path(folder, name).relative_to(output)).as_posix()
-             for folder, _, names in os.walk(output) for name in names}
-    documents = json.loads((ROOT / "content/.data/documents.json").read_text())
-    changelog = [slug.removeprefix("changelog/") for slug in documents if slug.startswith("changelog/")]
-    document_routes = [slug for slug in documents if not slug.startswith("changelog/")]
-    expected = {"index.html", *(f"updates/{slug}.html" for slug in changelog),
-                *(f"docs/{slug}.html" for slug in document_routes)}
+    assert quests is not None, "Missing prepared quests metadata"
+
+    # Verify bundled SQLite matches prepared catalog.
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        db_item_count = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+        db_quest_count = conn.execute("SELECT COUNT(*) FROM quests").fetchone()[0]
+        db_recipe_count = conn.execute("SELECT COUNT(*) FROM recipes").fetchone()[0]
+        assert db_item_count == len(ids), f"SQLite items count mismatch: {db_item_count} != {len(ids)}"
+        assert db_quest_count == len(quests["items"]), "SQLite quests count mismatch"
+        assert db_recipe_count > 0, "SQLite recipes table is empty"
+    finally:
+        conn.close()
+
+    client_files = {
+        (Path(folder, name).relative_to(client_dir)).as_posix()
+        for folder, _, names in os.walk(client_dir)
+        for name in names
+    }
+    documents = json.loads(docs_path.read_text(encoding="utf-8"))
+    changelog = sorted(slug.removeprefix("changelog/") for slug in documents if slug.startswith("changelog/"))
+    document_routes = sorted(slug for slug in documents if not slug.startswith("changelog/"))
+
+    expected_static_html = {
+        *(f"updates/{slug}.html" for slug in changelog),
+        *(f"docs/{slug}.html" for slug in document_routes),
+    }
+    actual_static_html = {p for p in client_files if p.endswith(".html")}
+    assert actual_static_html == expected_static_html, (
+        f"Prerendered HTML mismatch: missing={sorted(expected_static_html - actual_static_html)[:10]}, "
+        f"extra={sorted(actual_static_html - expected_static_html)[:10]}"
+    )
+
     asset_path = items["assetPath"]
-    index = json.loads((output / asset_path / "index.json").read_bytes())
+    index = json.loads((client_dir / asset_path / "index.json").read_bytes())
     assert [row[0] for row in index] == ids
     assert all(isinstance(row[3], int) and row[3] >= 0 for row in index)
-    for section, records, metadata in [("items", ids, items), ("quests", quests["items"], quests)]:
-        expected.update(f"{section}/{id_}.html" for id_ in records)
-        expected.add(f"{section}/index.html")
-        expected.update(f"{section}/page/{n}.html" for n in range(2, metadata["pageCount"] + 1))
-    expected.update(f"quests/series/{slug}.html" for slug, _, _ in quests["series"])
-    actual = {p for p in files if p.endswith(".html")}
-    assert actual == expected, f"HTML route mismatch: missing={sorted(expected-actual)[:10]}, extra={sorted(actual-expected)[:10]}"
-    assert ("_analytics/tracker.js" in files) == domestic and ("police-beian.png" in files) == domestic
-    home = Links(asset_path, read_media=True)
-    home.feed((output / "index.html").read_text(encoding="utf-8"))
+    assert f"{asset_path}/filters.json" in client_files
+    assert f"{quests['assetPath']}/index.json" in client_files
+    assert f"{quests['assetPath']}/filters.json" in client_files
+    assert ("_analytics/tracker.js" in client_files) == domestic
+    assert ("police-beian.png" in client_files) == domestic
 
-    for path in sorted(actual):
-        html = (output / path).read_text(encoding="utf-8")
-        parser = Links(asset_path)
-        parser.feed(html)
-        assert parser.tracker == domestic and parser.registration == domestic, path
-        directory, name = posixpath.split(path)
-        if directory == "items" and name != "index.html":
-            assert "item-fields" in parser.ids, f"{path}: missing static item facts"
-        elif directory == "quests" and name != "index.html":
-            assert parser.quest_fallback, f"{path}: missing static quest relations"
-        if parser.preview:
-            assert "model-sdk/icexiv-viewport.js" in files, f"{path}: missing renderer SDK"
-        for target in parser.shards:
-            assert target in files, f"{path}: missing shard {target}"
-        for url in parser.urls:
-            target = local_target(directory, url, base)
-            # A configured same-origin game-media mount is served separately
-            # from the static release, just like an absolute HTTPS CDN base.
-            if url in parser.media_urls and url.startswith(home.media_bases):
-                continue
-            assert target is None or target in files, f"{path}: {url} -> missing {target}"
-    print(f"Verified {len(actual):,} HTML routes, static fallbacks, graph links and data shards at {base}")
+    # Boot the standalone SSR server from /tmp so bundle-relative data resolution is tested.
+    runtime = _pick_runtime()
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    env = {
+        k: v for k, v in os.environ.items()
+        if k not in ("ICEXIV_DB_PATH", "ICEXIV_DATA_DIR")
+    }
+    env.update({"HOST": "127.0.0.1", "PORT": str(port), "NODE_ENV": "production"})
+    proc = subprocess.Popen(
+        [runtime, str(server_entry)],
+        cwd="/tmp",
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    opener = build_opener(_NoRedirect)
+
+    def fetch(path: str):
+        try:
+            with opener.open(base + path, timeout=10) as resp:
+                return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
+        except HTTPError as err:
+            return err.code, dict(err.headers), err.read().decode("utf-8", "replace")
+
+    try:
+        ready = False
+        for _ in range(50):
+            if proc.poll() is not None:
+                raise RuntimeError(f"SSR server exited early: {proc.stderr.read()}")
+            try:
+                status, _, body = fetch("/healthz")
+                if status == 200 and json.loads(body).get("ok"):
+                    ready = True
+                    break
+            except OSError:
+                pass
+            time.sleep(0.1)
+        assert ready, "SSR server failed to become healthy on /healthz"
+
+        # Check redirects & 404s.
+        first_series = quests["series"][0][0]
+        for path, expected_loc in [
+            ("/items", "/items/index.html"),
+            ("/items/", "/items/index.html"),
+            ("/items/708", "/items/708.html"),
+            ("/items/page/2", "/items/page/2.html"),
+            ("/items/page/1.html", "/items/index.html"),
+            ("/quests", "/quests/index.html"),
+            ("/quests/65537", "/quests/65537.html"),
+            (f"/quests/series/{first_series}", f"/quests/series/{first_series}.html"),
+            ("/docs/renderer", "/docs/renderer.html"),
+        ]:
+            status, headers, _ = fetch(path)
+            loc = headers.get("Location") or headers.get("location")
+            assert status == 301 and loc == expected_loc, f"{path}: expected 301 -> {expected_loc}, got {status} -> {loc}"
+
+        for missing in (
+            "/items/99999999.html",
+            "/items/page/99999.html",
+            "/quests/99999999.html",
+            "/quests/series/doesnotexist.html",
+        ):
+            status, _, _ = fetch(missing)
+            assert status == 404, f"{missing}: expected 404, got {status}"
+
+        # Check recipe pagination API on Fire Crystal (item 10).
+        status, _, body = fetch("/api/items/10/recipes.json?mode=uses&offset=48&limit=10")
+        assert status == 200, f"recipes API returned {status}"
+        api_data = json.loads(body)
+        assert api_data["total"] > 100 and len(api_data["entries"]) == 10
+
+        # Inspect HTML pages (home, catalogs, representative items/quests, all prerendered docs & updates).
+        status, _, home_html = fetch("/")
+        assert status == 200
+        home = Links(read_media=True)
+        home.feed(home_html)
+
+        pages_to_check = [
+            ("index.html", "/"),
+            ("index.html", "/index.html"),
+            ("items/index.html", "/items/index.html"),
+            ("items/page/2.html", "/items/page/2.html"),
+            (f"items/page/{items['pageCount']}.html", f"/items/page/{items['pageCount']}.html"),
+            ("items/1.html", "/items/1.html"),
+            ("items/10.html", "/items/10.html"),
+            ("items/708.html", "/items/708.html"),
+            ("items/1602.html", "/items/1602.html"),
+            ("items/4639.html", "/items/4639.html"),
+            ("quests/index.html", "/quests/index.html"),
+            ("quests/page/2.html", "/quests/page/2.html"),
+            ("quests/65537.html", "/quests/65537.html"),
+            (f"quests/series/{first_series}.html", f"/quests/series/{first_series}.html"),
+            *((p, "/" + p) for p in sorted(expected_static_html)),
+        ]
+
+        for logical_path, url_path in pages_to_check:
+            status, _, html = fetch(url_path)
+            assert status == 200, f"{url_path}: expected 200, got {status}"
+            parser = Links()
+            parser.feed(html)
+            assert parser.tracker == domestic and parser.registration == domestic, url_path
+            directory, name = posixpath.split(logical_path)
+            if directory == "items" and name != "index.html":
+                assert "item-fields" in parser.ids, f"{url_path}: missing static item facts"
+            elif directory == "quests" and name != "index.html":
+                assert parser.quest_fallback, f"{url_path}: missing static quest relations"
+            if parser.preview:
+                assert "model-sdk/icexiv-viewport.js" in client_files, f"{url_path}: missing renderer SDK"
+            for url in parser.urls:
+                target = _local_target(directory, url)
+                if url in parser.media_urls and url.startswith(home.media_bases):
+                    continue
+                if target is None or target in client_files or _SSR_ROUTE_RE.match(target):
+                    continue
+                raise AssertionError(f"{url_path}: {url} -> unresolved target {target}")
+
+        print(
+            f"Verified SSR release ({db_item_count:,} items, {db_quest_count:,} quests, "
+            f"{len(expected_static_html)} prerendered pages, {len(pages_to_check)} live HTTP checks via {Path(runtime).name})"
+        )
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("output", type=Path)
-    cli.add_argument("--base", default="/")
     cli.add_argument("--domestic", action="store_true")
     args = cli.parse_args()
-    verify(args.output, "/" + args.base.strip("/") + "/" if args.base.strip("/") else "/", args.domestic)
+    verify(args.output, args.domestic)

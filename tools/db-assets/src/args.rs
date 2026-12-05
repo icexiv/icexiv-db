@@ -66,7 +66,7 @@ pub struct ExtractArgs {
     #[arg(long)]
     pub game: PathBuf,
 
-    /// Directory containing items.json and quests.json
+    /// Directory containing icexiv.sqlite
     #[arg(long, default_value = "cdn/data")]
     pub data: PathBuf,
 

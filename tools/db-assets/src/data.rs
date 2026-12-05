@@ -1,10 +1,10 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::Path,
 };
 
 use anyhow::{Context, Result};
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Deserializer, de};
 
 #[derive(Debug, Deserialize)]
@@ -138,16 +138,75 @@ pub struct QuestRecord {
     pub icon: Option<u32>,
 }
 
+fn open_db(data_dir: &Path) -> Result<Connection> {
+    let path = data_dir.join("icexiv.sqlite");
+    Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .with_context(|| format!("open {}", path.display()))
+}
+
 pub fn load_items(data_dir: &Path) -> Result<ItemsDoc> {
-    let path = data_dir.join("items.json");
-    let raw = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-    serde_json::from_slice(&raw).with_context(|| format!("parse {}", path.display()))
+    let conn = open_db(data_dir)?;
+    let mut stmt = conn.prepare(
+        "SELECT id, icon, portrait_json, orchestrion, preview_json FROM items ORDER BY id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        let id: u32 = row.get(0)?;
+        let icon: u32 = row.get(1)?;
+        let portrait_json: Option<String> = row.get(2)?;
+        let orchestrion: Option<String> = row.get(3)?;
+        let preview_json: Option<String> = row.get(4)?;
+        Ok((id, icon, portrait_json, orchestrion, preview_json))
+    })?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        let (id, icon, portrait_json, orchestrion, preview_json) = row?;
+        let portrait = match portrait_json {
+            Some(raw) => Some(
+                serde_json::from_str(&raw)
+                    .with_context(|| format!("parse portrait_json for item {id}"))?,
+            ),
+            None => None,
+        };
+        let preview = match preview_json {
+            Some(raw) => Some(
+                serde_json::from_str(&raw)
+                    .with_context(|| format!("parse preview_json for item {id}"))?,
+            ),
+            None => None,
+        };
+        items.push(ItemRecord {
+            id,
+            icon: if icon > 0 { Some(icon) } else { None },
+            portrait,
+            orchestrion,
+            preview,
+        });
+    }
+    Ok(ItemsDoc { items })
 }
 
 pub fn load_quests(data_dir: &Path) -> Result<QuestsDoc> {
-    let path = data_dir.join("quests.json");
-    let raw = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-    serde_json::from_slice(&raw).with_context(|| format!("parse {}", path.display()))
+    let conn = open_db(data_dir)?;
+    let mut genre_stmt =
+        conn.prepare("SELECT id, value_json FROM lookups WHERE kind = 'quest_genres'")?;
+    let mut genres = BTreeMap::new();
+    for row in genre_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+        let (id, value_json) = row?;
+        let genre: GenreRecord = serde_json::from_str(&value_json)
+            .with_context(|| format!("parse quest_genres lookup {id}"))?;
+        genres.insert(id, genre);
+    }
+
+    let mut quest_stmt = conn.prepare("SELECT icon FROM quests ORDER BY id")?;
+    let mut quests = Vec::new();
+    for row in quest_stmt.query_map([], |r| r.get::<_, u32>(0))? {
+        let icon = row?;
+        quests.push(QuestRecord {
+            icon: if icon > 0 { Some(icon) } else { None },
+        });
+    }
+    Ok(QuestsDoc { genres, quests })
 }
 
 pub fn collect_icon_ids(items: &ItemsDoc, quests: &QuestsDoc) -> BTreeSet<u32> {
@@ -298,6 +357,34 @@ mod tests {
         )
         .unwrap();
 
+        assert_eq!(
+            collect_icon_ids(&items, &quests),
+            BTreeSet::from([61412, 65002, 71001])
+        );
+        assert_eq!(collect_portrait_ids(&items), BTreeSet::from([190301]));
+        assert_eq!(
+            collect_orchestrion_tracks(&items),
+            vec![(1, "music/ffxiv/Orchestrion/BGM_ORCH_001.scd".into())]
+        );
+    }
+
+    #[test]
+    fn loads_items_and_quests_from_sqlite() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Connection::open(dir.path().join("icexiv.sqlite")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE lookups (kind TEXT, id TEXT, value_json TEXT);
+             CREATE TABLE items (id INTEGER PRIMARY KEY, icon INTEGER, portrait_json TEXT, orchestrion TEXT, preview_json TEXT);
+             CREATE TABLE quests (id INTEGER PRIMARY KEY, icon INTEGER);
+             INSERT INTO lookups VALUES ('quest_genres', '1', '{\"name\":\"主线\",\"category\":1,\"icon\":61412}');
+             INSERT INTO items VALUES (1, 65002, '{\"肖像\":[[\"背景\",\"骑士\",190301]]}', 'music/ffxiv/Orchestrion/BGM_ORCH_001.scd', '{\"kind\":\"weapon\",\"slot\":1,\"modelMain\":\"17179934921\"}');
+             INSERT INTO quests VALUES (65537, 71001);",
+        )
+        .unwrap();
+        drop(db);
+
+        let items = load_items(dir.path()).unwrap();
+        let quests = load_quests(dir.path()).unwrap();
         assert_eq!(
             collect_icon_ids(&items, &quests),
             BTreeSet::from([61412, 65002, 71001])

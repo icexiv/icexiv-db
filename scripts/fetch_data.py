@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE_URL = "https://cdn.icexiv.top/data"
-REQUIRED_KEYS = ("items", "recipes", "quests", "itemRoutes")
+REQUIRED_KEYS = ("database",)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

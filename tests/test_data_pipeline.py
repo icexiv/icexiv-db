@@ -14,21 +14,15 @@ from scripts.publish_data import collect_entries
 class DataPipelineTests(unittest.TestCase):
     def _make_dataset(self, root: Path) -> dict[str, bytes]:
         files_content = {
-            "items.json": b'{"items":[{"id":1,"name":"Test"}]}\n',
-            "recipes.json": b'{"books":{},"byResult":{}}\n',
-            "quests.json": b'{"quests":[]}\n',
+            "icexiv.sqlite": b"SQLite format 3\x00synthetic-payload",
             "profiles/market.json": b'{"1":{"name":"Test","icon":1}}\n',
-            "db/item-routes.json": b'{"source":{},"rows":[]}\n',
         }
         manifest = {
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "source": {"kind": "datamining-cn", "commit": "abc123", "gameVersion": "datamining-cn@abc123"},
             "files": {
-                "items": {"path": "items.json"},
-                "recipes": {"path": "recipes.json"},
-                "quests": {"path": "quests.json"},
+                "database": {"path": "icexiv.sqlite"},
                 "market": {"path": "profiles/market.json"},
-                "itemRoutes": {"path": "db/item-routes.json"},
             },
         }
         for meta in manifest["files"].values():
@@ -51,9 +45,9 @@ class DataPipelineTests(unittest.TestCase):
             self.assertEqual(entries[-1][0], "manifest.json")
             self.assertEqual(
                 {rel for rel, _ in entries},
-                {"items.json", "recipes.json", "quests.json", "profiles/market.json", "db/item-routes.json", "manifest.json"},
+                {"icexiv.sqlite", "profiles/market.json", "manifest.json"},
             )
-            (data_dir / "recipes.json").write_bytes(b"corrupted")
+            (data_dir / "icexiv.sqlite").write_bytes(b"corrupted")
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
                 collect_entries(data_dir)
 
@@ -62,7 +56,7 @@ class DataPipelineTests(unittest.TestCase):
             data_dir = Path(temporary) / "data"
             self._make_dataset(data_dir)
             self.assertTrue(is_local_intact(data_dir))
-            (data_dir / "db/item-routes.json").unlink()
+            (data_dir / "icexiv.sqlite").unlink()
             self.assertFalse(is_local_intact(data_dir))
 
     def test_sync_from_cdn_decompresses_gzip_and_skips_unchanged(self):
@@ -82,8 +76,9 @@ class DataPipelineTests(unittest.TestCase):
                         self.end_headers()
                         return
                     gz = gzip.compress(raw, compresslevel=9, mtime=0)
+                    ctype = "application/vnd.sqlite3" if rel.endswith(".sqlite") else "application/json; charset=utf-8"
                     self.send_response(200)
-                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Type", ctype)
                     self.send_header("Content-Encoding", "gzip")
                     self.send_header("Content-Length", str(len(gz)))
                     self.end_headers()
@@ -98,7 +93,7 @@ class DataPipelineTests(unittest.TestCase):
             try:
                 base_url = f"http://127.0.0.1:{server.server_address[1]}"
                 downloaded = sync_from_cdn(local, base_url)
-                self.assertEqual(downloaded, 5)
+                self.assertEqual(downloaded, 2)
                 self.assertTrue(is_local_intact(local))
 
                 hits.clear()

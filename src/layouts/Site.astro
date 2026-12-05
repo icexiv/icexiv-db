@@ -32,7 +32,7 @@ const canonical = new URL(path === 'index.html' ? '/' : `/${path}`, Astro.site);
       <footer>
         <p>非官方 FF14 资料站 · 游戏素材与内容权利归各权利方所有。</p>
         <p>国服客户端 {items.source.gameVersion} · 物品、任务与图标</p>
-        <p>{latestChangelog && <><a href={latestChangelog.url}>更新日志</a> · </>}<a href={siteUrl('docs/renderer.html')}>物品渲染文档</a></p>
+        <p>{latestChangelog && <><a href={latestChangelog.url}>更新日志</a> · </>}<a href={siteUrl('docs/renderer.html')}>物品渲染文档</a> · <a href={siteUrl('docs/database.html')}>数据库表设计</a></p>
         <Fragment set:html={registration}/>
       </footer>
     </div>

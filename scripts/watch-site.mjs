@@ -10,7 +10,7 @@ export function watchSiteInputs() {
     hooks: {
       'astro:config:setup': ({ command }) => {
         if (command !== 'dev') return;
-        const outputs = ['content/.data/prepared.json', 'content/.data/documents.json', 'static/generated'];
+        const outputs = ['cdn/data/icexiv.sqlite', 'content/.data/prepared.json', 'content/.data/documents.json', 'static/generated'];
         if (outputs.some(path => !existsSync(path))) {
           throw new Error('缺少站点生成产物，请先运行 bun run site:prepare（或 just prepare）。');
         }
@@ -30,8 +30,8 @@ export function watchSiteInputs() {
         server.watcher.on('all', (event, path) => {
           if (!['add', 'change', 'unlink'].includes(event)) return;
           const file = relative(process.cwd(), path).replaceAll('\\', '/');
-          const data = /^(cdn\/data\/(?:manifest|items|recipes|quests)\.json|sources\/reference\.json|scripts\/(?:prepare|export_loader|recipe_data|quest_data)\.py|scripts\/categories\.json)$/.test(file);
-          const docs = /^(content\/docs\/|scripts\/document-templates\/|Notist\.toml$|scripts\/(?:prepare_documents|item_preview_flow)\.py$|cdn\/data\/db\/item-routes\.json$)/.test(file);
+          const data = /^(cdn\/data\/(?:manifest\.json|icexiv\.sqlite)|sources\/reference\.json|scripts\/(?:prepare|export_loader|quest_data)\.py|scripts\/categories\.json)$/.test(file);
+          const docs = /^(content\/docs\/|scripts\/document-templates\/|Notist\.toml$|scripts\/(?:prepare_documents|item_preview_flow)\.py$|cdn\/data\/icexiv\.sqlite$)/.test(file);
           if (!data && !docs) return;
           rebuildData ||= data;
           clearTimeout(timer);

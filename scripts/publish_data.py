@@ -69,6 +69,12 @@ def _write_github_output(changed: bool) -> None:
         handle.write(f"changed={'true' if changed else 'false'}\n")
 
 
+def _content_type(rel: str) -> str:
+    if rel.endswith(".sqlite"):
+        return "application/vnd.sqlite3"
+    return "application/json; charset=utf-8"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     entries = collect_entries(args.data_dir)
@@ -80,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         payload = gzip.compress(raw, compresslevel=9, mtime=0)
         etag = hashlib.md5(payload, usedforsecurity=False).hexdigest()
         cache = "no-cache" if rel == "manifest.json" else JSON_CACHE
-        meta = ObjectMeta("application/json; charset=utf-8", cache, "gzip")
+        meta = ObjectMeta(_content_type(rel), cache, "gzip")
         key = join_prefix(args.prefix, rel)
         remote = client.head_object(key)
         unchanged = (

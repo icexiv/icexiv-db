@@ -1,11 +1,13 @@
 import copy
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from scripts import items
+from scripts.db_data.schema import IcexivDbWriter
 
 
 def item_fixture(item_id=1, **values):
@@ -16,26 +18,25 @@ def item_fixture(item_id=1, **values):
     ) | values
 
 
-def fixture(records):
-    return json.dumps(records, ensure_ascii=False).encode()
-
-
 def data_fixture(root, records=None, *, recipes=None, stains=None):
     records = [item_fixture()] if records is None else records
-    directory = root / "data"
-    items_doc = {
-        "categories": items._loader.CATEGORIES,
-        "equipSlots": {"15": ["头部", "身体"]},
-        "jobCategories": {"1": "所有职业"},
-        "jobMembers": {"1": ["冒险者"]},
-        "stains": stains or {},
-        "items": records,
-    }
+    directory = root / "cdn/data"
+    directory.mkdir(parents=True, exist_ok=True)
+    db_path = directory / "icexiv.sqlite"
     recipes_doc = recipes or {"books": {}, "byResult": {}}
-    items.write_json(directory / "items.json", items_doc)
-    items.write_json(directory / "recipes.json", recipes_doc)
+    with IcexivDbWriter(db_path) as db:
+        db.set_meta("source_kind", "datamining-cn")
+        db.set_meta("source_commit", "0123456789abcdef")
+        db.set_meta("game_version", "synthetic")
+        db.set_meta("language", "chs")
+        db.write_lookup("categories", items._loader.CATEGORIES)
+        db.write_lookup("equip_slots", {"15": ["头部", "身体"]})
+        db.write_lookup("job_categories", {"1": {"label": "所有职业", "members": ["冒险者"]}})
+        db.write_lookup("stains", stains or {})
+        db.write_items(records, {})
+        db.write_recipes(recipes_doc)
     manifest = {
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "source": {
             "kind": "datamining-cn",
             "gameVersion": "synthetic",
@@ -44,15 +45,13 @@ def data_fixture(root, records=None, *, recipes=None, stains=None):
             "files": {"Item.csv": "a" * 64},
         },
         "files": {
-            "items": {
-                "path": "items.json",
-                "sha256": items.sha256((directory / "items.json").read_bytes()),
-                "count": len(records),
-            },
-            "recipes": {
-                "path": "recipes.json",
-                "sha256": items.sha256((directory / "recipes.json").read_bytes()),
-                "count": len(recipes_doc["byResult"]),
+            "database": {
+                "path": "icexiv.sqlite",
+                "sha256": items._loader.file_sha256(db_path),
+                "bytes": db_path.stat().st_size,
+                "items": len(records),
+                "recipes": len(recipes_doc["byResult"]),
+                "quests": 0,
             },
         },
     }
@@ -61,64 +60,56 @@ def data_fixture(root, records=None, *, recipes=None, stains=None):
 
 
 class ItemTests(unittest.TestCase):
-    def test_json_preserves_text_and_sorts_ids(self):
-        records = items.parse_items(fixture([item_fixture(2), item_fixture(1, name='<测试>,"物品"', description="一\n二")]))
-        self.assertEqual([r["id"] for r in records], [1, 2])
-        self.assertEqual(records[0]["description"], "一\n二")
-        self.assertEqual(records[0]["name"], '<测试>,"物品"')
-
-    def test_invalid_fields_duplicates_and_filtered_rows_rejected(self):
-        for key, value in [("icon", -1), ("icon", 2**32), ("id", True), ("id", 0),
-                           ("name", " "), ("hq", 1), ("unique", "false"), ("description", None)]:
-            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
-                items.parse_items(fixture([item_fixture(**{key: value})]))
-        with self.assertRaisesRegex(ValueError, "Duplicate item ID"):
-            items.parse_items(fixture([item_fixture(), item_fixture()]))
-        with self.assertRaisesRegex(ValueError, "nonempty"):
-            items.parse_items(b"[]")
-
-    def test_manifest_identity_count_and_item_hash_are_checked(self):
+    def test_manifest_identity_and_database_hash_are_checked(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
             path, manifest = data_fixture(Path(directory))
-            self.assertEqual(len(items.load_data(path)[1]["items"]), 1)
+            _, db_path, _ = items.open_database(path)
+            self.assertTrue(db_path.is_file())
             variants = []
             for key, value in [("gameVersion", ""), ("kind", "other")]:
                 invalid = copy.deepcopy(manifest)
                 invalid["source"][key] = value
                 variants.append(invalid)
-            bad_count = copy.deepcopy(manifest)
-            bad_count["files"]["items"]["count"] = 2
             bad_sha = copy.deepcopy(manifest)
-            bad_sha["files"]["items"]["sha256"] = "bad"
-            variants.extend([bad_count, bad_sha, manifest | {"schemaVersion": 9}])
+            bad_sha["files"]["database"]["sha256"] = "bad"
+            variants.extend([bad_sha, manifest | {"schemaVersion": 9}])
             for invalid in variants:
                 items.write_json(path / "manifest.json", invalid)
                 with self.assertRaises(ValueError):
-                    items.load_data(path)
+                    items.open_database(path)
 
-    def test_prepared_rows_and_route_locators_match_across_chunk_and_page_boundaries(self):
+    def test_prepared_search_index_and_canonical_sqlite_match(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
             root = Path(directory)
-            path, _ = data_fixture(root, [item_fixture(i, icon=12 if i % 2 else 0) for i in range(1, 1003)])
+            recipes = {
+                "books": {"1": [[100, 2, 1]]},
+                "byResult": {"2": [[100, "刻木匠", 1, [[3, 2], [4, 1]]]]},
+            }
+            path, _ = data_fixture(root, [item_fixture(i, icon=12 if i % 2 else 0) for i in range(1, 1003)], recipes=recipes)
             items.prepare(path)
             ids, catalog = items.prepared_catalog()
             assets = root / "static" / catalog["assetPath"]
             index = json.loads((assets / "index.json").read_text())
             self.assertEqual(index[0][3], 12)
             self.assertEqual(index[1][3], 0)
-            records = json.loads((root / "content/.data/items/0.json").read_text())
-            pages = json.loads((root / "content/.data/catalog/page-1.json").read_text())
-            self.assertEqual(records[0]["icon"], "12")
-            self.assertNotIn("iconUrl", records[0])
-            self.assertEqual(pages["items"][0][3], "12")
-            self.assertEqual(records[0]["kind"], "大斧")
-            for pos in [0, 999, 1000, 1001]:
-                shard, offset = divmod(pos, catalog["chunkSize"])
-                chunks = root / f"content/.data/items/{shard}.json"
-                self.assertEqual(json.loads(chunks.read_bytes())[offset]["id"], str(ids[pos]))
-            last = root / f"content/.data/catalog/page-{catalog['pageCount']}.json"
-            self.assertEqual([row[0] for row in json.loads(last.read_bytes())["items"]], ["1001", "1002"])
-            items.write_json(root / "content/.data/prepared.json", {"assetPath": "bad"})
+            self.assertEqual(index[1][-1], 1)  # item 2 is craftable
+            self.assertEqual(index[0][-1], 0)
+            self.assertEqual(len(ids), 1002)
+            self.assertEqual(catalog["pageCount"], 11)
+            self.assertFalse((root / "content/.data/icexiv.sqlite").exists())
+
+            conn = sqlite3.connect(path / "icexiv.sqlite")
+            try:
+                conn.row_factory = sqlite3.Row
+                recipe = conn.execute("SELECT * FROM recipes WHERE id = 100").fetchone()
+                self.assertEqual((recipe["result_item_id"], recipe["craft"], recipe["yield_count"]), (2, "刻木匠", 1))
+                ings = conn.execute("SELECT item_id, qty FROM recipe_ingredients WHERE recipe_id = 100 ORDER BY pos").fetchall()
+                self.assertEqual([(r["item_id"], r["qty"]) for r in ings], [(3, 2), (4, 1)])
+                book = conn.execute("SELECT * FROM recipe_books WHERE book_item_id = 1").fetchone()
+                self.assertEqual((book["recipe_id"], book["product_item_id"], book["yield_count"]), (100, 2, 1))
+            finally:
+                conn.close()
+            items.write_json(root / "content/.data/prepared.json", {"assetPath": "bad", "exportSha256": "bad"})
             with self.assertRaisesRegex(ValueError, "Stale prepared manifest"):
                 items.prepared_catalog()
 
@@ -136,17 +127,7 @@ class ItemTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "prepare before"):
                 items.prepared_catalog()
 
-    def test_item_record_shape_and_pagination(self):
-        record = item_fixture(7)
-        self.assertEqual(items.category_name(record), "大斧")
-        pages = items.catalog_pages([item_fixture(i) for i in range(1, 102)], {"gameVersion": "test"})
-        self.assertEqual(pages[0]["previous"], "")
-        self.assertEqual(pages[0]["next"], "/items/page/2.html")
-        self.assertEqual(pages[1]["previous"], "/items/index.html")
-        self.assertEqual(pages[1]["next"], "")
-        self.assertEqual(len(pages[1]["items"]), 1)
-
-    def test_prepare_splits_consumable_descriptions(self):
+    def test_prepare_consumable_summaries_and_structured_buffs(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
             root = Path(directory)
             description = (
@@ -156,19 +137,6 @@ class ItemTests(unittest.TestCase):
                 "持续时间 30分\n"
                 "（持续时间最多可叠加延长2倍）"
             )
-            path, _ = data_fixture(root, [item_fixture(1, category=46, description=description)])
-            items.prepare(path)
-            record = json.loads((root / "content/.data/items/0.json").read_text())[0]
-            self.assertEqual(record["kind"], "食品")
-            self.assertEqual(record["flavor"], "香喷喷的烤鸭肉。")
-            self.assertEqual(record["duration"], "30分")
-            _, catalog = items.prepared_catalog()
-            filters = json.loads((root / "static" / catalog["assetPath"] / "filters.json").read_text())
-            self.assertEqual(filters["consumables"]["1"], "取得经验值 +3% · 30分")
-
-    def test_prepare_uses_structured_consumable_buffs(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(items, "ROOT", Path(directory)):
-            root = Path(directory)
             buff = {
                 "type": 846, "duration": 30,
                 "stats": [{
@@ -176,18 +144,17 @@ class ItemTests(unittest.TestCase):
                     "hqValue": 10, "hqMax": 351,
                 }],
             }
-            path, _ = data_fixture(root, [item_fixture(1, category=46, description="说明", consumable=buff)])
+            path, _ = data_fixture(root, [
+                item_fixture(1, category=46, description=description),
+                item_fixture(2, category=46, description="说明", consumable=buff),
+            ])
             items.prepare(path)
-            record = json.loads((root / "content/.data/items/0.json").read_text())[0]
-            self.assertTrue(record["buffsStructured"])
-            self.assertTrue(record["buffHasHq"])
-            self.assertEqual(record["duration"], "30秒")
-            self.assertEqual(record["buffRows"], [["力量", "+8%（上限 280）", "+10%（上限 351）"]])
-            self.assertEqual(record["buffSummary"], "力量 +8% · 30秒")
             _, catalog = items.prepared_catalog()
             filters = json.loads((root / "static" / catalog["assetPath"] / "filters.json").read_text())
-            self.assertEqual(filters["consumables"]["1"], "力量 +8% · 30秒")
-            self.assertEqual(filters["consumablesHq"]["1"], "力量 +10% · 30秒")
+            self.assertEqual(filters["consumables"]["1"], "取得经验值 +3% · 30分")
+            self.assertEqual(filters["consumables"]["2"], "力量 +8% · 30秒")
+            self.assertEqual(filters["consumablesHq"]["2"], "力量 +10% · 30秒")
+
 
 if __name__ == "__main__":
     unittest.main()

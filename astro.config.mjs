@@ -1,16 +1,15 @@
+import node from '@astrojs/node';
 import { defineConfig } from 'astro/config';
 import { execFileSync } from 'node:child_process';
-import { cpSync, createReadStream } from 'node:fs';
+import { cpSync, createReadStream, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { watchSiteInputs } from './scripts/watch-site.mjs';
 
-const targets = {
-  local: '/',
-  pages: '/icexiv-db/',
-  domestic: '/',
-};
+const targets = new Set(['local', 'domestic']);
 const target = process.env.SITE_TARGET || 'local';
-if (!Object.hasOwn(targets, target)) throw Error(`Unknown SITE_TARGET: ${target}`);
+if (!targets.has(target)) throw Error(`Unknown SITE_TARGET: ${target}`);
+
 // A publication never implicitly points at a local SqPack export merely
 // because the developer building it has cdn/assets/ on disk.
 const mediaEnv = { ...process.env };
@@ -19,6 +18,7 @@ const { bases: media, previewSdk } = JSON.parse(execFileSync('python3', ['script
 if (target !== 'local' && Object.values(media).some(base => base && /^http:/.test(base))) {
   throw Error('Local game media cannot be published; set GAME_ASSETS_SOURCE=prod or disabled.');
 }
+
 function revision() {
   try {
     const [commit, subject, date] = execFileSync('git', ['log', '-1', '--format=%h%x00%s%x00%cI'],
@@ -30,37 +30,62 @@ function revision() {
   }
 }
 
+const outDir = resolve(`./dist/${target}`);
+
 export default defineConfig({
-  output: 'static',
+  output: 'server',
+  adapter: node({ mode: 'standalone' }),
   site: 'https://db.icexiv.top',
-  base: targets[target],
+  base: '/',
   publicDir: './static',
   outDir: `./dist/${target}`,
-  build: { format: 'preserve', concurrency: 1, inlineStylesheets: 'never' },
+  build: { format: 'preserve', inlineStylesheets: 'never' },
   vite: {
-    server: { watch: { ignored: ['cdn/assets', 'target', 'dist', 'notist-output', 'content/.data', 'static/generated']
-      .map(dir => resolve(dir) + '/**') } },
+    ssr: { noExternal: true },
+    server: {
+      watch: {
+        ignored: ['cdn/assets', 'target', 'dist', 'notist-output', 'content/.data', 'static/generated']
+          .map(dir => resolve(dir) + '/**'),
+      },
+    },
     define: {
       __MEDIA_BASES__: JSON.stringify(media),
       __PREVIEW_SDK__: JSON.stringify(previewSdk),
       __DOMESTIC__: JSON.stringify(target === 'domestic'),
-      __PREVIEW_REPORT__: JSON.stringify(target !== 'pages'),
+      __PREVIEW_REPORT__: JSON.stringify(true),
       __REVISION__: JSON.stringify(revision()),
     },
     build: { assetsInlineLimit: 0 },
   },
-  integrations: [watchSiteInputs(), ...(target === 'domestic' ? [{
-    name: 'domestic-public-files',
-    hooks: {
-      'astro:server:setup': ({ server }) => {
-        server.middlewares.use((req, res, next) => {
-          const path = req.url?.split('?')[0];
-          if (!['/_analytics/tracker.js', '/police-beian.png'].includes(path)) return next();
-          res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'image/png');
-          createReadStream(new URL(`./ops/cn${path}`, import.meta.url)).on('error', next).pipe(res);
-        });
+  integrations: [
+    watchSiteInputs(),
+    {
+      name: 'bundle-site-data',
+      hooks: {
+        'astro:build:done': () => {
+          const dataDir = resolve(outDir, 'data');
+          mkdirSync(dataDir, { recursive: true });
+          cpSync(resolve('cdn/data/icexiv.sqlite'), resolve(dataDir, 'icexiv.sqlite'));
+          cpSync(resolve('content/.data/prepared.json'), resolve(dataDir, 'prepared.json'));
+          cpSync(resolve('content/.data/documents.json'), resolve(dataDir, 'documents.json'));
+        },
       },
-      'astro:build:done': ({ dir }) => cpSync(new URL('./ops/cn/', import.meta.url), dir, { recursive: true }),
     },
-  }] : [])],
+    ...(target === 'domestic' ? [{
+      name: 'domestic-public-files',
+      hooks: {
+        'astro:server:setup': ({ server }) => {
+          server.middlewares.use((req, res, next) => {
+            const path = req.url?.split('?')[0];
+            if (!['/_analytics/tracker.js', '/police-beian.png'].includes(path)) return next();
+            res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'image/png');
+            createReadStream(new URL(`./ops/cn${path}`, import.meta.url)).on('error', next).pipe(res);
+          });
+        },
+        'astro:build:done': ({ dir }) => {
+          cpSync(new URL('./ops/cn/', import.meta.url), fileURLToPath(dir), { recursive: true });
+        },
+      },
+    }] : []),
+  ],
 });

@@ -3,6 +3,7 @@ import Site from '../../layouts/Site.astro';
 import { documents } from '../../lib/documents';
 import { registration, tracker } from '../../lib/publication';
 import { siteUrl } from '../../lib/urls';
+export const prerender = true;
 export function getStaticPaths() {
   return Object.keys(documents)
     .filter(slug => !slug.startsWith('changelog/'))

@@ -1,5 +1,28 @@
 import { test, expect } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const req = createRequire(import.meta.url);
+function readItemRouteSummary() {
+  const dbPath = fileURLToPath(new URL('../../cdn/data/icexiv.sqlite', import.meta.url));
+  const query = 'SELECT unlock, preview_json FROM items';
+  if (typeof globalThis.Bun !== 'undefined') {
+    const { Database } = req('bun:sqlite');
+    const db = new Database(dbPath, { readonly: true });
+    try {
+      return db.prepare(query).all();
+    } finally {
+      db.close();
+    }
+  }
+  const { DatabaseSync } = req('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db.prepare(query).all();
+  } finally {
+    db.close();
+  }
+}
 
 // The static site should work without a game CDN or third-party diagram service.
 test.beforeEach(async ({ page }) => {
@@ -15,6 +38,9 @@ test.describe('without JavaScript', () => {
     await page.goto('items/708.html');
     await expect(page.locator('h1')).toHaveText('过期草布僧袍');
     await expect(page.locator('#item-fields')).toContainText('装备部位');
+    await expect(page.locator('.gear-relations .item-grid li').first()).toBeVisible();
+    await page.goto('items/1602.html');
+    await expect(page.locator('.crafting-recipes section[id^="recipe-"]').first()).toBeVisible();
     await page.goto('items/4639.html');
     await expect(page.locator('.buff-fields')).toContainText('HQ');
     await page.goto('quests/65537.html');
@@ -82,7 +108,7 @@ test('a filtered catalog round trip preserves the query and the deployment base'
   await expect(page.locator('.name-field input')).toHaveValue('过期草布僧袍');
 });
 
-test('quest graph and recipe shards resolve under the same mount', async ({ page, baseURL }) => {
+test('quest graph, SSR recipes, paginated uses API and redirects resolve cleanly', async ({ page, baseURL }) => {
   await page.goto('quests/page/2.html');
   await expect(page.locator('.results-toolbar #quest-catalog-status')).toContainText('第 2 /');
   await page.goto('quests/65537.html');
@@ -90,11 +116,25 @@ test('quest graph and recipe shards resolve under the same mount', async ({ page
   await expect(next).toHaveAttribute('href', new URL('quests/65575.html', baseURL).pathname);
   await next.click();
   await expect(page.locator('#quest-detail h1')).toHaveText('欢迎来到森林之都');
+
   await page.goto('items/1602.html');
-  const panel = page.locator('db-recipe-panel[data-mode="ingredients"]');
-  await panel.scrollIntoViewIfNeeded();
-  await expect(panel.locator('section[id^="recipe-"]').first()).toBeVisible();
-  await expect(panel.locator('a').first()).toHaveAttribute('href', new RegExp(new URL('items/', baseURL).pathname + '\\d+\\.html'));
+  const recipe = page.locator('.crafting-recipes section[id^="recipe-"]').first();
+  await expect(recipe).toBeVisible();
+  await expect(recipe.locator('a').first()).toHaveAttribute('href', new RegExp(new URL('items/', baseURL).pathname + '\\d+\\.html'));
+
+  await page.goto('items/10.html');
+  const usesPanel = page.locator('db-recipe-panel[data-mode="uses"]');
+  await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(48);
+  const more = usesPanel.locator('button[data-recipe-more]');
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(96);
+
+  await page.goto('items/708');
+  await expect(page).toHaveURL(new URL('items/708.html', baseURL).href);
+  const missing = await page.goto('items/99999999.html');
+  expect(missing.status()).toBe(404);
+  await expect(page.locator('#not-found')).toBeVisible();
 });
 
 test('renderer book links its chapters and loads the item routing table', async ({ page, baseURL }) => {
@@ -119,6 +159,12 @@ test('renderer book links its chapters and loads the item routing table', async 
   await expect(page.locator('article h1')).toHaveText('模型、动作与资源引用');
   await page.locator('a[rel="prev"]').click();
   await expect(page.locator('article h1')).toHaveText('人物外观');
+
+  await page.goto('docs/database.html');
+  await expect(page.locator('article h1')).toHaveText('数据库总览');
+  await page.locator('#book-nav').getByRole('link', { name: 'items', exact: true }).click();
+  await expect(page).toHaveURL(new URL('docs/database/items.html', baseURL).href);
+  await expect(page.locator('article h1')).toHaveText('items');
 });
 
 test('the routing Sankey accounts for every published item and preview kind', async ({ page }) => {
@@ -135,7 +181,10 @@ test('the routing Sankey accounts for every published item and preview kind', as
     outgoing.set(from, (outgoing.get(from) ?? 0) + count);
   }
 
-  const { items } = JSON.parse(await readFile(new URL('../../cdn/data/items.json', import.meta.url), 'utf8'));
+  const items = readItemRouteSummary().map(row => ({
+    unlock: row.unlock,
+    preview: row.preview_json ? JSON.parse(row.preview_json) : null,
+  }));
   expect([...outgoing.keys()].filter(name => !incoming.has(name))).toEqual(['Items']);
   expect(outgoing.get('Items')).toBe(items.length);
   for (const [name, count] of incoming) {

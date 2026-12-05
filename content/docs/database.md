@@ -1,0 +1,42 @@
+@!(title: "数据库总览", template: "book", description: "IceXIV DB 单一权威只读 SQLite 数据库 icexiv.sqlite 的总体架构、设计原则与表索引。")
+#import "./_components/pele/lib.not" as pele;
+
+# 数据库总览
+
+`icexiv.sqlite` 是 IceXIV 生态中游戏结构化数据的**单一权威事实源**（Single Source of Truth）。由阶段 1（`scripts/db_data/` 与 `scripts/audit_item_routes.py`）从国服解包表 `ffxiv-datamining-cn` 构建并发布至 CDN `/data/icexiv.sqlite`，随 `manifest.json` 校验分发。
+
+#pele.diagram(r#"""
+flowchart TB
+    csv["datamining-cn CSVs + sources/reference.json"] --> build["阶段 1：scripts/db_data + audit_item_routes"]
+    build --> sqlite["TOS /data/icexiv.sqlite（唯一权威库）"]
+    build --> market["TOS /data/profiles/market.json（市场子站轻量导出）"]
+    sqlite --> ssr["Astro SSR 运行时直读（物品/配方/任务/分页 API）"]
+    sqlite --> prepare["阶段 2：prepare.py（派生前端目录搜索索引）"]
+    sqlite --> docs["Notist 文档（渲染分流桑基图与核验表）"]
+    sqlite --> assets["tools/db-assets（提取游戏图标/肖像/乐谱/3D VFS）"]
+
+    classDef db fill:#e8f3fc,stroke:#2b6cb0,color:#1a365d,stroke-width:1.5px
+    class sqlite db
+"""#)
+
+## 设计原则
+
+1. **事实与视图分离**：`icexiv.sqlite` 只保存规范化的游戏领域事实与稳定索引，不混入特定前端框架的 HTML 片段、SVG 坐标或 UI 卡片文案。目录搜索索引（`index.json` / `filters.json`）、任务图布局坐标、消耗品详情文案均在消费端按需派生。
+2. **只读发布优化**：构建完成前执行 `ANALYZE`、`PRAGMA journal_mode = DELETE` 与 `VACUUM`，保证文件紧凑、单文件无 WAL 伴生文件、任意消费端可直接以只读模式打开。
+3. **主键与索引友好**：核心实体表以游戏原生整型 ID 作为 `INTEGER PRIMARY KEY`（rowid 别名，零额外索引开销）；字典与关联表使用 `WITHOUT ROWID` 降低页占用并提升主键前缀扫描性能。
+4. **跨端复用**：Python 构站脚本（`sqlite3`）、Bun/Node Astro SSR（`bun:sqlite` / `node:sqlite`）、Rust 资产提取工具（`rusqlite`）以及外部工具均直接读取同一份文件。
+
+## 表清单
+
+| 分类 | 表名 | 说明 | 文档 |
+| --- | --- | --- | --- |
+| 元数据与字典 | `meta` | 数据集版本号、上游 commit、各领域来源摘要 | [meta](database/meta.md) |
+| 元数据与字典 | `lookups` | 游戏枚举与名称字典（分类、部位、职业、染料、地点、NPC 等） | [lookups](database/lookups.md) |
+| 物品 | `items` | 全部国服有名物品的基础属性、装备字段、消耗品、肖像与 3D 预览配方 | [items](database/items.md) |
+| 制作与配方 | `recipes` | 生产配方主表（成品、生产职业、产量） | [recipes](database/recipes.md) |
+| 制作与配方 | `recipe_ingredients` | 配方所需材料明细与反向索引（支持按材料查用途分页） | [recipe_ingredients](database/recipe_ingredients.md) |
+| 制作与配方 | `recipe_books` | 秘籍物品解锁的配方列表 | [recipe_books](database/recipe_books.md) |
+| 关联装备 | `gear_groups` / `gear_group_members` / `item_gear_groups` | 同套装、幻化套装成员、同模型装备分组 | [gear_groups](database/gear_groups.md) |
+| 任务 | `quests` | 国服任务主表（前置/后续、奖励、流程文本与剧情排序） | [quests](database/quests.md) |
+| 任务 | `quest_series` | 含 2 个及以上任务的任务系列目录 | [quest_series](database/quest_series.md) |
+| 核验审计 | `item_routes` | 全量物品 3D 预览分流回放与独立证据核验结果 | [item_routes](database/item_routes.md) |

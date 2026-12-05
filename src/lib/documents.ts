@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolveDataFile } from './sqlite';
 
 /** Notist templates emit article fragments or complete book pages with relative asset URLs. */
 export interface DocumentFragment {
@@ -9,4 +10,6 @@ interface BookPage {
   layout: 'book'; title: string; meta: string; html: string;
 }
 
-export const documents: Record<string, DocumentFragment | BookPage> = JSON.parse(readFileSync('content/.data/documents.json', 'utf8'));
+export const documents: Record<string, DocumentFragment | BookPage> = JSON.parse(
+  readFileSync(resolveDataFile('documents.json'), 'utf8'),
+);

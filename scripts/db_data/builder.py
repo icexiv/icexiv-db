@@ -1,4 +1,4 @@
-"""Main orchestrator for db-data: traverse Item.csv, dispatch routes, write data/*.json."""
+"""Main orchestrator for db-data: traverse datamining-cn CSVs and build icexiv.sqlite + market profile."""
 
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ import tarfile
 import tempfile
 import urllib.request
 
-from .csv_io import as_flag, as_int, file_sha256, sha256_bytes, sheet, write_lined_json
+from .csv_io import as_flag, as_int, file_sha256, sha256_bytes, sheet
 from .quests import build_quests
 from .routes import resolve_consumable, resolve_orchestrion, resolve_preview, resolve_unlock
+from .schema import IcexivDbWriter, compact_json
 from .tables import PORTRAIT_CSVS, build_portraits, build_recipes, load_tables
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_REPO = "thewakingsands/ffxiv-datamining-cn"
 
 USED_CSVS = (
@@ -28,8 +29,74 @@ USED_CSVS = (
     "MirageStoreSetItem.csv", "MountSpeed.csv", "EmjVoiceNpc.csv",
     "Quest.csv", "ExVersion.csv", "JournalGenre.csv", "JournalCategory.csv",
     "PlaceName.csv", "ENpcResident.csv", "BeastTribe.csv", "Festival.csv",
+    "TerritoryType.csv", "LogMessage.csv",
     *PORTRAIT_CSVS,
 )
+
+
+def _same_model_peers(records: list[dict]) -> dict[int, list[int]]:
+    """Group equipment/weapon/facewear items that share identical CSV model identity."""
+    groups: dict[tuple, list[int]] = {}
+    for item in records:
+        p = item.get("preview")
+        if not p:
+            continue
+        kind = p.get("kind")
+        if kind in ("equipment", "weapon"):
+            key = (kind, p.get("slot", 0), p.get("modelMain", ""), p.get("modelSub", ""))
+        elif kind == "facewear":
+            key = (kind, p.get("model", ""))
+        else:
+            continue
+        groups.setdefault(key, []).append(item["id"])
+    return {iid: ids for ids in groups.values() if len(ids) > 1 for iid in ids}
+
+
+def _build_gear_groups(
+    records: list[dict],
+    families: list[list],
+) -> tuple[dict[int, list[int]], list[tuple[int, str, str, tuple[int, ...]]]]:
+    by_id = {item["id"] for item in records}
+    peers = _same_model_peers(records)
+    family_members: dict[int, list[tuple[str, list[int]]]] = {}
+    for name, ids in families:
+        for i in ids:
+            family_members.setdefault(i, []).append((name, ids))
+
+    group_keys: dict[tuple[str, str, tuple[int, ...]], int] = {}
+    groups: list[tuple[int, str, str, tuple[int, ...]]] = []
+
+    def get_group(kind: str, title: str, ids: list[int], current: int) -> int | None:
+        members = tuple(j for j in ids if j in by_id)
+        if not any(j != current for j in members):
+            return None
+        identity = (kind, title, members)
+        if identity not in group_keys:
+            gid = len(groups)
+            group_keys[identity] = gid
+            groups.append((gid, kind, title, members))
+        return group_keys[identity]
+
+    by_item: dict[int, list[int]] = {}
+    for item in records:
+        i = item["id"]
+        found: list[int] = []
+        for name, ids in family_members.get(i, []):
+            gid = get_group("set", "同套装装备 · " + name, ids, i)
+            if gid is not None:
+                found.append(gid)
+        preview = item.get("preview") or {}
+        if preview.get("kind") == "outfit":
+            gid = get_group("outfit", "套装成员", preview["itemIds"], i)
+            if gid is not None:
+                found.append(gid)
+        if i in peers:
+            gid = get_group("same_model", "同模型装备", peers[i], i)
+            if gid is not None:
+                found.append(gid)
+        if found:
+            by_item[i] = found
+    return by_item, groups
 
 
 def build(
@@ -38,8 +105,9 @@ def build(
     *,
     commit: str = "",
     game_version: str | None = None,
+    reference_path: Path | None = None,
 ) -> dict:
-    """Build ``data/{manifest,items,recipes,quests}.json`` from a datamining-cn CSV directory."""
+    """Build ``icexiv.sqlite``, ``profiles/market.json`` and ``manifest.json``."""
     csv_dir = Path(csv_dir)
     output_dir = Path(output_dir)
     item_csv = csv_dir / "Item.csv"
@@ -60,8 +128,17 @@ def build(
         raise ValueError("Item.csv contained no named rows")
     sorted_ids = sorted(raw_by_id)
 
-    # 2. Load lookup tables from CSVs
+    # 2. Load lookup tables and optional editorial reference snapshot (patch ranges & gear sets)
     tables = load_tables(csv_dir, ROOT / "scripts/categories.json")
+    ref_file = reference_path if reference_path is not None else (ROOT / "sources/reference.json")
+    reference = json.loads(ref_file.read_bytes()) if ref_file.is_file() else {}
+    releases = reference.get("releases", {})
+    versions = {
+        i: releases["labels"][label]
+        for first, last, label in releases.get("ranges", [])
+        for i in range(first, last + 1)
+    }
+    families = reference.get("sets", {}).get("groups", [])
 
     # 3. Single pass over items: classify unlocks & enrich each item
     portrait_ids: set[int] = set()
@@ -125,19 +202,34 @@ def build(
 
         items.append(rec)
 
-    items_doc = {
-        "categories": tables.categories,
-        "equipSlots": tables.equip_slots,
-        "jobCategories": tables.job_categories,
-        "jobMembers": tables.job_members,
-        "stains": tables.stains,
-        "items": items,
-    }
+    gear_by_item, gear_groups = _build_gear_groups(items, families)
+    used_csvs = sorted({csv_dir / name for name in USED_CSVS if (csv_dir / name).is_file()})
+    source_files = {p.name: file_sha256(p) for p in used_csvs}
+    resolved_version = game_version or (f"datamining-cn@{commit[:7]}" if commit else "datamining-cn@local")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    items_raw = write_lined_json(output_dir / "items.json", items_doc, list_keys=("items",))
-    recipes_raw = write_lined_json(output_dir / "recipes.json", recipes_doc, map_keys=("books", "byResult"))
+    db_path = output_dir / "icexiv.sqlite"
+    job_category_lookup = {
+        k: {"label": label, "members": tables.job_members.get(k, [])}
+        for k, label in tables.job_categories.items()
+    }
+    with IcexivDbWriter(db_path) as db:
+        db.set_meta("source_kind", "datamining-cn")
+        db.set_meta("source_commit", commit)
+        db.set_meta("game_version", resolved_version)
+        db.set_meta("language", "chs")
+        db.set_meta("source_files_json", compact_json(source_files))
+        db.write_lookup("categories", tables.categories)
+        db.write_lookup("equip_slots", tables.equip_slots)
+        db.write_lookup("job_categories", job_category_lookup)
+        db.write_lookup("stains", tables.stains)
+        db.write_items(items, versions)
+        db.write_recipes(recipes_doc)
+        db.write_gear_groups(gear_groups, gear_by_item)
+        if quests_doc is not None:
+            db.write_quests(quests_doc)
 
+    # Derive the thin browser profile for market.icexiv.top directly from the built dataset.
     market_profile: dict[str, dict] = {}
     for rec in items:
         entry: dict = {"name": rec["name"], "icon": rec["icon"]}
@@ -151,34 +243,35 @@ def build(
     market_tmp.write_bytes(market_raw)
     market_tmp.replace(market_path)
 
+    # Remove legacy multi-JSON outputs if rebuilding in-place.
+    for legacy in ("items.json", "recipes.json", "quests.json", "db/item-routes.json"):
+        (output_dir / legacy).unlink(missing_ok=True)
+
     files_meta = {
-        "items": {"path": "items.json", "sha256": sha256_bytes(items_raw), "bytes": len(items_raw), "count": len(items)},
-        "recipes": {"path": "recipes.json", "sha256": sha256_bytes(recipes_raw), "bytes": len(recipes_raw), "count": len(recipes_doc["byResult"])},
-    }
-    if quests_doc is not None:
-        quests_raw = write_lined_json(output_dir / "quests.json", quests_doc, list_keys=("quests",))
-        files_meta["quests"] = {
-            "path": "quests.json",
-            "sha256": sha256_bytes(quests_raw),
-            "bytes": len(quests_raw),
-            "count": len(quests_doc["quests"]),
-        }
-    files_meta["market"] = {
-        "path": "profiles/market.json",
-        "sha256": sha256_bytes(market_raw),
-        "bytes": len(market_raw),
-        "count": len(market_profile),
+        "database": {
+            "path": "icexiv.sqlite",
+            "sha256": file_sha256(db_path),
+            "bytes": db_path.stat().st_size,
+            "items": len(items),
+            "recipes": len(recipes_doc["byResult"]),
+            "quests": len(quests_doc["quests"]) if quests_doc is not None else 0,
+        },
+        "market": {
+            "path": "profiles/market.json",
+            "sha256": sha256_bytes(market_raw),
+            "bytes": len(market_raw),
+            "count": len(market_profile),
+        },
     }
 
-    used_csvs = sorted({csv_dir / name for name in USED_CSVS if (csv_dir / name).is_file()})
     manifest = {
         "schemaVersion": SCHEMA_VERSION,
         "source": {
             "kind": "datamining-cn",
             "commit": commit,
-            "gameVersion": game_version or (f"datamining-cn@{commit[:7]}" if commit else "datamining-cn@local"),
+            "gameVersion": resolved_version,
             "language": "chs",
-            "files": {p.name: file_sha256(p) for p in used_csvs},
+            "files": source_files,
         },
         "files": files_meta,
     }
@@ -191,7 +284,7 @@ def build(
         f"db-data: wrote {len(items)} items ({preview_count} with preview specs), "
         f"{len(recipes_doc['byResult'])} craftable results"
         + (f", {len(quests_doc['quests'])} quests" if quests_doc is not None else "")
-        + f" -> {output_dir}"
+        + f" -> {db_path}"
     )
     return manifest
 
@@ -240,4 +333,11 @@ def fetch(
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 if (src := tar.extractfile(member)) is not None:
                     dest.write_bytes(src.read())
-        return build(extract_dir, output_dir, commit=commit, game_version=game_version)
+        manifest = build(extract_dir, output_dir, commit=commit, game_version=game_version)
+        import sys
+        scripts_dir = str(ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import audit_item_routes
+        audit_item_routes.audit(extract_dir, data_dir=output_dir)
+        return json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))

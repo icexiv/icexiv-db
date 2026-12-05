@@ -13,6 +13,7 @@ hex = "0.4"
 icexiv-data = { git = "https://github.com/icexiv/icexiv-data.git", rev = "2cfeebe17846ffd6ef5a49ab3d7eb637efc3c310", features = ["local"] }
 image = { version = "0.25", default-features = false, features = ["webp"] }
 indicatif = "0.18"
+rusqlite = { version = "0.34", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
