@@ -1340,6 +1340,45 @@ button:focus-visible, select:focus-visible {
 }
 
 @media (max-width: 720px) {
+  .head {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .head-left {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .title { display: none; }
+  .mode-seg {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+  }
+  .mode-seg button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 8px;
+  }
+  .head-right {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+  .hbtn:not(.icon) {
+    width: 30px;
+    padding: 0;
+  }
+  .hbtn:not(.icon) span {
+    display: none;
+  }
+  .close-btn {
+    font-size: 0;
+  }
+  .close-btn span {
+    display: inline;
+    font-size: 16px;
+  }
   .body {
     grid-template-columns: minmax(0, 1fr);
   }

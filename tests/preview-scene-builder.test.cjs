@@ -207,6 +207,21 @@ test('mount preview auto-attaches resident mount.pap animation when present in V
   assert.equal(riding.scene.entities[1].id, 'rider:0');
 });
 
+test('companion preview auto-attaches resident monster.pap animation when present in VFS', async () => {
+  const {buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
+  const existing = new Set(['chara/monster/m8324/animation/a0001/bt_common/resident/monster.pap']);
+  const source = {exists: async p => existing.has(p)};
+  const {scene} = await buildPreviewScene(
+    {kind: 'companion', itemId: 28624, target: 359, modelChara: [3, 8324, 1, 1]},
+    {mode: 'standalone', race: '1', gender: 0, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {source},
+  );
+  assert.deepEqual(scene.entities[0].asset.animation, {
+    pap: 'chara/monster/m8324/animation/a0001/bt_common/resident/monster.pap',
+    record: 'auto',
+  });
+});
+
 test('emote preview resolves per-actor program preview and falls back on -1 index', async () => {
   const {buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
   const actors = {

@@ -61,12 +61,12 @@ export function charaModelPath(mc) {
 }
 
 const mountPapCache = new WeakMap();
-export async function resolveMountAnimation(source, mc, {signal} = {}) {
+export async function resolveMountAnimation(source, mc, {signal, kind = 'mount'} = {}) {
   if (!source?.exists || !Array.isArray(mc)) return null;
   const [t, m, b] = mc;
-  const kind = t === 2 ? 'demihuman' : 'monster';
+  const charaKind = t === 2 ? 'demihuman' : 'monster';
   const id = (t === 2 ? 'd' : 'm') + String(m).padStart(4, '0');
-  const key = `${kind}/${id}/${b}`;
+  const key = `${charaKind}/${id}/${b}/${kind}`;
   let perSource = mountPapCache.get(source);
   if (!perSource) {
     perSource = new Map();
@@ -74,8 +74,9 @@ export async function resolveMountAnimation(source, mc, {signal} = {}) {
   }
   if (perSource.has(key)) return perSource.get(key);
   const bodies = [...new Set([b || 1, 1])];
+  const papName = kind === 'companion' ? 'monster.pap' : 'mount.pap';
   for (const body of bodies) {
-    const pap = `chara/${kind}/${id}/animation/a${String(body).padStart(4, '0')}/bt_common/resident/mount.pap`;
+    const pap = `chara/${charaKind}/${id}/animation/a${String(body).padStart(4, '0')}/bt_common/resident/${papName}`;
     if (await source.exists(pap, {signal})) {
       const anim = {pap, record: 'auto'};
       perSource.set(key, anim);
@@ -244,10 +245,10 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
   if (mode === 'standalone') {
     const entity = buildStandaloneEntity(spec, stainIds, subIndex);
     if (!entity) throw Error(`不支持的预览类型：${spec.kind}`);
-    if (spec.kind === 'mount') {
+    if (spec.kind === 'mount' || spec.kind === 'companion') {
       const forms = spec.forms ?? [{target: spec.target, modelChara: spec.modelChara}];
       const mc = forms[subIndex]?.modelChara ?? spec.modelChara;
-      const animation = await resolveMountAnimation(source, mc, {signal});
+      const animation = await resolveMountAnimation(source, mc, {signal, kind: spec.kind});
       if (animation) entity.asset = {...entity.asset, animation};
     }
     return {scene: {entities: [entity]}, recommendedPreset: 'full'};

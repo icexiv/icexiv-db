@@ -33,6 +33,8 @@ const SHARED_TABLES: &[&str] = &[
     "chara/base_material/stainingtemplate.stm",
     "chara/base_material/stainingtemplate_gud.stm",
     "chara/xls/charamake/human.cmp",
+    "bgcommon/nature/detail/texture/detail_d_array.tex",
+    "bgcommon/nature/detail/texture/detail_n_array.tex",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -41,6 +43,12 @@ struct ImcConsumer {
     part_bit: u8,
     vfx_template: Option<String>,
     models: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct EstConsumer {
+    race: u16,
+    set: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -57,6 +65,10 @@ enum Work {
         path: String,
         consumers: Vec<ImcConsumer>,
     },
+    Est {
+        path: String,
+        consumers: Vec<EstConsumer>,
+    },
 }
 
 impl Work {
@@ -70,6 +82,9 @@ impl Work {
             }
             Work::Avfx(p) => format!("avfx  {p}"),
             Work::Imc { path, .. } => format!("imc   {path}"),
+            Work::Est { path, consumers } => {
+                format!("est   {path} ({} consumers)", consumers.len())
+            }
         }
     }
 }
@@ -215,6 +230,7 @@ pub async fn extract_vfs(
 fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
     let mut work = Vec::new();
     let mut imc_groups: HashMap<String, HashSet<ImcConsumer>> = HashMap::new();
+    let mut est_groups: HashMap<String, HashSet<EstConsumer>> = HashMap::new();
     let mut has_barding = false;
 
     for &table in SHARED_TABLES {
@@ -229,6 +245,9 @@ fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
     let mut add_imc = |imc: String, consumer: ImcConsumer| {
         imc_groups.entry(imc).or_default().insert(consumer);
     };
+    let mut add_est = |path: String, consumer: EstConsumer| {
+        est_groups.entry(path).or_default().insert(consumer);
+    };
 
     for item in &items.items {
         let Some(preview) = &item.preview else {
@@ -241,11 +260,11 @@ fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
                 model_sub,
             } => {
                 for raw in [*model_main].into_iter().chain(model_sub.iter().copied()) {
-                    seed_equipment(*slot, raw, &mut add_imc);
+                    seed_equipment(*slot, raw, &mut add_imc, &mut add_est);
                 }
             }
             PreviewSpec::Facewear { model } => {
-                seed_equipment(3, *model, &mut add_imc);
+                seed_equipment(3, *model, &mut add_imc, &mut add_est);
             }
             PreviewSpec::Weapon {
                 model_main,
@@ -258,16 +277,34 @@ fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
             PreviewSpec::HeldProp { model_main } => {
                 seed_weapon(*model_main, &mut work, &mut add_imc);
             }
-            PreviewSpec::Mount { model_chara, forms }
-            | PreviewSpec::Companion { model_chara, forms }
-            | PreviewSpec::Ornament { model_chara, forms } => {
+            PreviewSpec::Mount { model_chara, forms } => {
                 let list: Vec<[u32; 4]> = if forms.is_empty() {
                     vec![*model_chara]
                 } else {
                     forms.iter().map(|f| f.model_chara).collect()
                 };
                 for mc in list {
-                    seed_chara(mc, &mut work, &mut add_imc);
+                    seed_chara(mc, &mut work, &mut add_imc, Some("mount.pap"));
+                }
+            }
+            PreviewSpec::Companion { model_chara, forms } => {
+                let list: Vec<[u32; 4]> = if forms.is_empty() {
+                    vec![*model_chara]
+                } else {
+                    forms.iter().map(|f| f.model_chara).collect()
+                };
+                for mc in list {
+                    seed_chara(mc, &mut work, &mut add_imc, Some("monster.pap"));
+                }
+            }
+            PreviewSpec::Ornament { model_chara, forms } => {
+                let list: Vec<[u32; 4]> = if forms.is_empty() {
+                    vec![*model_chara]
+                } else {
+                    forms.iter().map(|f| f.model_chara).collect()
+                };
+                for mc in list {
+                    seed_chara(mc, &mut work, &mut add_imc, None);
                 }
             }
             PreviewSpec::Barding { parts } => {
@@ -386,11 +423,22 @@ fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
             consumers: consumers.into_iter().collect(),
         });
     }
+    for (path, consumers) in est_groups {
+        work.push(Work::Est {
+            path,
+            consumers: consumers.into_iter().collect(),
+        });
+    }
 
     work
 }
 
-fn seed_equipment(slot: u8, raw: u64, add_imc: &mut impl FnMut(String, ImcConsumer)) {
+fn seed_equipment(
+    slot: u8,
+    raw: u64,
+    add_imc: &mut impl FnMut(String, ImcConsumer),
+    add_est: &mut impl FnMut(String, EstConsumer),
+) {
     let id = (raw & 0xFFFF) as u16;
     let variant = ((raw >> 16) & 0xFFFF) as u16;
     if id == 0 {
@@ -424,6 +472,22 @@ fn seed_equipment(slot: u8, raw: u64, add_imc: &mut impl FnMut(String, ImcConsum
             },
         );
     } else {
+        if part == "met" || part == "top" {
+            let table = if part == "met" {
+                "chara/xls/charadb/extra_met.est"
+            } else {
+                "chara/xls/charadb/extra_top.est"
+            };
+            for race in 1u16..=18 {
+                add_est(
+                    table.to_owned(),
+                    EstConsumer {
+                        race: race * 100 + 1,
+                        set: id,
+                    },
+                );
+            }
+        }
         let models = (1u8..=18)
             .map(|r| format!("chara/equipment/e{id:04}/model/c{r:02}01e{id:04}_{part}.mdl"))
             .collect();
@@ -464,13 +528,25 @@ fn seed_weapon(raw: u64, work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, 
     );
 }
 
-fn seed_chara(mc: [u32; 4], work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, ImcConsumer)) {
+fn seed_chara(
+    mc: [u32; 4],
+    work: &mut Vec<Work>,
+    add_imc: &mut impl FnMut(String, ImcConsumer),
+    animation_pap: Option<&str>,
+) {
     let [kind, m, b, v] = mc;
     if m == 0 {
         return;
     }
     let variant = (v as u16).max(1);
     if kind == 2 {
+        if let Some(pap) = animation_pap {
+            for body in [b.max(1), 1] {
+                work.push(Work::Raw(format!(
+                    "chara/demihuman/d{m:04}/animation/a{body:04}/bt_common/resident/{pap}"
+                )));
+            }
+        }
         work.push(Work::Raw(format!(
             "chara/demihuman/d{m:04}/skeleton/base/b0001/skl_d{m:04}b0001.sklb"
         )));
@@ -490,6 +566,13 @@ fn seed_chara(mc: [u32; 4], work: &mut Vec<Work>, add_imc: &mut impl FnMut(Strin
             );
         }
     } else {
+        if let Some(pap) = animation_pap {
+            for body in [b.max(1), 1] {
+                work.push(Work::Raw(format!(
+                    "chara/monster/m{m:04}/animation/a{body:04}/bt_common/resident/{pap}"
+                )));
+            }
+        }
         work.push(Work::Raw(format!(
             "chara/monster/m{m:04}/skeleton/base/b0001/skl_m{m:04}b0001.sklb"
         )));
@@ -507,6 +590,32 @@ fn seed_chara(mc: [u32; 4], work: &mut Vec<Work>, add_imc: &mut impl FnMut(Strin
             },
         );
     }
+}
+
+fn parse_est_table(bytes: &[u8]) -> Result<HashMap<u32, u16>> {
+    anyhow::ensure!(bytes.len() >= 4, "truncated EST table");
+    let count = u32::from_le_bytes(bytes[..4].try_into()?) as usize;
+    anyhow::ensure!(
+        count <= (1 << 20) && bytes.len() == 4 + 6 * count,
+        "invalid EST table length"
+    );
+    let keys = &bytes[4..4 + 4 * count];
+    anyhow::ensure!(
+        keys.chunks_exact(4)
+            .map(|key| u32::from_le_bytes(key.try_into().unwrap()))
+            .is_sorted(),
+        "unordered EST table"
+    );
+    let values = &bytes[4 + 4 * count..];
+    let mut table = HashMap::with_capacity(count);
+    for (i, key) in keys.chunks_exact(4).enumerate() {
+        let key = u32::from_le_bytes(key.try_into()?);
+        let value = u16::from_le_bytes([values[2 * i], values[2 * i + 1]]);
+        if let Some(previous) = table.insert(key, value) {
+            anyhow::ensure!(previous == value, "ambiguous EST entry ({key:#010x})");
+        }
+    }
+    Ok(table)
 }
 
 async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
@@ -709,6 +818,32 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
             Ok(Vec::new())
         }
 
+        Work::Est { path, consumers } => {
+            let path = normalize_game_ref(&path);
+            let Some(bytes) = read_optional(&state.sqpack, &path).await? else {
+                return Ok(Vec::new());
+            };
+            let table = parse_est_table(&bytes)?;
+            state.store_asset(&path, bytes).await?;
+            let (kind, prefix) = if path.ends_with("extra_met.est") {
+                ("met", 'm')
+            } else {
+                ("top", 't')
+            };
+            let mut next = Vec::new();
+            for consumer in consumers {
+                let key = (u32::from(consumer.race) << 16) | u32::from(consumer.set);
+                let Some(id) = table.get(&key).copied().filter(|id| *id != 0) else {
+                    continue;
+                };
+                next.push(Work::Raw(format!(
+                    "chara/human/c{:04}/skeleton/{kind}/{prefix}{id:04}/skl_c{:04}{prefix}{id:04}.sklb",
+                    consumer.race, consumer.race
+                )));
+            }
+            Ok(next)
+        }
+
         Work::Avfx(path) => {
             let path = normalize_game_ref(&path);
             if !path.contains('/') || state.already_stored(&path) {
@@ -736,5 +871,89 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
             state.store_asset(&path, bytes).await?;
             Ok(next)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{ItemRecord, ItemsDoc, PreviewSpec};
+
+    #[test]
+    fn seed_work_publishes_companion_pap_and_equipment_est_consumers() {
+        let items = ItemsDoc {
+            items: vec![
+                ItemRecord {
+                    id: 28624,
+                    icon: None,
+                    portrait: None,
+                    orchestrion: None,
+                    preview: Some(PreviewSpec::Companion {
+                        model_chara: [3, 8324, 1, 1],
+                        forms: vec![],
+                    }),
+                },
+                ItemRecord {
+                    id: 25726,
+                    icon: None,
+                    portrait: None,
+                    orchestrion: None,
+                    preview: Some(PreviewSpec::Equipment {
+                        slot: 3,
+                        model_main: 197003,
+                        model_sub: None,
+                    }),
+                },
+            ],
+        };
+        let work = build_seed_work(&items);
+        assert!(work.contains(&Work::Raw(
+            "chara/monster/m8324/animation/a0001/bt_common/resident/monster.pap".into()
+        )));
+        assert!(work.contains(&Work::Raw(
+            "bgcommon/nature/detail/texture/detail_d_array.tex".into()
+        )));
+        assert!(work.contains(&Work::Raw(
+            "bgcommon/nature/detail/texture/detail_n_array.tex".into()
+        )));
+        let est = work
+            .iter()
+            .find_map(|work| match work {
+                Work::Est { path, consumers }
+                    if path == "chara/xls/charadb/extra_met.est" =>
+                {
+                    Some(consumers)
+                }
+                _ => None,
+            })
+            .expect("extra_met.est consumers");
+        assert!(est.contains(&EstConsumer { race: 201, set: 395 }));
+        assert!(est.contains(&EstConsumer { race: 1401, set: 395 }));
+    }
+
+    #[test]
+    fn est_table_maps_race_and_set_to_exact_partial_id() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&((201u32 << 16) | 395).to_le_bytes());
+        bytes.extend_from_slice(&((1401u32 << 16) | 395).to_le_bytes());
+        bytes.extend_from_slice(&395u16.to_le_bytes());
+        bytes.extend_from_slice(&396u16.to_le_bytes());
+        let table = parse_est_table(&bytes).unwrap();
+        assert_eq!(table[&((201 << 16) | 395)], 395);
+        assert_eq!(table[&((1401 << 16) | 395)], 396);
+        assert_eq!(table.get(&((101 << 16) | 395)), None);
+    }
+
+    #[test]
+    fn est_table_rejects_unordered_or_truncated_input() {
+        let mut unordered = Vec::new();
+        unordered.extend_from_slice(&2u32.to_le_bytes());
+        unordered.extend_from_slice(&2u32.to_le_bytes());
+        unordered.extend_from_slice(&1u32.to_le_bytes());
+        unordered.extend_from_slice(&0u16.to_le_bytes());
+        unordered.extend_from_slice(&0u16.to_le_bytes());
+        assert!(parse_est_table(&unordered).is_err());
+        assert!(parse_est_table(&[1, 0, 0, 0]).is_err());
     }
 }
