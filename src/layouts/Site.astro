@@ -1,12 +1,13 @@
 ---
 import Header from '../components/Header.astro';
+import { latestChangelog } from '../lib/changelog';
 import { items } from '../lib/data';
 import { hasMedia, media } from '../lib/media';
 import { registration, tracker } from '../lib/publication';
-import { siteUrl, siteRoot, type Section } from '../lib/urls';
+import { siteUrl, siteRoot, type SiteSection } from '../lib/urls';
 import '../styles/site.css';
 
-interface Props { title: string; path: string; section?: Section; description?: string }
+interface Props { title: string; path: string; section?: SiteSection; description?: string }
 const { title, path, section, description } = Astro.props;
 const canonical = new URL(path === 'index.html' ? '/' : `/${path}`, Astro.site);
 ---
@@ -31,7 +32,7 @@ const canonical = new URL(path === 'index.html' ? '/' : `/${path}`, Astro.site);
       <footer>
         <p>非官方 FF14 资料站 · 游戏素材与内容权利归各权利方所有。</p>
         <p>国服客户端 {items.source.gameVersion} · 物品、任务与图标</p>
-        <p><a href={siteUrl('docs/renderer.html')}>物品渲染文档</a></p>
+        <p>{latestChangelog && <><a href={latestChangelog.url}>更新日志</a> · </>}<a href={siteUrl('docs/renderer.html')}>物品渲染文档</a></p>
         <Fragment set:html={registration}/>
       </footer>
     </div>

@@ -4,7 +4,9 @@ import { documents } from '../../lib/documents';
 import { registration, tracker } from '../../lib/publication';
 import { siteUrl } from '../../lib/urls';
 export function getStaticPaths() {
-  return Object.keys(documents).map(slug => ({ params: { slug } }));
+  return Object.keys(documents)
+    .filter(slug => !slug.startsWith('changelog/'))
+    .map(slug => ({ params: { slug } }));
 }
 const slug = Astro.params.slug!;
 const doc = documents[slug];

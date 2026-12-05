@@ -35,6 +35,22 @@ bun run dev
 - [`src/pages/`](src/pages/) 定义路由。[构建侧 loader](src/lib/data.ts) 只在 `getStaticPaths()` 中保存 ID 与分片位置，分别缓存最近的物品/任务分片。列表、详情和任务关系都有静态 HTML；浏览器组件在 [`src/client/`](src/client/) 按需增强。
 - [`content/docs/`](content/docs/) 是手写 Notist 文档。《从物品到渲染资源》使用 `builtins.book`，章节顺序、侧栏和前后章链接由 [SUMMARY.md](content/docs/SUMMARY.md) 生成。[文档适配器](scripts/prepare_documents.py)把书页、普通文章片段和相对资源交给 [Astro 文档路由](src/pages/docs/[...slug].astro)。
 
+### 更新日志
+
+在 [`content/docs/changelog/`](content/docs/changelog/) 按日期维护 `YYYY-MM-DD.md`，同一天的变化都写进对应文件。文件使用普通 Notist 文章模板，不加入书籍的 `SUMMARY.md`；Astro 会为每天生成 `/updates/YYYY-MM-DD.html` 详情页，并从最新文件计算顶栏的更新日期。顶栏「更新」按钮打开多篇日志的可滚动列表，每篇直接展示内容预览，超出高度时截断并提供「阅读全文」；详情页左侧用日期侧边栏切换各天日志。无 JavaScript 时，顶栏按钮直接进入最新详情页。
+
+内容只写用户能感知的变化，按 `新增`、`改进`、`修复` 等分节，不展开内部实现细节。修复条目必须写清具体对象和症状；有物品名就写物品名，不要只写「部分物品」或「部分资源」。涉及 GitHub Issue 时使用完整链接；只修了一部分时，要明确写出已修复内容和仍在处理的问题。正文不需要一级标题，页面标题由日期生成。
+
+```notist
+@!(title: "2026-12-05 更新", description: "修复多玛金鱼儿动作缺失，并部分修复雷克兰德御敌兜帽试穿。")
+## 修复
+
+- 修复「多玛金鱼儿」动作缺失的问题（[#2](https://github.com/icexiv/icexiv-db/issues/2)）。
+- 部分修复「雷克兰德御敌兜帽」无法试穿的问题；试穿时与头部模型重叠的问题仍在处理（[#5](https://github.com/icexiv/icexiv-db/issues/5)、[#7](https://github.com/icexiv/icexiv-db/issues/7)）。
+```
+
+涉及 GitHub Issue 时使用完整链接，例如 `[#123](https://github.com/icexiv/icexiv-db/issues/123)`，不要只写 Issue 编号。
+
 ### Notist 的 Vite 接入点
 
 当前无需 Notist Vite 插件。将来可以让显式的 `.md?notist` 导入返回同一份构建侧片段；对 `.not` 库则明确导出的函数、props 和 slots。插件应把 `.not` 导入、`read_json`、组件 JS/CSS 和图片登记为传递依赖，由 Vite 处理监听、重编译和资源 URL。组件注册只在浏览器运行，无交互内容直接输出 HTML。这样可以替换文档适配器，同时保留游戏数据的 loader、公开 URL 和无 JS 正文。

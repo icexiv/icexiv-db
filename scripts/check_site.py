@@ -89,7 +89,10 @@ def verify(output, base, domestic):
     files = {(Path(folder, name).relative_to(output)).as_posix()
              for folder, _, names in os.walk(output) for name in names}
     documents = json.loads((ROOT / "content/.data/documents.json").read_text())
-    expected = {"index.html", *(f"docs/{slug}.html" for slug in documents)}
+    changelog = [slug.removeprefix("changelog/") for slug in documents if slug.startswith("changelog/")]
+    document_routes = [slug for slug in documents if not slug.startswith("changelog/")]
+    expected = {"index.html", *(f"updates/{slug}.html" for slug in changelog),
+                *(f"docs/{slug}.html" for slug in document_routes)}
     asset_path = items["assetPath"]
     index = json.loads((output / asset_path / "index.json").read_bytes())
     assert [row[0] for row in index] == ids

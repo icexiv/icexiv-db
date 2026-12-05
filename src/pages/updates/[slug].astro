@@ -1,0 +1,42 @@
+---
+import Site from '../../layouts/Site.astro';
+import { changelog, changelogAssetUrl, formatChangelogDate, type ChangelogEntry } from '../../lib/changelog';
+
+export function getStaticPaths() {
+  return changelog.map(entry => ({ params: { slug: entry.slug }, props: { entry } }));
+}
+
+interface Props { entry: ChangelogEntry }
+const { entry } = Astro.props;
+const highlight = changelogAssetUrl(entry.highlight);
+const components = changelogAssetUrl(entry.components);
+---
+
+<Site title={entry.title} description={entry.description} path={`updates/${entry.slug}.html`} section="updates">
+  <Fragment slot="head">
+    {highlight && <link rel="stylesheet" href={highlight}/>}
+  </Fragment>
+  <main class="update-detail">
+    <div class="update-detail-layout">
+      <aside class="update-sidebar" aria-label="更新日志日期">
+        <h2>更新日志</h2>
+        <ol>
+          {changelog.map(item => (
+            <li>
+              <a href={item.url} aria-current={item.slug === entry.slug ? 'page' : undefined} title={item.description || undefined}>
+                <time datetime={item.date}>{item.date}</time>
+              </a>
+            </li>
+          ))}
+        </ol>
+      </aside>
+      <section class="update-detail-main">
+        <header class="update-detail-header">
+          <h1>{formatChangelogDate(entry.date)}更新</h1>
+        </header>
+        <article class="docs-reader" set:html={entry.html}/>
+        {components && <script is:inline type="module" src={components}></script>}
+      </section>
+    </div>
+  </main>
+</Site>

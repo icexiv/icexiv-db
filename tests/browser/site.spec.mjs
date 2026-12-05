@@ -22,6 +22,49 @@ test.describe('without JavaScript', () => {
     await page.locator('.quest-graph-head a').click();
     await expect(page.locator('#q65537')).toHaveText('招募冒险者');
   });
+
+  test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
+    await page.goto('index.html');
+    const trigger = page.locator('.changelog-trigger');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-05.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-05');
+    await trigger.click();
+    await expect(page).toHaveURL(new URL('updates/2026-12-05.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 5 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-05');
+    const sidebarList = page.locator('.update-sidebar ol');
+    await expect(sidebarList.locator('a')).toHaveCount(11);
+    expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('改进');
+    await expect(page.locator('.update-detail article')).toContainText('同步最新国服物品与任务数据');
+    await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
+  });
+});
+
+test('the header changelog dialog shows a scrollable list with truncated previews', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('index.html');
+  const trigger = page.locator('.changelog-trigger');
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: '更新日志' });
+  await expect(dialog).toBeVisible();
+  const entries = dialog.locator('.changelog-dialog-entry');
+  await expect(entries).toHaveCount(11);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-05');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('同步最新国服物品与任务数据');
+  await expect(entries.first().locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(3).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-05.html', baseURL).pathname);
+  const body = dialog.locator('.changelog-dialog-body');
+  await expect(body).toHaveCSS('overflow-y', 'auto');
+  expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  expect(await body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await trigger.click();
+  await entries.first().locator('.changelog-dialog-more').click();
+  await expect(page).toHaveURL(new URL('updates/2026-12-05.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {

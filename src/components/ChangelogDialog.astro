@@ -1,0 +1,74 @@
+---
+import { changelog } from '../lib/changelog';
+
+const entries = changelog;
+const latestDate = entries[0]?.date.slice(5);
+---
+
+{entries.length > 0 && (
+  <>
+    <a class="changelog-trigger" href={entries[0].url} data-changelog-trigger
+      aria-haspopup="dialog" aria-controls="changelog-dialog"
+      aria-label={`更新日志，最近更新于 ${entries[0].date}`}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>
+      </svg>
+      <span>更新</span>
+      {latestDate && <span class="changelog-trigger-date">{latestDate}</span>}
+    </a>
+
+    <dialog id="changelog-dialog" class="changelog-dialog" aria-labelledby="changelog-dialog-title">
+      <header class="changelog-dialog-header">
+        <div>
+          <p class="changelog-dialog-kicker">{entries.length} 篇更新</p>
+          <h2 id="changelog-dialog-title">更新日志</h2>
+        </div>
+        <button type="button" class="changelog-dialog-close" data-changelog-close aria-label="关闭更新日志">×</button>
+      </header>
+      <div class="changelog-dialog-body">
+        <ol class="changelog-dialog-list">
+          {entries.map(entry => (
+            <li class="changelog-dialog-entry">
+              <time datetime={entry.date}>{entry.date}</time>
+              <div class="changelog-dialog-preview docs-reader" data-changelog-preview set:html={entry.html}/>
+              <a class="changelog-dialog-more" href={entry.url}>阅读全文 →</a>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </dialog>
+  </>
+)}
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('#changelog-dialog');
+  const trigger = document.querySelector<HTMLAnchorElement>('[data-changelog-trigger]');
+  const close = document.querySelector<HTMLButtonElement>('[data-changelog-close]');
+  const previews = [...document.querySelectorAll<HTMLElement>('[data-changelog-preview]')];
+
+  function updateTruncation() {
+    if (!dialog?.open) return;
+    for (const preview of previews) {
+      preview.classList.toggle('is-truncated', preview.scrollHeight > preview.clientHeight + 1);
+    }
+  }
+
+  if (dialog && trigger) {
+    trigger.addEventListener('click', event => {
+      if (typeof dialog.showModal !== 'function') return;
+      event.preventDefault();
+      if (!dialog.open) dialog.showModal();
+      requestAnimationFrame(updateTruncation);
+    });
+    dialog.addEventListener('toggle', () => requestAnimationFrame(updateTruncation));
+    window.addEventListener('resize', updateTruncation);
+  }
+  close?.addEventListener('click', () => dialog?.close());
+  dialog?.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+      dialog.close();
+    }
+  });
+</script>
