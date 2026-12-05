@@ -93,7 +93,7 @@ def _same_model_peers(records):
 
 
 def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
-    data_dir = input_path or (root / "data")
+    data_dir = input_path or (root / "cdn/data")
     manifest, items_doc, recipes, digest = load_data(data_dir, root=root)
     records = items_doc["items"]
     categories = items_doc.get("categories") or CATEGORIES

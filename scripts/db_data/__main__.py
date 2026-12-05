@@ -15,16 +15,16 @@ def main(argv: list[str] | None = None) -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_build = sub.add_parser("build", help="Build data/ from a local datamining-cn CSV directory")
+    p_build = sub.add_parser("build", help="Build cdn/data/ from a local datamining-cn CSV directory")
     p_build.add_argument("csv_dir", type=Path)
-    p_build.add_argument("--output", type=Path, default=ROOT / "data")
+    p_build.add_argument("--output", type=Path, default=ROOT / "cdn/data")
     p_build.add_argument("--commit", default="")
     p_build.add_argument("--game-version")
 
-    p_fetch = sub.add_parser("fetch", help="Download datamining-cn CSVs and build data/")
+    p_fetch = sub.add_parser("fetch", help="Download datamining-cn CSVs and build cdn/data/")
     p_fetch.add_argument("--repo", default=DEFAULT_REPO)
     p_fetch.add_argument("--commit", default="")
-    p_fetch.add_argument("--output", type=Path, default=ROOT / "data")
+    p_fetch.add_argument("--output", type=Path, default=ROOT / "cdn/data")
     p_fetch.add_argument("--game-version")
 
     args = parser.parse_args(argv)

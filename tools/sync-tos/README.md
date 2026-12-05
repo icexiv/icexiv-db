@@ -1,6 +1,6 @@
 # sync-tos
 
-将 `game-assets/{blobs,index,icons,portraits,orchestrion,manifest.json}` 增量同步到火山引擎 TOS，使用 S3 Signature V4。在仓库根目录执行：
+将 `cdn/assets/{blobs,index,icons,portraits,orchestrion,manifest.json}` 增量同步到火山引擎 TOS（默认前缀 `assets/`），使用 S3 Signature V4。在仓库根目录执行：
 
 ```sh
 just sync-tos
@@ -11,7 +11,7 @@ just sync-tos --kinds icons portraits
 just sync-tos --only icons/44259.webp
 ```
 
-`just sync-tos` 使用 workspace 的 release 构建；也可 `cargo build --release --locked -p sync-tos` 后直接运行 `target/release/sync-tos`。默认从当前目录读取 `.env` 和 `game-assets/`，可用 `--assets-dir` 指定资源目录。环境中已有的变量优先于 `.env`。
+`just sync-tos` 使用 workspace 的 release 构建；也可 `cargo build --release --locked -p sync-tos` 后直接运行 `target/release/sync-tos`。默认从当前目录读取 `.env` 和 `cdn/assets/`，可用 `--assets-dir` 指定资源目录。环境中已有的变量优先于 `.env`。
 
 ## 配置
 
@@ -22,7 +22,7 @@ just sync-tos --only icons/44259.webp
 | `TOS_ACCESS_KEY` | 访问密钥 ID，回退到 `AWS_ACCESS_KEY_ID` |
 | `TOS_SECRET_KEY` | 访问密钥，回退到 `AWS_SECRET_ACCESS_KEY` |
 | `TOS_ENDPOINT` | 默认 `tos-s3-{TOS_REGION}.volces.com`；接受带桶名前缀的域名、HTTP(S) origin 和端口 |
-| `TOS_PREFIX` | 普通同步的远端路径前缀，默认空 |
+| `TOS_PREFIX` | 普通同步的远端路径前缀，默认 `assets`（设为空字符串可同步至桶根目录） |
 | `RUST_LOG` | 日志过滤，默认 `info`；例如 `sync_tos=debug` 查看逐文件准备与上传耗时 |
 
 `--dry-run` 列举远端并计算差异，不执行写操作。`--offline-dry-run` 完全不连接网络，也不需要凭据；此时无法判断远端跳过情况。`--only` 强制上传指定的相对路径，不列举远端。
@@ -37,7 +37,7 @@ just sync-tos --only icons/44259.webp
 | `index/*.json`（含子目录） | gzip，level 6，mtime 0 | `application/json; charset=utf-8` | `public, max-age=31536000, immutable` | 远端 key 已存在 |
 | `icons/*.webp`、`portraits/*.webp` | 原始字节 | `image/webp` | `public, max-age=604800` | ETag 为传输字节的 MD5，且长度相同 |
 | `orchestrion/*.mp3` | 原始字节，保留 HTTP Range | `audio/mpeg` | `public, max-age=604800` | ETag 为传输字节的 MD5，且长度相同 |
-| `manifest.json` | gzip，level 6，mtime 0 | `application/json; charset=utf-8` | `public, max-age=300` | ETag 为传输字节的 MD5，且长度相同 |
+| `manifest.json` | gzip，level 6，mtime 0 | `application/json; charset=utf-8` | `no-cache` | ETag 为传输字节的 MD5，且长度相同 |
 
 默认 gzip 前缀是 `blobs/`、`index/` 与 `manifest.json`。可用重复的 `--gzip-prefix PREFIX` 覆盖，或用 `--no-gzip` 全部关闭。已有不可变对象仍会按 key 跳过；切换压缩设置不会重写它们，必要时用 `--only` 显式重传。
 

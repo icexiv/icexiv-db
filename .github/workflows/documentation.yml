@@ -59,6 +59,8 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
+      - name: Sync the latest DB dataset from CDN
+        run: python3 scripts/fetch_data.py --sync
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -77,7 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SDK_TAG: ${{ vars.RENDERER_RELEASE_TAG || 'dev-build' }}
-          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || '2f9066b5b8ad92814795df7e75eaf6eef61813fd231c8867c806b63d3d310fce' }}
+          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || '05e5958c7194885a03d675d3287436f43a0217fd79d30d6f0ad3767c3454ad96' }}
         run: |
           gh release download "$SDK_TAG" --repo icexiv/icexiv-renderer \
             --pattern icexiv-renderer-web.tgz --dir "$RUNNER_TEMP"

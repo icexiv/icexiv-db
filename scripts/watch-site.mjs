@@ -25,13 +25,13 @@ export function watchSiteInputs() {
           res.end();
         });
         let timer, rebuildData = false;
-        server.watcher.add(['content/docs', 'data', 'sources/reference.json', 'Notist.toml', 'scripts', 'static/item-routes.json.gz']
+        server.watcher.add(['content/docs', 'cdn/data', 'sources/reference.json', 'Notist.toml', 'scripts']
           .map(path => resolve(path)));
         server.watcher.on('all', (event, path) => {
           if (!['add', 'change', 'unlink'].includes(event)) return;
           const file = relative(process.cwd(), path).replaceAll('\\', '/');
-          const data = /^(data\/.*\.json|sources\/reference\.json|scripts\/(?:prepare|export_loader|recipe_data|quest_data)\.py|scripts\/categories\.json)$/.test(file);
-          const docs = /^(content\/docs\/|scripts\/document-templates\/|Notist\.toml$|scripts\/(?:prepare_documents|item_preview_flow)\.py$|static\/item-routes\.json\.gz$)/.test(file);
+          const data = /^(cdn\/data\/(?:manifest|items|recipes|quests)\.json|sources\/reference\.json|scripts\/(?:prepare|export_loader|recipe_data|quest_data)\.py|scripts\/categories\.json)$/.test(file);
+          const docs = /^(content\/docs\/|scripts\/document-templates\/|Notist\.toml$|scripts\/(?:prepare_documents|item_preview_flow)\.py$|cdn\/data\/db\/item-routes\.json$)/.test(file);
           if (!data && !docs) return;
           rebuildData ||= data;
           clearTimeout(timer);
@@ -39,7 +39,9 @@ export function watchSiteInputs() {
             const refresh = rebuildData;
             rebuildData = false;
             try {
-              if (refresh) execFileSync('python3', ['scripts/items.py', 'prepare'], { stdio: 'inherit' });
+              if (refresh) {
+                execFileSync('python3', ['scripts/items.py', 'prepare'], { stdio: 'inherit' });
+              }
               execFileSync('python3', ['scripts/prepare_documents.py'], { stdio: 'inherit' });
               await server.restart();
             } catch (error) {

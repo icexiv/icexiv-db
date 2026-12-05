@@ -13,7 +13,11 @@ class MediaTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.assertFalse(Media(root, "disabled").enabled)
-            for source, base in [("local", "http://127.0.0.1:8015"), ("https://cdn.example/db", "https://cdn.example/db")]:
+            for source, base in [
+                ("local", "http://127.0.0.1:8015/assets"),
+                ("prod", "https://cdn.icexiv.top/assets"),
+                ("https://cdn.example/db", "https://cdn.example/db"),
+            ]:
                 media = Media(root, source)
                 self.assertEqual(media.bases["manifest"], base + "/manifest.json")
                 for kind in ("icons", "portraits", "orchestrion", "index", "blobs"):

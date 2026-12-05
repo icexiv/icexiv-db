@@ -36,13 +36,13 @@ def prepared_catalog():
 
 
 def prepare(input_path=None):
-    return _prepare.prepare(input_path or (ROOT / "data"), root=ROOT, emit_json=write_json)
+    return _prepare.prepare(input_path or (ROOT / "cdn/data"), root=ROOT, emit_json=write_json)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare"])
-    parser.add_argument("--input", type=Path, default=ROOT / "data")
+    parser.add_argument("--input", type=Path, default=ROOT / "cdn/data")
     args = parser.parse_args()
     prepare(args.input)
 

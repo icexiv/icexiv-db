@@ -79,11 +79,11 @@ test('createVfsSource traverses B+Tree nodes, verifies paths, and throws NotFoun
   );
 });
 
-test('createVfsSource + game-tables work end-to-end against real local game-assets/manifest.json + B+Tree', async t => {
-  const assetsDir = process.env.GAME_ASSETS_DIR || path.join(ROOT, 'game-assets');
+test('createVfsSource + game-tables work end-to-end against real local cdn/assets/manifest.json + B+Tree', async t => {
+  const assetsDir = process.env.GAME_ASSETS_DIR || path.join(ROOT, 'cdn', 'assets');
   const manifestPath = path.join(assetsDir, 'manifest.json');
   if (!fs.existsSync(manifestPath) || !fs.existsSync(path.join(assetsDir, 'index'))) {
-    t.skip('local game-assets/manifest.json not present');
+    t.skip('local cdn/assets/manifest.json not present');
     return;
   }
   const {createVfsSource} = await import(pathToFileURL(path.join(ROOT, 'src/client/vfs-source.js')).href);

@@ -31,7 +31,7 @@ impl Kind {
     about = "Sync game assets to Volcengine TOS (S3 Signature V4)"
 )]
 pub struct Args {
-    #[arg(long, default_value = "game-assets")]
+    #[arg(long, default_value = "cdn/assets")]
     pub assets_dir: PathBuf,
     #[arg(long, num_args = 1.., value_enum,
         default_values = ["blobs", "index", "icons", "portraits", "orchestrion", "manifest"],

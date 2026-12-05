@@ -92,7 +92,7 @@ test('the routing Sankey accounts for every published item and preview kind', as
     outgoing.set(from, (outgoing.get(from) ?? 0) + count);
   }
 
-  const { items } = JSON.parse(await readFile(new URL('../../data/items.json', import.meta.url), 'utf8'));
+  const { items } = JSON.parse(await readFile(new URL('../../cdn/data/items.json', import.meta.url), 'utf8'));
   expect([...outgoing.keys()].filter(name => !incoming.has(name))).toEqual(['Items']);
   expect(outgoing.get('Items')).toBe(items.length);
   for (const [name, count] of incoming) {

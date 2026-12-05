@@ -38,20 +38,20 @@ PROFILES = {
         "manifest": "",
     },
     "local": {
-        "icons": f"http://127.0.0.1:{PORT}/icons",
-        "portraits": f"http://127.0.0.1:{PORT}/portraits",
-        "orchestrion": f"http://127.0.0.1:{PORT}/orchestrion",
-        "index": f"http://127.0.0.1:{PORT}/index",
-        "blobs": f"http://127.0.0.1:{PORT}/blobs",
-        "manifest": f"http://127.0.0.1:{PORT}/manifest.json",
+        "icons": f"http://127.0.0.1:{PORT}/assets/icons",
+        "portraits": f"http://127.0.0.1:{PORT}/assets/portraits",
+        "orchestrion": f"http://127.0.0.1:{PORT}/assets/orchestrion",
+        "index": f"http://127.0.0.1:{PORT}/assets/index",
+        "blobs": f"http://127.0.0.1:{PORT}/assets/blobs",
+        "manifest": f"http://127.0.0.1:{PORT}/assets/manifest.json",
     },
     "prod": {
-        "icons": f"{CDN_ORIGIN}/icons",
-        "portraits": f"{CDN_ORIGIN}/portraits",
-        "orchestrion": f"{CDN_ORIGIN}/orchestrion",
-        "index": f"{CDN_ORIGIN}/index",
-        "blobs": f"{CDN_ORIGIN}/blobs",
-        "manifest": f"{CDN_ORIGIN}/manifest.json",
+        "icons": f"{CDN_ORIGIN}/assets/icons",
+        "portraits": f"{CDN_ORIGIN}/assets/portraits",
+        "orchestrion": f"{CDN_ORIGIN}/assets/orchestrion",
+        "index": f"{CDN_ORIGIN}/assets/index",
+        "blobs": f"{CDN_ORIGIN}/assets/blobs",
+        "manifest": f"{CDN_ORIGIN}/assets/manifest.json",
     },
 }
 
@@ -141,7 +141,7 @@ def _validate_base_url(raw):
 class Media:
     def __init__(self, root, source=None, *, overrides=None):
         self.root = Path(root)
-        self.files = self.root / "game-assets"
+        self.files = self.root / "cdn/assets"
 
         raw_source = source if source is not None else os.getenv("GAME_ASSETS_SOURCE")
         if raw_source is None or raw_source == "":
@@ -169,7 +169,7 @@ class Media:
                     for kind in ASSET_KINDS
                 }
             else:
-                self.base = f"http://127.0.0.1:{PORT}"
+                self.base = f"http://127.0.0.1:{PORT}/assets"
                 defaults = dict(PROFILES["local"])
         elif lowered in PROFILES:
             self.mode = lowered

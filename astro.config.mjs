@@ -12,7 +12,7 @@ const targets = {
 const target = process.env.SITE_TARGET || 'local';
 if (!Object.hasOwn(targets, target)) throw Error(`Unknown SITE_TARGET: ${target}`);
 // A publication never implicitly points at a local SqPack export merely
-// because the developer building it has game-assets/ on disk.
+// because the developer building it has cdn/assets/ on disk.
 const mediaEnv = { ...process.env };
 if (target !== 'local' && !mediaEnv.GAME_ASSETS_SOURCE && !mediaEnv.GAME_ASSET_CDN_ROOT) mediaEnv.GAME_ASSETS_SOURCE = 'disabled';
 const { bases: media, previewSdk } = JSON.parse(execFileSync('python3', ['scripts/media.py', 'config'], { encoding: 'utf8', env: mediaEnv }));
@@ -38,7 +38,7 @@ export default defineConfig({
   outDir: `./dist/${target}`,
   build: { format: 'preserve', concurrency: 1, inlineStylesheets: 'never' },
   vite: {
-    server: { watch: { ignored: ['game-assets', 'target', 'dist', 'notist-output', 'content/.data', 'static/generated']
+    server: { watch: { ignored: ['cdn/assets', 'target', 'dist', 'notist-output', 'content/.data', 'static/generated']
       .map(dir => resolve(dir) + '/**') } },
     define: {
       __MEDIA_BASES__: JSON.stringify(media),

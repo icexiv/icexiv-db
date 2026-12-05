@@ -18,4 +18,4 @@ select = false
 
 [site.extensions.item-preview-flow]
 command = ["python3", "scripts/item_preview_flow.py"]
-watch = ["scripts/item_preview_flow.py", "static/item-routes.json.gz"]
+watch = ["scripts/item_preview_flow.py", "cdn/data/db/item-routes.json"]

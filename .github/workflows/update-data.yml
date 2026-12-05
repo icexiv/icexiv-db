@@ -13,7 +13,7 @@ on:
         default: ''
 
 permissions:
-  contents: write
+  contents: read
   actions: write
 
 jobs:
@@ -31,24 +31,21 @@ jobs:
           ref: ${{ github.event.inputs.commit || vars.DATAMINING_COMMIT || '' }}
           path: inputs/datamining-cn
           persist-credentials: false
-      - name: Build and verify item routes from the same revision
+      - name: Build and verify the dataset and item routes
         run: |
           commit="$(git -C inputs/datamining-cn rev-parse HEAD)"
-          python3 -m scripts.db_data build inputs/datamining-cn --commit "$commit" --output data
-          python3 scripts/audit_item_routes.py --csv-dir inputs/datamining-cn
-      - name: Commit the data and route snapshot if changed
+          python3 -m scripts.db_data build inputs/datamining-cn --commit "$commit" --output cdn/data
+          python3 scripts/audit_item_routes.py --csv-dir inputs/datamining-cn --data-dir cdn/data
+      - name: Publish the dataset to TOS /data/*
+        id: publish
+        env:
+          TOS_BUCKET: icexiv
+          TOS_REGION: cn-beijing
+          TOS_ACCESS_KEY: ${{ secrets.TOS_ACCESS_KEY }}
+          TOS_SECRET_KEY: ${{ secrets.TOS_SECRET_KEY }}
+        run: python3 scripts/publish_data.py --data-dir cdn/data --github-output
+      - name: Trigger DB website build if dataset changed
+        if: steps.publish.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if git diff --quiet -- data/ static/item-routes.json.gz; then
-            echo "Data and route snapshot unchanged; skipping commit"
-            exit 0
-          fi
-          SHORT="$(python3 -c 'import json; print(json.load(open("data/manifest.json"))["source"]["commit"][:7])')"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/ static/item-routes.json.gz
-          git commit -m "data: sync datamining-cn@${SHORT}"
-          git push
-          # Pushes made with GITHUB_TOKEN do not start the push workflow.
-          gh workflow run documentation.yml --ref "$GITHUB_REF_NAME"
+        run: gh workflow run documentation.yml --ref "$GITHUB_REF_NAME"

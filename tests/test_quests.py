@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class QuestSnapshotTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.snapshot = json.loads((ROOT / "data/quests.json").read_text(encoding="utf-8"))
+        cls.snapshot = json.loads((ROOT / "cdn/data/quests.json").read_text(encoding="utf-8"))
         cls.quests = {quest["id"]: quest for quest in cls.snapshot["quests"]}
 
     def test_source_shape(self):

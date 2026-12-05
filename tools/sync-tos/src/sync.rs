@@ -130,7 +130,7 @@ pub async fn run(args: Args, ui: &Ui) -> Result<()> {
     }
 
     let gzip_prefixes = args.gzip_prefixes();
-    let prefix = env::var("TOS_PREFIX").unwrap_or_default();
+    let prefix = env::var("TOS_PREFIX").unwrap_or_else(|_| "assets".to_owned());
     let prefix = prefix.trim_matches('/');
     if !prefix.is_empty() {
         asset::validate_key(prefix)?;

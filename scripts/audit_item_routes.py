@@ -78,15 +78,17 @@ def source_fields(raw, action_id, action, item):
     return fields
 
 
-def audit(csv_dir, output):
-    manifest = json.loads((ROOT / "data/manifest.json").read_bytes())
+def audit(csv_dir, output, data_dir=None):
+    data_dir = Path(data_dir) if data_dir is not None else (ROOT / "cdn/data")
+    manifest_path = data_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
     source = manifest["source"]
     hashes = checked_sheet_hashes(csv_dir, source)
     catalog = manifest["files"]["items"]
-    items_path = ROOT / "data" / catalog["path"]
+    items_path = data_dir / catalog["path"]
     items_hash = file_sha256(items_path)
     if items_hash != catalog["sha256"]:
-        raise ValueError("items.json: SHA-256 differs from data/manifest.json")
+        raise ValueError("items.json: SHA-256 differs from manifest.json")
     published = {}
     for item in json.loads(items_path.read_bytes())["items"]:
         if item["id"] in published:
@@ -143,17 +145,46 @@ def audit(csv_dir, output):
         "rows": ordered,
     }
     output.parent.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode()
-    with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
-        name = Path(tmp.name)
-        try:
-            with gzip.GzipFile(filename="", fileobj=tmp, mode="wb", mtime=0) as gz:
-                gz.write(data)
-            tmp.flush()
-            name.chmod(0o644)
-            name.replace(output)
-        finally:
-            name.unlink(missing_ok=True)
+    data = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    payload = data
+    if output.suffix == ".gz":
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
+            name = Path(tmp.name)
+            try:
+                with gzip.GzipFile(filename="", fileobj=tmp, mode="wb", mtime=0) as gz:
+                    gz.write(data)
+                tmp.flush()
+                name.chmod(0o644)
+                name.replace(output)
+            finally:
+                name.unlink(missing_ok=True)
+        payload = output.read_bytes()
+    else:
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
+            name = Path(tmp.name)
+            try:
+                tmp.write(data)
+                tmp.flush()
+                name.chmod(0o644)
+                name.replace(output)
+            finally:
+                name.unlink(missing_ok=True)
+
+    try:
+        rel = output.resolve().relative_to(data_dir.resolve()).as_posix()
+    except ValueError:
+        rel = None
+    if rel is not None:
+        manifest["files"]["itemRoutes"] = {
+            "path": rel,
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "bytes": len(payload),
+            "count": len(ordered),
+        }
+        tmp_manifest = manifest_path.with_suffix(".json.tmp")
+        tmp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp_manifest.replace(manifest_path)
+
     mismatches = sum(row["check"] == "mismatch" for row in ordered)
     statuses = Counter(row["semantic"]["status"] for row in ordered if row.get("semantic"))
     print(f"{len(ordered)} items, {sum(row['preview'] is not None for row in ordered)} previews, "
@@ -162,10 +193,14 @@ def audit(csv_dir, output):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Writes a deterministic gzip snapshot. "
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Writes a deterministic JSON snapshot. "
                                      "Exit 1 means the replay or an independent target check differs.")
     parser.add_argument("--csv-dir", required=True, type=Path,
-                        help="datamining-cn CSV checkout at the commit in data/manifest.json")
-    parser.add_argument("--output", type=Path, default=ROOT / "static/item-routes.json.gz")
+                        help="datamining-cn CSV checkout at the commit in cdn/data/manifest.json")
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "cdn/data",
+                        help="CDN data directory containing manifest.json and items.json")
+    parser.add_argument("--output", type=Path, default=None,
+                        help="Output path (defaults to <data-dir>/db/item-routes.json)")
     args = parser.parse_args()
-    raise SystemExit(audit(args.csv_dir, args.output))
+    output = args.output if args.output is not None else (args.data_dir / "db/item-routes.json")
+    raise SystemExit(audit(args.csv_dir, output, data_dir=args.data_dir))

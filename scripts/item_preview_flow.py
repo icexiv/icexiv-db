@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 
-SNAPSHOT = Path(__file__).resolve().parents[1] / "static/item-routes.json.gz"
+SNAPSHOT = Path(__file__).resolve().parents[1] / "cdn/data/db/item-routes.json"
 
 # Diagram order. Keep the non-3D unlocks above equipment so Pele lays out
 # the unmatched terminal at the bottom of the first branch column.
@@ -82,7 +82,11 @@ if __name__ == "__main__":
         request = json.loads(line)
         reply = {"version": request["version"], "event": request["event"]}
         if request["event"] == "before_compile":
-            with gzip.open(SNAPSHOT, "rt", encoding="utf-8") as snapshot:
-                source = sankey(json.load(snapshot)["rows"])
+            if SNAPSHOT.suffix == ".gz":
+                with gzip.open(SNAPSHOT, "rt", encoding="utf-8") as snapshot:
+                    rows = json.load(snapshot)["rows"]
+            else:
+                rows = json.loads(SNAPSHOT.read_text(encoding="utf-8"))["rows"]
+            source = sankey(rows)
             reply["data_files"] = {**request["data_files"], "_data/item-preview.sankey": source}
         print(json.dumps(reply, ensure_ascii=False), flush=True)

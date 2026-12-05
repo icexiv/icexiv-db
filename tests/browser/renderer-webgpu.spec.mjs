@@ -6,11 +6,12 @@ import { resolve } from 'node:path';
 // Replay the CDN bytes locally; exercise the actual worker/WASM and loadScene.
 test('a combined-slot robe loads a real scene from B+Tree bytes', async ({ page }) => {
   test.setTimeout(90000);
-  const root = resolve(process.env.GAME_ASSETS_DIR || 'game-assets');
-  expect(existsSync(resolve(root, 'manifest.json')), 'local game-assets/manifest.json').toBe(true);
+  const root = resolve(process.env.GAME_ASSETS_DIR || 'cdn/assets');
+  expect(existsSync(resolve(root, 'manifest.json')), 'local cdn/assets/manifest.json').toBe(true);
   const reads = new Set();
-  await page.route('https://cdn.icexiv.top/**', async route => {
-    const path = new URL(route.request().url()).pathname;
+  await page.route('https://cdn.icexiv.top/assets/**', async route => {
+    const rawPath = new URL(route.request().url()).pathname;
+    const path = rawPath.replace(/^\/assets/, '');
     const headers = { 'Access-Control-Allow-Origin': '*' };
     const file = resolve(root, '.' + path);
     if (!/^\/(manifest\.json|(?:icons|index|blobs)\/[a-z0-9./]+)$/.test(path) || path.includes('..') || !existsSync(file)) {

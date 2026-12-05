@@ -145,7 +145,7 @@ fn success(output: Output) -> String {
 }
 
 fn write(root: &Path, key: &str, bytes: &[u8]) {
-    let path = root.join("game-assets").join(key);
+    let path = root.join("cdn/assets").join(key);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, bytes).unwrap();
 }
@@ -320,7 +320,7 @@ fn fatal_blob_failure_prevents_index_publication() {
     let requests = server.requests.lock().unwrap();
     let puts: Vec<_> = requests.iter().filter(|r| r.method == "PUT").collect();
     assert_eq!(puts.len(), 1); // 403 is terminal; no retry and no index upload.
-    assert_eq!(puts[0].target, "/blobs/ab/payload");
+    assert_eq!(puts[0].target, "/assets/blobs/ab/payload");
 }
 
 #[test]

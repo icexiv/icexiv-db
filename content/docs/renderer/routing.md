@@ -137,6 +137,6 @@ DB 按 `Emote.UnlockLink = ItemAction.Data[0]` 找到该教材解锁的全部动
 
 取 `Item.csv` 中 ID 非零且有名称的全部物品。**规则重算**比对 DB 构建代码生成的预览配方、解锁分类与 `items.json`。**原表目标核对**按上述游戏表关联和迁移配对，逐件比对预览分支和目标。教材分别核对可选动作与附属变体，套装核对全部成员 ID。点开物品可查看依据。模型、材质和动作播放另按场景实测。
 
-#item_routes.table("../../item-routes.json.gz")
+#item_routes.table("../item-routes.json.gz")
 
-复测时，在 DB 仓库运行 `python3 scripts/audit_item_routes.py --csv-dir /path/to/datamining-cn`。CSV 提交取自 `data/manifest.json`，生成的快照记录输入表和物品库的摘要。编译文档时，Notist 扩展 `item-preview-flow` 读取这份快照，将桑基图源码注入虚拟文件 `_data/item-preview.sankey`。
+复测时，在 DB 仓库运行 `python3 scripts/audit_item_routes.py --csv-dir /path/to/datamining-cn`。CSV 提交取自 `cdn/data/manifest.json`，生成的快照写入 `cdn/data/db/item-routes.json` 并记录输入表和物品库的摘要。编译文档时，Notist 扩展 `item-preview-flow` 读取这份快照，将桑基图源码注入虚拟文件 `_data/item-preview.sankey`。

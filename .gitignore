@@ -15,9 +15,8 @@
 /audit/
 /content/.data/
 /static/generated/
+/cdn/
 /static/model-sdk/
 __pycache__/
 /.shadow/cache/
 /.shadow/tmp/
-
-/game-assets/**

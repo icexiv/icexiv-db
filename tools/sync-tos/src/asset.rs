@@ -17,7 +17,7 @@ use crate::args::Args;
 
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
 const MEDIA_CACHE: &str = "public, max-age=604800";
-const MANIFEST_CACHE: &str = "public, max-age=300";
+const MANIFEST_CACHE: &str = "no-cache";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy {

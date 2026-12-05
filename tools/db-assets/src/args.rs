@@ -67,11 +67,11 @@ pub struct ExtractArgs {
     pub game: PathBuf,
 
     /// Directory containing items.json and quests.json
-    #[arg(long, default_value = "data")]
+    #[arg(long, default_value = "cdn/data")]
     pub data: PathBuf,
 
-    /// Output game-assets directory
-    #[arg(long, default_value = "game-assets")]
+    /// Output assets directory
+    #[arg(long, default_value = "cdn/assets")]
     pub assets: PathBuf,
 
     /// Override gameVersion recorded in manifest.json (default: read from game/ffxivgame.ver)
@@ -104,8 +104,8 @@ impl ExtractArgs {
 
 #[derive(clap::Args, Debug)]
 pub struct VerifyArgs {
-    /// Path to game-assets directory
-    #[arg(long, default_value = "game-assets")]
+    /// Path to assets directory
+    #[arg(long, default_value = "cdn/assets")]
     pub assets: PathBuf,
 
     /// Verify SHA-256 content hashes of every reachable blob in parallel
@@ -115,8 +115,8 @@ pub struct VerifyArgs {
 
 #[derive(clap::Args, Debug)]
 pub struct GcArgs {
-    /// Path to game-assets directory
-    #[arg(long, default_value = "game-assets")]
+    /// Path to assets directory
+    #[arg(long, default_value = "cdn/assets")]
     pub assets: PathBuf,
 
     /// Report unreachable files without deleting anything

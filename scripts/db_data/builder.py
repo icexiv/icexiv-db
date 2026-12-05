@@ -138,17 +138,37 @@ def build(
     items_raw = write_lined_json(output_dir / "items.json", items_doc, list_keys=("items",))
     recipes_raw = write_lined_json(output_dir / "recipes.json", recipes_doc, map_keys=("books", "byResult"))
 
+    market_profile: dict[str, dict] = {}
+    for rec in items:
+        entry: dict = {"name": rec["name"], "icon": rec["icon"]}
+        if rec["hq"]:
+            entry["canBeHq"] = True
+        market_profile[str(rec["id"])] = entry
+    market_path = output_dir / "profiles" / "market.json"
+    market_path.parent.mkdir(parents=True, exist_ok=True)
+    market_raw = (json.dumps(market_profile, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    market_tmp = market_path.with_suffix(".json.tmp")
+    market_tmp.write_bytes(market_raw)
+    market_tmp.replace(market_path)
+
     files_meta = {
-        "items": {"path": "items.json", "sha256": sha256_bytes(items_raw), "count": len(items)},
-        "recipes": {"path": "recipes.json", "sha256": sha256_bytes(recipes_raw), "count": len(recipes_doc["byResult"])},
+        "items": {"path": "items.json", "sha256": sha256_bytes(items_raw), "bytes": len(items_raw), "count": len(items)},
+        "recipes": {"path": "recipes.json", "sha256": sha256_bytes(recipes_raw), "bytes": len(recipes_raw), "count": len(recipes_doc["byResult"])},
     }
     if quests_doc is not None:
         quests_raw = write_lined_json(output_dir / "quests.json", quests_doc, list_keys=("quests",))
         files_meta["quests"] = {
             "path": "quests.json",
             "sha256": sha256_bytes(quests_raw),
+            "bytes": len(quests_raw),
             "count": len(quests_doc["quests"]),
         }
+    files_meta["market"] = {
+        "path": "profiles/market.json",
+        "sha256": sha256_bytes(market_raw),
+        "bytes": len(market_raw),
+        "count": len(market_profile),
+    }
 
     used_csvs = sorted({csv_dir / name for name in USED_CSVS if (csv_dir / name).is_file()})
     manifest = {
