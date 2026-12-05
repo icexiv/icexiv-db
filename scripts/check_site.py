@@ -130,9 +130,15 @@ def verify(output: Path, domestic: bool) -> None:
         db_item_count = conn.execute("SELECT COUNT(*) FROM items").fetchone()[0]
         db_quest_count = conn.execute("SELECT COUNT(*) FROM quests").fetchone()[0]
         db_recipe_count = conn.execute("SELECT COUNT(*) FROM recipes").fetchone()[0]
+        has_v2 = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_relations'").fetchone()
+        )
         assert db_item_count == len(ids), f"SQLite items count mismatch: {db_item_count} != {len(ids)}"
         assert db_quest_count == len(quests["items"]), "SQLite quests count mismatch"
         assert db_recipe_count > 0, "SQLite recipes table is empty"
+        if has_v2:
+            db_rel_count = conn.execute("SELECT COUNT(*) FROM item_relations").fetchone()[0]
+            assert db_rel_count > 0, "SQLite item_relations table is empty"
     finally:
         conn.close()
 
@@ -232,11 +238,22 @@ def verify(output: Path, domestic: bool) -> None:
             status, _, _ = fetch(missing)
             assert status == 404, f"{missing}: expected 404, got {status}"
 
-        # Check recipe pagination API on Fire Crystal (item 10).
-        status, _, body = fetch("/api/items/10/recipes.json?mode=uses&offset=48&limit=10")
-        assert status == 200, f"recipes API returned {status}"
+        # Check unified relations pagination API and compatibility recipes API on Fire Crystal (item 10) and Allagan Silver Piece (item 5825).
+        status, _, body = fetch("/api/items/10/relations.json?direction=use&kind=recipe&offset=48&limit=10")
+        assert status == 200, f"relations API returned {status}"
         api_data = json.loads(body)
         assert api_data["total"] > 100 and len(api_data["entries"]) == 10
+
+        if has_v2:
+            status, _, body = fetch("/api/items/5825/relations.json?direction=source&kind=quest&offset=24&limit=10")
+            assert status == 200, f"quest source relations API returned {status}"
+            q_api_data = json.loads(body)
+            assert q_api_data["total"] > 50 and len(q_api_data["entries"]) == 10
+
+        status, _, body = fetch("/api/items/10/recipes.json?mode=uses&offset=48&limit=10")
+        assert status == 200, f"recipes compat API returned {status}"
+        compat_data = json.loads(body)
+        assert compat_data["total"] == api_data["total"] and len(compat_data["entries"]) == 10
 
         # Inspect HTML pages (home, catalogs, representative items/quests, all prerendered docs & updates).
         status, _, home_html = fetch("/")
@@ -255,9 +272,13 @@ def verify(output: Path, domestic: bool) -> None:
             ("items/708.html", "/items/708.html"),
             ("items/1602.html", "/items/1602.html"),
             ("items/4639.html", "/items/4639.html"),
+            ("items/5825.html", "/items/5825.html"),
+            ("items/21080.html", "/items/21080.html"),
             ("quests/index.html", "/quests/index.html"),
             ("quests/page/2.html", "/quests/page/2.html"),
             ("quests/65537.html", "/quests/65537.html"),
+            ("quests/67749.html", "/quests/67749.html"),
+            ("quests/67826.html", "/quests/67826.html"),
             (f"quests/series/{first_series}.html", f"/quests/series/{first_series}.html"),
             *((p, "/" + p) for p in sorted(expected_static_html)),
         ]

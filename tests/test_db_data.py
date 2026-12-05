@@ -152,3 +152,119 @@ class DbDataTests(unittest.TestCase):
             self.assertIsNone(items[45095]["preview"])
             self.assertEqual(items[6107]["preview"]["kind"], "equipment")
             self.assertIn("MirageStoreSetItem.csv", manifest["source"]["files"])
+
+            # Verify unified gear_group_members handles outfit owner (is_member=0) vs pieces (is_member=1).
+            conn = sqlite3.connect(out / "icexiv.sqlite")
+            try:
+                rows = conn.execute(
+                    """
+                    SELECT g.kind, m.item_id, m.is_member, m.member_pos, m.item_pos
+                    FROM gear_group_members m
+                    JOIN gear_groups g ON g.id = m.group_id
+                    ORDER BY g.id, m.is_member, m.member_pos, m.item_id
+                    """
+                ).fetchall()
+                self.assertIn(("outfit", 45094, 0, -1, 0), rows)
+                self.assertIn(("outfit", 2642, 1, 0, None), rows)
+                self.assertIn(("outfit", 2965, 1, 1, None), rows)
+            finally:
+                conn.close()
+
+    def test_quest_polymorphic_rewards_turnins_and_links_in_schema_v2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_dir = Path(tmp)
+            out = csv_dir / "data"
+            _write_csv(csv_dir / "Item.csv", ["#", "Name", "ItemUICategory"], [
+                [2, "火之碎晶", 59],
+                [4, "风之碎晶", 59],
+                [5106, "铜矿", 48],
+                [13597, "觉醒骑士剑", 2],
+                [13590, "基础骑士剑", 2],
+                [21080, "精雕库啵果币", 61],
+                [30001, "交纳矿石", 48],
+                [30002, "可选奖励装备", 35],
+            ])
+            _write_csv(csv_dir / "JournalCategory.csv", ["#", "Name", "", "", "DataType"], [[1, "主线", 0, 0, 0]])
+            _write_csv(csv_dir / "JournalGenre.csv", ["#", "Icon", "JournalCategory", "", "Name"], [[1, 10, 1, 0, "测试系列"]])
+            _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [[1, "森都"]])
+            _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular"], [[100, "发任务NPC"], [101, "交纳NPC"]])
+            _write_csv(csv_dir / "BeastTribe.csv", ["#", "", "", "", "", "", "", "", "", "", "", "Name"], [[8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "莫古力族"]])
+            _write_csv(csv_dir / "Festival.csv", ["#", "Name"], [[0, ""]])
+            _write_csv(csv_dir / "QuestClassJobReward.csv", [
+                "#", "ClassJobCategory",
+                "Reward{Item}[0]", "Reward{Item}[1]", "Reward{Item}[2]", "Reward{Item}[3]",
+                "Reward{Amount}[0]", "Reward{Amount}[1]", "Reward{Amount}[2]", "Reward{Amount}[3]",
+                "Required{Item}[0]", "Required{Item}[1]", "Required{Item}[2]", "Required{Item}[3]",
+                "Required{Amount}[0]", "Required{Amount}[1]", "Required{Amount}[2]", "Required{Amount}[3]",
+            ], [
+                ["4.0", 20, 13597, 0, 0, 0, 1, 0, 0, 0, 13590, 0, 0, 0, 1, 0, 0, 0],
+            ])
+            _write_csv(csv_dir / "QuestClassJobSupply.csv", [
+                "#", "ClassJobCategory", "", "ENpcResident", "Item", "AmountRequired", "ItemHQ",
+            ], [
+                ["5.0", 33, 0, 101, 30001, 3, "True"],
+            ])
+            _write_csv(csv_dir / "BeastRankBonus.csv", [
+                "#", "Neutral", "Recognized", "Friendly", "Trusted", "Respected", "Honored", "Sworn", "Allied/Bloodsworn",
+                "Item", "Item{Quantity}[0]", "Item{Quantity}[1]", "Item{Quantity}[2]", "Item{Quantity}[3]",
+                "Item{Quantity}[4]", "Item{Quantity}[5]", "Item{Quantity}[6]", "Item{Quantity}[7]",
+            ], [
+                [2, 240, 240, 290, 290, 340, 390, 390, 430, 21080, 1, 1, 1, 2, 2, 2, 3, 3],
+            ])
+
+            # Construct minimal Quest.csv with the required headers (tail columns below 1439 -> no shift needed if placed < 1439).
+            q_cols = [
+                "#", "Name", "Expansion", "ClassJobLevel[0]", "ClassJobLevel[1]",
+                "PreviousQuestJoin", "QuestLockJoin", "Issuer{Start}", "Issuer{Location}", "Target{End}",
+                "IsRepeatable", "RepeatIntervalType", "Type", "Festival", "FestivalBegin", "FestivalEnd",
+                "BeastTribe", "BeastReputationRank", "QuestClassJobSupply",
+                "Level{Max}", "ClassJob{Required}", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
+                "ItemRewardType", "Emote{Reward}", "Action{Reward}", "Other{Reward}",
+                "PlaceName", "JournalGenre", "Icon", "EventIconType", "SortKey", "HideOfferIcon",
+                *(f"PreviousQuest[{i}]" for i in range(4)),
+                *(f"QuestLock[{i}]" for i in range(2)),
+                *(f"InstanceContent[{i}]" for i in range(3)),
+                *(f"Item{{Reward}}[{i}]" for i in range(7)),
+                *(f"ItemCount{{Reward}}[{i}]" for i in range(7)),
+                *(f"OptionalItem{{Reward}}[{i}]" for i in range(5)),
+                *(f"OptionalItemCount{{Reward}}[{i}]" for i in range(5)),
+                *(f"OptionalItemIsHQ{{Reward}}[{i}]" for i in range(5)),
+            ]
+
+            def q_row(qid, name, **kw):
+                vals = {c: 0 for c in q_cols}
+                vals.update({
+                    "#": qid, "Name": name, "JournalGenre": 1, "PlaceName": 1,
+                    "Issuer{Start}": 100, "Target{End}": 100, "IsRepeatable": "False", "HideOfferIcon": "False",
+                    **{f"OptionalItemIsHQ{{Reward}}[{i}]": "False" for i in range(5)},
+                })
+                vals.update(kw)
+                return [vals[c] for c in q_cols]
+
+            _write_csv(csv_dir / "Quest.csv", q_cols, [
+                q_row(65810, "基础任务", **{"ItemRewardType": 1, "Item{Reward}[0]": 5106, "ItemCount{Reward}[0]": 10,
+                                         "OptionalItem{Reward}[0]": 30002, "OptionalItemCount{Reward}[0]": 1,
+                                         "OptionalItemIsHQ{Reward}[0]": "True", "QuestClassJobSupply": 5, "SortKey": 1}),
+                q_row(67749, "英雄的轨迹", **{"PreviousQuest[0]": 65810, "ItemRewardType": 6, "Item{Reward}[0]": 4, "SortKey": 2}),
+                q_row(67826, "部族任务", **{"BeastTribe": 8, "ItemRewardType": 7, "Item{Reward}[0]": 2, "SortKey": 3}),
+            ])
+
+            db_data.build(csv_dir, out)
+            conn = sqlite3.connect(out / "icexiv.sqlite")
+            try:
+                rels = conn.execute(
+                    "SELECT target_id, direction, role, item_id, qty, hq, meta_json FROM item_relations WHERE kind = 'quest' ORDER BY target_id, direction, pos"
+                ).fetchall()
+                self.assertIn((65810, "source", "fixed", 5106, 10, 0, None), rels)
+                self.assertIn((65810, "source", "optional", 30002, 1, 1, None), rels)
+                self.assertIn((65810, "use", "turn_in", 30001, 3, 1, '{"classJobCategory":33,"npc":101}'), rels)
+                self.assertIn((67749, "source", "class_job", 13597, 1, 0, '{"classJobCategory":20,"exchange":true}'), rels)
+                self.assertIn((67749, "use", "class_job_required", 13590, 1, 0, '{"classJobCategory":20}'), rels)
+                self.assertFalse(any(r[0] == 67749 and r[3] == 4 for r in rels))
+                self.assertIn((67826, "source", "beast_rank", 21080, 1, 0, '{"quantities":[1,1,1,2,2,2,3,3],"minQty":1,"maxQty":3,"beastTribe":8}'), rels)
+                self.assertFalse(any(r[0] == 67826 and r[3] == 2 for r in rels))
+
+                links = conn.execute("SELECT quest_id, kind, target_quest_id FROM quest_links").fetchall()
+                self.assertEqual(links, [(67749, "prev", 65810)])
+            finally:
+                conn.close()

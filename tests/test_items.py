@@ -103,10 +103,23 @@ class ItemTests(unittest.TestCase):
                 conn.row_factory = sqlite3.Row
                 recipe = conn.execute("SELECT * FROM recipes WHERE id = 100").fetchone()
                 self.assertEqual((recipe["result_item_id"], recipe["craft"], recipe["yield_count"]), (2, "刻木匠", 1))
-                ings = conn.execute("SELECT item_id, qty FROM recipe_ingredients WHERE recipe_id = 100 ORDER BY pos").fetchall()
-                self.assertEqual([(r["item_id"], r["qty"]) for r in ings], [(3, 2), (4, 1)])
-                book = conn.execute("SELECT * FROM recipe_books WHERE book_item_id = 1").fetchone()
-                self.assertEqual((book["recipe_id"], book["product_item_id"], book["yield_count"]), (100, 2, 1))
+                ings = conn.execute(
+                    """
+                    SELECT item_id, qty, group_id
+                    FROM item_relations
+                    WHERE kind = 'recipe' AND target_id = 100 AND direction = 'use'
+                    ORDER BY pos
+                    """
+                ).fetchall()
+                self.assertEqual([(r["item_id"], r["qty"], r["group_id"]) for r in ings], [(3, 2, 2), (4, 1, 2)])
+                book = conn.execute(
+                    """
+                    SELECT target_id, group_id, qty
+                    FROM item_relations
+                    WHERE item_id = 1 AND direction = 'use' AND kind = 'recipe_book'
+                    """
+                ).fetchone()
+                self.assertEqual((book["target_id"], book["group_id"], book["qty"]), (100, 2, 1))
             finally:
                 conn.close()
             items.write_json(root / "content/.data/prepared.json", {"assetPath": "bad", "exportSha256": "bad"})

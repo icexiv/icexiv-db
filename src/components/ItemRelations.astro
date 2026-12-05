@@ -1,0 +1,178 @@
+---
+import ItemCard from './ItemCard.astro';
+import type {
+  BookRecipeEntry,
+  GenericRelationEntry,
+  IngredientRecipe,
+  QuestRelationEntry,
+  RelationDirection,
+  RelationGroup,
+  UseProductEntry,
+} from '../lib/item-relations';
+import { detailUrl } from '../lib/urls';
+
+interface Props {
+  itemId: string;
+  direction: RelationDirection;
+  groups: RelationGroup[];
+}
+
+const { itemId, direction, groups } = Astro.props;
+const isSource = direction === 'source';
+const sectionId = isSource ? 'item-sources' : 'item-uses';
+const heading = isSource ? '获取方式' : '用途';
+const headingId = isSource ? '获取方式' : '用途';
+---
+<section id={sectionId} class={`item-relations item-relations-${direction}`}>
+  <div class="relations-head">
+    <h2 id={headingId}>{heading}</h2>
+    {groups.length > 0 && (
+      <nav class="relations-summary" aria-label={`${heading}分类`}>
+        {groups.map(group => (
+          <a href={`#${direction}-${group.kind}`} class="relation-pill">
+            <span>{group.label}</span>
+            <strong>{group.total}</strong>
+          </a>
+        ))}
+      </nav>
+    )}
+  </div>
+
+  {groups.length === 0 ? (
+    isSource && <p class="muted">暂无已知来源。</p>
+  ) : (
+    groups.map(group => (
+      <div
+        id={`${direction}-${group.kind}`}
+        class={`relation-group${direction === 'source' && group.kind === 'recipe' ? ' crafting-recipes' : ''}${direction === 'use' && group.kind === 'recipe' ? ' crafting-uses' : ''}`}
+      >
+        <h3 class="relation-group-title">
+          {group.label}
+          <span class="craft-count"> · {group.total} {group.countUnit}</span>
+        </h3>
+
+        {direction === 'source' && group.kind === 'recipe' ? (
+          <div class="recipe-list" data-mode="ingredients">
+            {(group.entries as IngredientRecipe[]).map(recipe => (
+              <section id={`recipe-${recipe.id}`}>
+                <h4>{recipe.craft} · 配方 #{recipe.id}</h4>
+                <p>每次制成 {recipe.yieldCount} 件 · 所需材料</p>
+                <ul class="item-grid">
+                  {recipe.materials.map(({ item: mat, qty }) => (
+                    <li><ItemCard item={mat} detail={`所需数量 ×${qty}`}/></li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : direction === 'use' && group.kind === 'recipe_book' ? (
+          <db-relation-panel
+            data-direction="use"
+            data-kind="recipe_book"
+            data-id={itemId}
+            data-total={group.total}
+            data-shown={group.entries.length}
+            data-page-size={group.pageSize}
+          >
+            <ul class="item-grid" data-relation-list>
+              {(group.entries as BookRecipeEntry[]).map(entry => (
+                <li><ItemCard item={entry.product} detail={`配方 #${entry.recipe} · 每次产量 ${entry.qty}`}/></li>
+              ))}
+            </ul>
+            {group.total > group.entries.length && (
+              <button type="button" class="relation-more" data-relation-more>
+                显示更多（{group.entries.length}/{group.total}）
+              </button>
+            )}
+          </db-relation-panel>
+        ) : direction === 'use' && group.kind === 'recipe' ? (
+          <db-relation-panel
+            data-direction="use"
+            data-kind="recipe"
+            data-id={itemId}
+            data-total={group.total}
+            data-shown={group.entries.length}
+            data-page-size={group.pageSize}
+          >
+            <div class="item-grid recipe-products" data-relation-list>
+              {(group.entries as UseProductEntry[]).map(entry => (
+                <div>
+                  <ItemCard item={entry.product}/>
+                  {entry.recipes.map(r => (
+                    <p><a href={`${detailUrl('items', entry.product.id)}#recipe-${r.recipe}`}>{r.craft} · 配方 #{r.recipe}</a> · 消耗 ×{r.qty}</p>
+                  ))}
+                </div>
+              ))}
+            </div>
+            {group.total > group.entries.length && (
+              <button type="button" class="relation-more" data-relation-more>
+                显示更多（{group.entries.length}/{group.total}）
+              </button>
+            )}
+          </db-relation-panel>
+        ) : group.kind === 'quest' ? (
+          <db-relation-panel
+            data-direction={direction}
+            data-kind="quest"
+            data-id={itemId}
+            data-total={group.total}
+            data-shown={group.entries.length}
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as QuestRelationEntry[]).map(entry => (
+                <li class="relation-row">
+                  <span class="relation-mark">{entry.sectionShort}</span>
+                  <span class="relation-level">Lv.{entry.level}</span>
+                  <div class="relation-main">
+                    <a href={detailUrl('quests', entry.questId)}>{entry.questName}</a>
+                    <span class="relation-sub">{entry.genreName}</span>
+                  </div>
+                  <div class="relation-meta">
+                    <span class="relation-badge">{entry.roleLabel}</span>
+                    {entry.qtyLabel && <span class="relation-qty">{entry.qtyLabel}</span>}
+                    {entry.tags.map(tag => <span class="relation-tag">{tag}</span>)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {group.total > group.entries.length && (
+              <button type="button" class="relation-more" data-relation-more>
+                显示更多（{group.entries.length}/{group.total}）
+              </button>
+            )}
+          </db-relation-panel>
+        ) : (
+          <db-relation-panel
+            data-direction={direction}
+            data-kind={group.kind}
+            data-id={itemId}
+            data-total={group.total}
+            data-shown={group.entries.length}
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as GenericRelationEntry[]).map(entry => (
+                <li class="relation-row">
+                  <div class="relation-main">
+                    {entry.href ? <a href={entry.href}>{entry.title}</a> : <span>{entry.title}</span>}
+                  </div>
+                  <div class="relation-meta">
+                    {entry.qty ? <span class="relation-qty">×{entry.qty}</span> : null}
+                    {entry.hq && <span class="relation-tag">HQ</span>}
+                    {entry.tags.map(tag => <span class="relation-tag">{tag}</span>)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {group.total > group.entries.length && (
+              <button type="button" class="relation-more" data-relation-more>
+                显示更多（{group.entries.length}/{group.total}）
+              </button>
+            )}
+          </db-relation-panel>
+        )}
+      </div>
+    ))
+  )}
+</section>

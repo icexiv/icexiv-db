@@ -304,14 +304,38 @@ td .item-icon {margin-right:8px}
 .item-fields p {background:var(--rail);padding:12px 16px;font-size:.94rem;font-variant-numeric:tabular-nums}
 .item-fields strong {display:block;color:var(--dim);font-weight:400;font-size:.82rem}
 .notice p {color:var(--dim);margin:4px 0}
-.crafting-recipes,.crafting-uses {margin-top:2rem;border-top:1px solid var(--line);padding-top:1.25rem}
-.gear-relations {margin-top:1.5rem}
-:is(.crafting-recipes,.crafting-uses) h2 {margin-bottom:1rem;font-size:1.35rem;font-weight:600}
+.item-relations {margin-top:2rem;border-top:1px solid var(--line);padding-top:1.25rem}
+.relations-head {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.5rem 1rem;margin-bottom:1rem}
+.relations-head h2 {margin:0;font-size:1.35rem;font-weight:600}
+.relations-summary {display:flex;flex-wrap:wrap;gap:6px}
+.relation-pill {display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border:1px solid var(--line);border-radius:999px;background:var(--rail);color:var(--ink);font-size:.78rem;text-decoration:none}
+.relation-pill:hover {border-color:#c8c8c8;background:var(--selected);text-decoration:none}
+.relation-pill strong {font-weight:600;font-variant-numeric:tabular-nums;color:var(--dim)}
+.relation-group + .relation-group {margin-top:1.5rem}
+.relation-group-title {margin:0 0 .75rem;font-size:1.05rem;font-weight:600}
+.relation-rows {list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.relation-row {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:9px 12px;border-bottom:1px solid #efefef;font-size:.86rem}
+.relation-row:last-child {border-bottom:0}
+.relation-mark {display:grid;place-items:center;flex:none;width:1.45rem;height:1.45rem;border-radius:4px;background:var(--accent);color:var(--paper);font-size:.7rem;font-weight:600}
+.relation-level {flex:none;min-width:2.6rem;text-align:center;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--dim);font-size:.72rem;font-variant-numeric:tabular-nums}
+.relation-main {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;flex:1 1 12rem;min-width:0}
+.relation-main a {font-weight:550;color:var(--ink);text-decoration:underline;text-decoration-color:#bbb;text-underline-offset:3px}
+.relation-main a:hover {text-decoration-color:var(--ink)}
+.relation-sub {color:var(--dim);font-size:.78rem}
+.relation-meta {display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-left:auto}
+.relation-badge {padding:1px 6px;border-radius:4px;background:var(--rail);border:1px solid var(--line);color:var(--dim);font-size:.74rem}
+.relation-qty {font-weight:600;font-variant-numeric:tabular-nums;font-size:.82rem}
+.relation-tag {padding:1px 6px;border-radius:4px;background:#f4f4f4;color:var(--dim);font-size:.73rem}
+.relation-more {margin-top:.75rem;padding:.4rem .9rem;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font:inherit;font-size:.84rem;cursor:pointer}
+.relation-more:hover {background:var(--rail);border-color:#c8c8c8}
+.relation-more:disabled {opacity:.6;cursor:wait}
+.gear-relations {margin-top:2rem;border-top:1px solid var(--line);padding-top:1.25rem}
+.gear-relations h2 {margin-bottom:1rem;font-size:1.35rem;font-weight:600}
 .craft-count {font-size:.9rem;font-weight:400;color:var(--dim)}
 .crafting-recipes [id^="recipe-"] {padding:1rem;background:var(--rail);border-radius:8px}
 .crafting-recipes [id^="recipe-"] + [id^="recipe-"] {margin-top:.75rem}
 .crafting-recipes .item-grid a {background:var(--paper)}
-.crafting-recipes h3 {margin:0 0 .25rem;font-size:1rem;font-weight:600}
+.crafting-recipes h4 {margin:0 0 .25rem;font-size:1rem;font-weight:600}
 .crafting-recipes section > p {margin:0 0 .75rem;color:var(--dim)}
 .crafting-recipes td:first-child {width:auto}
 .recipe-products > div {border:1px solid var(--line);border-radius:8px;padding:12px}

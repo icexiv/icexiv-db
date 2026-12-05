@@ -38,14 +38,34 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
     min_level = 10**9
     max_level = 0
 
+    has_item_relations = bool(
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_relations'"
+        ).fetchone()
+    )
+    reward_counts: dict[int, int] = {}
+    if has_item_relations:
+        reward_counts = {
+            int(qid): int(cnt)
+            for qid, cnt in conn.execute(
+                """
+                SELECT target_id, COUNT(*)
+                FROM item_relations
+                WHERE kind = 'quest' AND direction = 'source'
+                GROUP BY target_id
+                """
+            )
+        }
+
     for qid, name, section, category, genre, level, expansion, place, sort, event_icon, rewards_json in rows:
         rewards = json.loads(rewards_json)
+        item_reward_count = reward_counts.get(qid, 0) if has_item_relations else len(rewards.get("items", []))
         index_rows.append([
             qid, name, section, category, genre, level, expansion,
             place, sort, event_icon,
             rewards.get("gil") or 0,
             rewards.get("exp") or 0,
-            len(rewards.get("items", [])),
+            item_reward_count,
         ])
         section_counts[section] = section_counts.get(section, 0) + 1
         cat_key = str(category)

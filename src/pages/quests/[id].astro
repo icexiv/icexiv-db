@@ -39,7 +39,7 @@ const graph = q ? { ...q.graph, nodes: q.graph.nodes.map(node => ({
       </db-quest-graph>
       <p class="muted">点击节点切换任务；移动端可横向滚动。无 JS 时显示系列、前置和后续列表。</p>
     </section>
-    <QuestRewards rewards={q.rewards}/>
+    <QuestRewards rewards={q.rewards} turnIns={q.turnIns}/>
     <section class="quest-steps-section"><h2 id="任务流程">任务流程</h2>
       {q.summary && <p class="quest-summary">{q.summary}</p>}
       {q.steps.length ? <ol class="quest-steps">{q.steps.map(step => <li>{step}</li>)}</ol> : <p class="muted">暂无任务流程记录。</p>}

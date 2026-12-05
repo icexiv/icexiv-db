@@ -9,7 +9,6 @@
 ```sql
 CREATE TABLE items (
   id INTEGER PRIMARY KEY,
-  catalog_rank INTEGER NOT NULL UNIQUE,
   name TEXT NOT NULL,
   description TEXT NOT NULL,
   icon INTEGER NOT NULL,
@@ -39,7 +38,6 @@ CREATE TABLE items (
 | 列名 | 类型 | 可空 | 来源 | 说明 |
 | --- | --- | :---: | --- | --- |
 | `id` | `INTEGER` | 否 | `Item.#` | 物品主键 ID |
-| `catalog_rank` | `INTEGER` | 否 | 唯一索引（按 `id` 排序） | 0 基连续分页序号，用于目录深分页 `WHERE catalog_rank >= ? AND catalog_rank < ?` |
 | `name` | `TEXT` | 否 | `Item.Name` | 国服中文物品名 |
 | `description` | `TEXT` | 否 | `Item.Description` | 原始游戏描述文本 |
 | `icon` | `INTEGER` | 否 | `Item.Icon` | 图标资源 ID（`0` 表示无图标） |

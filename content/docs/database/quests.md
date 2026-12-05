@@ -1,8 +1,8 @@
-@!(title: "quests 表", template: "book", description: "icexiv.sqlite 的 quests 国服任务主表结构、关系字段与剧情排序索引。")
+@!(title: "quests 表", template: "book", description: "icexiv.sqlite 的 quests 国服任务主表结构、非物品奖励与剧情排序索引。")
 
 # `quests`
 
-保存 `Quest.csv` 与 `quest/*.csv` 流程文本合并后的全部国服任务记录。只保留规范化事实与关系 ID；任务关系图 SVG 坐标由站点 SSR 在请求时按窗口动态计算。
+保存 `Quest.csv` 与 `quest/*.csv` 流程文本合并后的全部国服任务记录。任务之间的前置/锁定关系保存在 [`quest_links`](quest_links.md)，所有物品奖励与任务交纳物品统一保存在 [`item_relations`](item_relations.md)。
 
 ## 表结构
 
@@ -30,9 +30,6 @@ CREATE TABLE quests (
   series_slug TEXT NOT NULL,
   series_index INTEGER NOT NULL DEFAULT 0,
   series_total INTEGER NOT NULL DEFAULT 1,
-  prev_json TEXT NOT NULL,
-  next_json TEXT NOT NULL,
-  lock_json TEXT NOT NULL,
   rewards_json TEXT NOT NULL,
   steps_json TEXT NOT NULL
 );
@@ -61,9 +58,7 @@ CREATE INDEX idx_quests_series ON quests(series_slug, series_index);
 | `prev_join` | `INTEGER` | `Quest.PreviousQuestJoin` | 多前置任务逻辑（`2` 表示任一满足 `or`，否则需全部满足 `and`） |
 | `series_slug` | `TEXT` | 关联 [`quest_series.slug`](quest_series.md) | 所属系列标识（如 `g1`、`c0`） |
 | `series_index` / `series_total` | `INTEGER` | 派生 | 在所属系列中的 0 基位次与总任务数 |
-| `prev_json` / `next_json` | `TEXT` | JSON 数组 `[id, ...]` | 前置任务 ID 列表与反向计算的后续任务 ID 列表 |
-| `lock_json` | `TEXT` | JSON 数组 `[id, ...]` | 其他锁定前置任务 ID 列表 |
-| `rewards_json` | `TEXT` | JSON 对象 | 奖励结构：`{"gil":753,"exp":...,"items":[[itemId,count],...],"optional":[...],"emote":0,"action":0,"other":0}` |
+| `rewards_json` | `TEXT` | JSON 对象 | 非物品奖励：`{"gil":753,"exp":...,"emote":0,"action":0,"other":0}`（物品奖励与交纳见 [`item_relations`](item_relations.md)） |
 | `steps_json` | `TEXT` | JSON 数组 `[str, ...]` | 任务摘要（索引 `0`）与分步流程日志（索引 `1..`） |
 
 ## 常见查询
@@ -75,8 +70,8 @@ FROM quests
 WHERE story_rank >= 100 AND story_rank < 200
 ORDER BY story_rank;
 
--- 查同系列任务（构建任务关系图窗口）
-SELECT id, name, level
+-- 查同系列任务（构建任务关系图窗口与系列页）
+SELECT id, name, level, place, sort, category
 FROM quests
 WHERE series_slug = 'g1'
 ORDER BY series_index;

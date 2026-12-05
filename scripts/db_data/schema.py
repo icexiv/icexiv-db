@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v2) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 1
+DB_SCHEMA_VERSION = 2
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -25,7 +25,6 @@ CREATE TABLE lookups (
 
 CREATE TABLE items (
   id INTEGER PRIMARY KEY,
-  catalog_rank INTEGER NOT NULL UNIQUE,
   name TEXT NOT NULL,
   description TEXT NOT NULL,
   icon INTEGER NOT NULL,
@@ -53,29 +52,27 @@ CREATE TABLE recipes (
   id INTEGER PRIMARY KEY,
   result_item_id INTEGER NOT NULL,
   craft TEXT NOT NULL,
-  yield_count INTEGER NOT NULL,
-  pos INTEGER NOT NULL
+  yield_count INTEGER NOT NULL
 );
-CREATE INDEX idx_recipes_result ON recipes(result_item_id, pos, id);
+CREATE INDEX idx_recipes_result ON recipes(result_item_id, id);
 
-CREATE TABLE recipe_ingredients (
-  recipe_id INTEGER NOT NULL,
-  pos INTEGER NOT NULL,
+CREATE TABLE item_relations (
+  id INTEGER PRIMARY KEY,
   item_id INTEGER NOT NULL,
-  result_item_id INTEGER NOT NULL,
-  qty INTEGER NOT NULL,
-  PRIMARY KEY (recipe_id, pos)
-) WITHOUT ROWID;
-CREATE INDEX idx_recipe_ingredients_item ON recipe_ingredients(item_id, result_item_id, recipe_id);
-
-CREATE TABLE recipe_books (
-  book_item_id INTEGER NOT NULL,
-  pos INTEGER NOT NULL,
-  recipe_id INTEGER NOT NULL,
-  product_item_id INTEGER NOT NULL,
-  yield_count INTEGER NOT NULL,
-  PRIMARY KEY (book_item_id, pos)
-) WITHOUT ROWID;
+  direction TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  target_id INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT '',
+  qty INTEGER NOT NULL DEFAULT 0,
+  hq INTEGER NOT NULL DEFAULT 0,
+  group_id INTEGER,
+  pos INTEGER NOT NULL DEFAULT 0,
+  meta_json TEXT
+);
+CREATE INDEX idx_item_rel_forward
+  ON item_relations(item_id, direction, kind, group_id, pos, target_id);
+CREATE INDEX idx_item_rel_reverse
+  ON item_relations(kind, target_id, direction, pos);
 
 CREATE TABLE gear_groups (
   id INTEGER PRIMARY KEY,
@@ -85,17 +82,17 @@ CREATE TABLE gear_groups (
 
 CREATE TABLE gear_group_members (
   group_id INTEGER NOT NULL,
-  pos INTEGER NOT NULL,
   item_id INTEGER NOT NULL,
-  PRIMARY KEY (group_id, pos)
+  is_member INTEGER NOT NULL DEFAULT 1,
+  member_pos INTEGER NOT NULL DEFAULT 0,
+  item_pos INTEGER,
+  PRIMARY KEY (group_id, item_id)
 ) WITHOUT ROWID;
-
-CREATE TABLE item_gear_groups (
-  item_id INTEGER NOT NULL,
-  pos INTEGER NOT NULL,
-  group_id INTEGER NOT NULL,
-  PRIMARY KEY (item_id, pos)
-) WITHOUT ROWID;
+CREATE INDEX idx_gear_group_members_order
+  ON gear_group_members(group_id, is_member, member_pos);
+CREATE INDEX idx_gear_group_members_item
+  ON gear_group_members(item_id, item_pos, group_id)
+  WHERE item_pos IS NOT NULL;
 
 CREATE TABLE quests (
   id INTEGER PRIMARY KEY,
@@ -120,20 +117,25 @@ CREATE TABLE quests (
   series_slug TEXT NOT NULL,
   series_index INTEGER NOT NULL DEFAULT 0,
   series_total INTEGER NOT NULL DEFAULT 1,
-  prev_json TEXT NOT NULL,
-  next_json TEXT NOT NULL,
-  lock_json TEXT NOT NULL,
   rewards_json TEXT NOT NULL,
   steps_json TEXT NOT NULL
 );
 CREATE INDEX idx_quests_series ON quests(series_slug, series_index);
 
+CREATE TABLE quest_links (
+  quest_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  pos INTEGER NOT NULL,
+  target_quest_id INTEGER NOT NULL,
+  PRIMARY KEY (quest_id, kind, pos)
+) WITHOUT ROWID;
+CREATE INDEX idx_quest_links_target ON quest_links(kind, target_quest_id, quest_id);
+
 CREATE TABLE quest_series (
   slug TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   section TEXT NOT NULL,
-  total INTEGER NOT NULL,
-  member_ids_json TEXT NOT NULL
+  total INTEGER NOT NULL
 ) WITHOUT ROWID;
 
 CREATE TABLE item_routes (
@@ -185,17 +187,32 @@ class IcexivDbWriter:
             ((kind, str(k), compact_json(v)) for k, v in mapping.items()),
         )
 
+    def write_item_relations(
+        self,
+        rows: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]],
+    ) -> None:
+        if not rows:
+            return
+        self._conn.executemany(
+            """
+            INSERT INTO item_relations (
+              item_id, direction, kind, target_id, role, qty, hq, group_id, pos, meta_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            rows,
+        )
+
     def write_items(self, items: list[dict], versions: dict[int, str]) -> None:
         ordered = sorted(items, key=lambda item: int(item["id"]))
         self._conn.executemany(
             """
             INSERT INTO items (
-              id, catalog_rank, name, description, icon, category, search_category,
+              id, name, description, icon, category, search_category,
               equip_level, rarity, stack_size, is_unique, untradable, hq,
               dye_count, item_level, equip_slot, job_category, patch,
               unlock, orchestrion, consumable_json, portrait_json, preview_json
             ) VALUES (
-              ?, ?, ?, ?, ?, ?, ?,
+              ?, ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?
@@ -204,7 +221,6 @@ class IcexivDbWriter:
             (
                 (
                     int(item["id"]),
-                    rank,
                     item["name"],
                     item["description"],
                     int(item["icon"]),
@@ -227,42 +243,40 @@ class IcexivDbWriter:
                     compact_json(item["portrait"]) if "portrait" in item else None,
                     compact_json(item["preview"]) if "preview" in item else None,
                 )
-                for rank, item in enumerate(ordered)
+                for item in ordered
             ),
         )
 
     def write_recipes(self, recipes_doc: dict) -> None:
         recipe_rows = []
-        ingredient_rows = []
+        relation_rows: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]] = []
+
         for result_str, formulas in recipes_doc.get("byResult", {}).items():
             result_id = int(result_str)
             for pos, (recipe_id, craft, yield_count, ingredients) in enumerate(formulas):
                 rid = int(recipe_id)
-                recipe_rows.append((rid, result_id, craft, int(yield_count), pos))
+                ycnt = int(yield_count)
+                recipe_rows.append((rid, result_id, craft, ycnt))
+                relation_rows.append((result_id, "source", "recipe", rid, "product", ycnt, 0, None, pos, None))
                 for ing_pos, (mat_id, qty) in enumerate(ingredients):
                     if mat_id:
-                        ingredient_rows.append((rid, ing_pos, int(mat_id), result_id, int(qty)))
+                        relation_rows.append(
+                            (int(mat_id), "use", "recipe", rid, "material", int(qty), 0, result_id, ing_pos, None)
+                        )
+
         self._conn.executemany(
-            "INSERT INTO recipes (id, result_item_id, craft, yield_count, pos) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO recipes (id, result_item_id, craft, yield_count) VALUES (?, ?, ?, ?)",
             recipe_rows,
         )
-        self._conn.executemany(
-            "INSERT INTO recipe_ingredients (recipe_id, pos, item_id, result_item_id, qty) VALUES (?, ?, ?, ?, ?)",
-            ingredient_rows,
-        )
 
-        book_rows = []
         for book_str, entries in recipes_doc.get("books", {}).items():
             book_id = int(book_str)
             for pos, (recipe_id, product_id, yield_count) in enumerate(entries):
-                book_rows.append((book_id, pos, int(recipe_id), int(product_id), int(yield_count)))
-        self._conn.executemany(
-            """
-            INSERT INTO recipe_books (book_item_id, pos, recipe_id, product_item_id, yield_count)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            book_rows,
-        )
+                relation_rows.append(
+                    (book_id, "use", "recipe_book", int(recipe_id), "unlock", int(yield_count), 0, int(product_id), pos, None)
+                )
+
+        self.write_item_relations(relation_rows)
 
     def write_gear_groups(
         self,
@@ -273,21 +287,34 @@ class IcexivDbWriter:
             "INSERT INTO gear_groups (id, kind, title) VALUES (?, ?, ?)",
             ((gid, kind, title) for gid, kind, title, _ in groups),
         )
+
+        item_pos_map: dict[tuple[int, int], int] = {}
+        for item_id, gids in by_item.items():
+            for pos, gid in enumerate(gids):
+                item_pos_map.setdefault((gid, item_id), pos)
+
+        member_rows: list[tuple[int, int, int, int, int | None]] = []
+        seen_pairs: set[tuple[int, int]] = set()
+        for gid, _, _, members in groups:
+            for member_pos, member_id in enumerate(members):
+                pair = (gid, member_id)
+                if pair in seen_pairs:
+                    continue
+                seen_pairs.add(pair)
+                member_rows.append((gid, member_id, 1, member_pos, item_pos_map.get(pair)))
+
+        # Owner items (e.g. outfit boxes) that display a group's members without being members themselves.
+        for (gid, item_id), pos in item_pos_map.items():
+            if (gid, item_id) not in seen_pairs:
+                seen_pairs.add((gid, item_id))
+                member_rows.append((gid, item_id, 0, -1, pos))
+
         self._conn.executemany(
-            "INSERT INTO gear_group_members (group_id, pos, item_id) VALUES (?, ?, ?)",
-            (
-                (gid, pos, member_id)
-                for gid, _, _, members in groups
-                for pos, member_id in enumerate(members)
-            ),
-        )
-        self._conn.executemany(
-            "INSERT INTO item_gear_groups (item_id, pos, group_id) VALUES (?, ?, ?)",
-            (
-                (item_id, pos, gid)
-                for item_id, gids in by_item.items()
-                for pos, gid in enumerate(gids)
-            ),
+            """
+            INSERT INTO gear_group_members (group_id, item_id, is_member, member_pos, item_pos)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            member_rows,
         )
 
     def write_quests(self, quests_doc: dict) -> None:
@@ -331,7 +358,6 @@ class IcexivDbWriter:
 
         by_id = {q["id"]: q for q in quests}
         enriched = []
-        next_map: dict[int, list[int]] = defaultdict(list)
         series_members: dict[str, list[dict]] = defaultdict(list)
 
         for q in quests:
@@ -341,8 +367,7 @@ class IcexivDbWriter:
             cat = categories.get(str(cat_id)) if genre else categories.get(str(q.get("category") or 0))
             sec = section_of(cat)
             prev_valid = [pid for pid in q.get("prev", []) if pid in by_id]
-            for pid in prev_valid:
-                next_map[pid].append(q["id"])
+            lock_valid = [lid for lid in q.get("lock", []) if lid in by_id]
             series_slug = f"g{genre_id}" if (genre_id and str(genre_id) in genres) else f"c{cat_id}"
             item = {
                 **q,
@@ -351,6 +376,7 @@ class IcexivDbWriter:
                 "_genre_name": genre["name"] if genre else "未分类",
                 "_section": sec,
                 "_prev": prev_valid,
+                "_lock": lock_valid,
                 "_series_slug": series_slug,
             }
             enriched.append(item)
@@ -380,13 +406,13 @@ class IcexivDbWriter:
               category, genre, place, sort, event_icon, icon, repeatable,
               issuer, target, beast, festival, prev_join,
               series_slug, series_index, series_total,
-              prev_json, next_json, lock_json, rewards_json, steps_json
+              rewards_json, steps_json
             ) VALUES (
               ?, ?, ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?,
               ?, ?, ?,
-              ?, ?, ?, ?, ?
+              ?, ?
             )
             """,
             (
@@ -413,17 +439,41 @@ class IcexivDbWriter:
                     r["_series_slug"],
                     int(r["_series_index"]),
                     int(r["_series_total"]),
-                    compact_json(r["_prev"]),
-                    compact_json(
-                        sorted(set(next_map.get(r["id"], [])), key=lambda qid: (by_id[qid].get("sort") or 0, qid))
-                    ),
-                    compact_json([lid for lid in r.get("lock", []) if lid in by_id]),
                     compact_json(r.get("rewards", {})),
                     compact_json(r.get("steps", [])),
                 )
                 for r in enriched
             ),
         )
+
+        link_rows: list[tuple[int, str, int, int]] = []
+        relation_rows: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]] = []
+        for r in enriched:
+            qid = int(r["id"])
+            for pos, pid in enumerate(r["_prev"]):
+                link_rows.append((qid, "prev", pos, int(pid)))
+            for pos, lid in enumerate(r["_lock"]):
+                link_rows.append((qid, "lock", pos, int(lid)))
+            for pos, rew in enumerate(r.get("itemRewards", [])):
+                meta = compact_json(rew["meta"]) if rew.get("meta") else None
+                relation_rows.append((
+                    int(rew["itemId"]), "source", "quest", qid,
+                    str(rew["role"]), int(rew.get("qty") or 0), int(bool(rew.get("hq"))),
+                    None, pos, meta,
+                ))
+            for pos, ti in enumerate(r.get("turnIns", [])):
+                meta = compact_json(ti["meta"]) if ti.get("meta") else None
+                relation_rows.append((
+                    int(ti["itemId"]), "use", "quest", qid,
+                    str(ti["role"]), int(ti.get("qty") or 0), int(bool(ti.get("hq"))),
+                    None, pos, meta,
+                ))
+
+        self._conn.executemany(
+            "INSERT INTO quest_links (quest_id, kind, pos, target_quest_id) VALUES (?, ?, ?, ?)",
+            link_rows,
+        )
+        self.write_item_relations(relation_rows)
 
         series_rows = []
         for slug, members in sorted(series_members.items()):
@@ -434,10 +484,9 @@ class IcexivDbWriter:
                 members[0]["_genre_name"],
                 members[0]["_section"],
                 len(members),
-                compact_json([m["id"] for m in members]),
             ))
         self._conn.executemany(
-            "INSERT INTO quest_series (slug, name, section, total, member_ids_json) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO quest_series (slug, name, section, total) VALUES (?, ?, ?, ?)",
             series_rows,
         )
 

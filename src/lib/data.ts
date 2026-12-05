@@ -1,8 +1,31 @@
 import { readFileSync } from 'node:fs';
 import { formatConsumableDetail, type ConsumableBuff } from './consumables';
+import {
+  createRelationRegistry,
+  formatQuestItemMeta,
+  type BookRecipeEntry,
+  type IngredientRecipe,
+  type ItemRef,
+  type QuestRelationEntry,
+  type RelationDirection,
+  type RelationGroup,
+  type RelationPage,
+  type UseProductEntry,
+} from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
 import { openReadonlySqlite, resolveDataFile, resolveDbPath, type SqliteDatabase, type SqliteStatement } from './sqlite';
 import type { Section } from './urls';
+
+export type {
+  BookRecipeEntry,
+  IngredientRecipe,
+  ItemRef,
+  QuestRelationEntry,
+  RelationDirection,
+  RelationGroup,
+  RelationPage,
+  UseProductEntry,
+};
 
 export interface CatalogMeta {
   count: number;
@@ -16,32 +39,6 @@ export interface ItemCatalogMeta extends CatalogMeta {
 }
 export interface QuestCatalogMeta extends CatalogMeta {
   source: { textCount: number };
-}
-
-export interface ItemRef {
-  id: string;
-  name: string;
-  icon: string;
-  kind: string;
-  version?: string;
-}
-
-export interface IngredientRecipe {
-  id: number;
-  craft: string;
-  yieldCount: number;
-  materials: { item: ItemRef; qty: number }[];
-}
-
-export interface BookRecipeEntry {
-  recipe: number;
-  qty: number;
-  product: ItemRef;
-}
-
-export interface UseProductEntry {
-  product: ItemRef;
-  recipes: { recipe: number; craft: string; qty: number }[];
 }
 
 export interface GearGroup {
@@ -77,16 +74,23 @@ export interface Item {
   kitSections: [string, [string, string, string][]][];
   hasOrchestrion: boolean;
   preview: Record<string, unknown> | null;
-  recipes: IngredientRecipe[];
-  bookCount: number;
-  bookEntries: BookRecipeEntry[];
-  useCount: number;
-  useEntries: UseProductEntry[];
+  sources: RelationGroup[];
+  uses: RelationGroup[];
   gearGroups: GearGroup[];
 }
 
 export type QuestLink = [id: string, name: string, level?: string];
-export type Reward = [id: string, name: string, count: number, icon: string];
+export interface QuestItemEntry {
+  id: string;
+  name: string;
+  icon: string;
+  qty: number;
+  hq: boolean;
+  role: string;
+  roleLabel: string;
+  qtyLabel: string;
+  tags: string[];
+}
 export interface Quest {
   id: string;
   name: string;
@@ -109,7 +113,15 @@ export interface Quest {
   graph: QuestGraphData;
   summary: string;
   steps: string[];
-  rewards: { gil: string; exp: string; items: Reward[]; optional: Reward[] };
+  rewards: {
+    gil: string;
+    exp: string;
+    fixed: QuestItemEntry[];
+    optional: QuestItemEntry[];
+    classJob: QuestItemEntry[];
+    beastRank: QuestItemEntry[];
+  };
+  turnIns: QuestItemEntry[];
 }
 
 export interface Page {
@@ -136,6 +148,25 @@ const SECTION_SHORT: Record<string, string> = {
 
 const db: SqliteDatabase = openReadonlySqlite(resolveDbPath());
 
+const existingTables = new Set(
+  db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>().map(r => r.name),
+);
+const itemCols = new Set(
+  db.prepare('PRAGMA table_info(items)').all<{ name: string }>().map(r => r.name),
+);
+const gearMemberCols = new Set(
+  db.prepare('PRAGMA table_info(gear_group_members)').all<{ name: string }>().map(r => r.name),
+);
+const seriesCols = new Set(
+  db.prepare('PRAGMA table_info(quest_series)').all<{ name: string }>().map(r => r.name),
+);
+
+const hasItemRelations = existingTables.has('item_relations');
+const hasQuestLinks = existingTables.has('quest_links');
+const hasCatalogRank = itemCols.has('catalog_rank');
+const hasUnifiedGearMembers = gearMemberCols.has('is_member');
+const hasSeriesMembersJson = seriesCols.has('member_ids_json');
+
 const meta: Record<string, string> = Object.fromEntries(
   db.prepare('SELECT key, value FROM meta').all<{ key: string; value: string }>().map(r => [r.key, r.value]),
 );
@@ -157,6 +188,16 @@ function lookup<T>(kind: string, id: string | number): T | undefined {
 function categoryName(categoryId: number): string {
   const entry = lookup<[string, number]>('categories', categoryId);
   return entry ? entry[0] : `类型 #${categoryId}`;
+}
+
+function toItemRef(id: number, name: string | null, icon: number | null, category: number | null, version?: string | null): ItemRef {
+  return {
+    id: String(id),
+    name: name ?? '',
+    icon: String(icon ?? 0),
+    kind: category !== null && category !== undefined ? categoryName(Number(category)) : '',
+    ...(version ? { version } : {}),
+  };
 }
 
 const receipt = JSON.parse(readFileSync(resolveDataFile('prepared.json'), 'utf8')) as {
@@ -186,59 +227,49 @@ export const quests: QuestCatalogMeta = {
   source: { textCount: Number(questSource.textCount ?? 0) },
 };
 
+const relationRegistry = createRelationRegistry({
+  db,
+  hasItemRelations,
+  sectionShort: SECTION_SHORT,
+  lookup,
+  toItemRef,
+});
+
 const stmts: Record<string, SqliteStatement> = {
   health: db.prepare('SELECT 1 AS ok'),
   itemById: db.prepare('SELECT * FROM items WHERE id = ?'),
-  itemPage: db.prepare(`
-    SELECT id, name, category, icon
-    FROM items
-    WHERE catalog_rank >= ? AND catalog_rank < ?
-    ORDER BY catalog_rank
-  `),
-  itemRecipes: db.prepare('SELECT id, craft, yield_count FROM recipes WHERE result_item_id = ? ORDER BY pos, id'),
-  recipeIngredients: db.prepare(`
-    SELECT ri.recipe_id, ri.item_id, ri.qty, i.name, i.icon, i.category
-    FROM recipe_ingredients ri
-    JOIN recipes r ON r.id = ri.recipe_id
-    LEFT JOIN items i ON i.id = ri.item_id
-    WHERE r.result_item_id = ?
-    ORDER BY r.pos, r.id, ri.pos
-  `),
-  bookCount: db.prepare('SELECT COUNT(*) AS cnt FROM recipe_books WHERE book_item_id = ?'),
-  bookPage: db.prepare(`
-    SELECT rb.recipe_id, rb.product_item_id, rb.yield_count, i.name, i.icon, i.category
-    FROM recipe_books rb
-    LEFT JOIN items i ON i.id = rb.product_item_id
-    WHERE rb.book_item_id = ?
-    ORDER BY rb.pos
-    LIMIT ? OFFSET ?
-  `),
-  useCount: db.prepare(`
-    SELECT COUNT(DISTINCT result_item_id) AS cnt
-    FROM recipe_ingredients
-    WHERE item_id = ?
-  `),
-  useProductsPage: db.prepare(`
-    SELECT p.result_item_id AS product_id, i.name, i.icon, i.category
-    FROM (
-      SELECT DISTINCT result_item_id
-      FROM recipe_ingredients
-      WHERE item_id = ?
-      ORDER BY result_item_id
-      LIMIT ? OFFSET ?
-    ) p
-    LEFT JOIN items i ON i.id = p.result_item_id
-    ORDER BY p.result_item_id
-  `),
-  gearGroups: db.prepare(`
-    SELECT g.id AS group_id, g.title, m.item_id, i.name, i.icon, i.category, i.patch
-    FROM item_gear_groups ig
-    JOIN gear_groups g ON g.id = ig.group_id
-    JOIN gear_group_members m ON m.group_id = g.id
-    JOIN items i ON i.id = m.item_id
-    WHERE ig.item_id = ? AND m.item_id != ?
-    ORDER BY ig.pos, m.pos
-  `),
+  itemPage: hasCatalogRank
+    ? db.prepare(`
+        SELECT id, name, category, icon
+        FROM items
+        WHERE catalog_rank >= ? AND catalog_rank < ?
+        ORDER BY catalog_rank
+      `)
+    : db.prepare(`
+        SELECT id, name, category, icon
+        FROM items
+        ORDER BY id
+        LIMIT ? OFFSET ?
+      `),
+  gearGroups: hasUnifiedGearMembers
+    ? db.prepare(`
+        SELECT g.id AS group_id, g.title, m.item_id, i.name, i.icon, i.category, i.patch
+        FROM gear_group_members owner
+        JOIN gear_groups g ON g.id = owner.group_id
+        JOIN gear_group_members m ON m.group_id = g.id AND m.is_member = 1
+        JOIN items i ON i.id = m.item_id
+        WHERE owner.item_id = ? AND owner.item_pos IS NOT NULL AND m.item_id != ?
+        ORDER BY owner.item_pos, m.member_pos
+      `)
+    : db.prepare(`
+        SELECT g.id AS group_id, g.title, m.item_id, i.name, i.icon, i.category, i.patch
+        FROM item_gear_groups ig
+        JOIN gear_groups g ON g.id = ig.group_id
+        JOIN gear_group_members m ON m.group_id = g.id
+        JOIN items i ON i.id = m.item_id
+        WHERE ig.item_id = ? AND m.item_id != ?
+        ORDER BY ig.pos, m.pos
+      `),
   questById: db.prepare('SELECT * FROM quests WHERE id = ?'),
   questPage: db.prepare(`
     SELECT id, name, category, level, place
@@ -246,8 +277,44 @@ const stmts: Record<string, SqliteStatement> = {
     WHERE story_rank >= ? AND story_rank < ?
     ORDER BY story_rank
   `),
-  questSeries: db.prepare('SELECT name, total, member_ids_json FROM quest_series WHERE slug = ?'),
-  questsInSeries: db.prepare('SELECT id, name, level, place FROM quests WHERE series_slug = ? ORDER BY series_index'),
+  questSeriesMeta: hasSeriesMembersJson
+    ? db.prepare('SELECT name, total, member_ids_json FROM quest_series WHERE slug = ?')
+    : db.prepare('SELECT name, total FROM quest_series WHERE slug = ?'),
+  questsInSeries: db.prepare(`
+    SELECT id, name, level, place, sort, category
+    FROM quests
+    WHERE series_slug = ?
+    ORDER BY series_index
+  `),
+  ...(hasQuestLinks
+    ? {
+        questLinksForward: db.prepare(`
+          SELECT ql.kind, q.id, q.name, q.level
+          FROM quest_links ql
+          JOIN quests q ON q.id = ql.target_quest_id
+          WHERE ql.quest_id = ?
+          ORDER BY ql.kind, ql.pos
+        `),
+        questLinksNext: db.prepare(`
+          SELECT q.id, q.name, q.level
+          FROM quest_links ql
+          JOIN quests q ON q.id = ql.quest_id
+          WHERE ql.kind = 'prev' AND ql.target_quest_id = ?
+          ORDER BY q.sort, q.id
+        `),
+      }
+    : {}),
+  ...(hasItemRelations
+    ? {
+        questItems: db.prepare(`
+          SELECT ir.direction, ir.role, ir.item_id, ir.qty, ir.hq, ir.meta_json, i.name, i.icon
+          FROM item_relations ir
+          LEFT JOIN items i ON i.id = ir.item_id
+          WHERE ir.kind = 'quest' AND ir.target_id = ?
+          ORDER BY ir.direction, ir.pos
+        `),
+      }
+    : {}),
 };
 
 export function dbHealth(): boolean {
@@ -255,69 +322,24 @@ export function dbHealth(): boolean {
   return row?.ok === 1;
 }
 
-function toItemRef(id: number, name: string | null, icon: number | null, category: number | null, version?: string | null): ItemRef {
-  return {
-    id: String(id),
-    name: name ?? '',
-    icon: String(icon ?? 0),
-    kind: category !== null && category !== undefined ? categoryName(Number(category)) : '',
-    ...(version ? { version } : {}),
-  };
+export function itemRelationPage(
+  itemId: number,
+  direction: RelationDirection,
+  kind: string,
+  offset = 0,
+  limit = RECIPE_PAGE_SIZE,
+): RelationPage | null {
+  return relationRegistry.fetchPage(itemId, direction, kind, offset, limit);
 }
 
 export function itemBookPage(itemId: number, offset = 0, limit = RECIPE_PAGE_SIZE): { total: number; entries: BookRecipeEntry[] } {
-  const total = Number(stmts.bookCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
-  if (!total || offset >= total) return { total, entries: [] };
-  const rows = stmts.bookPage.all<{
-    recipe_id: number; product_item_id: number; yield_count: number;
-    name: string | null; icon: number | null; category: number | null;
-  }>(itemId, limit, offset);
-  return {
-    total,
-    entries: rows.map(r => ({
-      recipe: Number(r.recipe_id),
-      qty: Number(r.yield_count),
-      product: toItemRef(r.product_item_id, r.name, r.icon, r.category),
-    })),
-  };
+  const page = relationRegistry.fetchPage(itemId, 'use', 'recipe_book', offset, limit);
+  return { total: page?.total ?? 0, entries: (page?.entries ?? []) as BookRecipeEntry[] };
 }
 
 export function itemUsesPage(itemId: number, offset = 0, limit = RECIPE_PAGE_SIZE): { total: number; entries: UseProductEntry[] } {
-  const total = Number(stmts.useCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
-  if (!total || offset >= total) return { total, entries: [] };
-  const products = stmts.useProductsPage.all<{
-    product_id: number; name: string | null; icon: number | null; category: number | null;
-  }>(itemId, limit, offset);
-  if (!products.length) return { total, entries: [] };
-
-  const productIds = products.map(p => Number(p.product_id));
-  const placeholders = productIds.map(() => '?').join(',');
-  const recipeRows = db.prepare(`
-    SELECT ri.result_item_id AS product_id, r.id AS recipe_id, r.craft, ri.qty
-    FROM recipe_ingredients ri
-    JOIN recipes r ON r.id = ri.recipe_id
-    WHERE ri.item_id = ? AND ri.result_item_id IN (${placeholders})
-    ORDER BY ri.result_item_id, r.pos, r.id, ri.pos
-  `).all<{ product_id: number; recipe_id: number; craft: string; qty: number }>(itemId, ...productIds);
-
-  const byProduct = new Map<number, { recipe: number; craft: string; qty: number }[]>();
-  for (const r of recipeRows) {
-    const pid = Number(r.product_id);
-    let list = byProduct.get(pid);
-    if (!list) {
-      list = [];
-      byProduct.set(pid, list);
-    }
-    list.push({ recipe: Number(r.recipe_id), craft: r.craft, qty: Number(r.qty) });
-  }
-
-  return {
-    total,
-    entries: products.map(p => ({
-      product: toItemRef(p.product_id, p.name, p.icon, p.category),
-      recipes: byProduct.get(Number(p.product_id)) ?? [],
-    })),
-  };
+  const page = relationRegistry.fetchPage(itemId, 'use', 'recipe', offset, limit);
+  return { total: page?.total ?? 0, entries: (page?.entries ?? []) as UseProductEntry[] };
 }
 
 function buildPreviewSpec(itemId: number, dyeCount: number, previewJson: string | null): Record<string, unknown> | null {
@@ -381,35 +403,7 @@ export function itemDetail(itemId: number): Item | null {
   const slots = slotId !== null ? (lookup<string[]>('equip_slots', slotId) ?? []).join('、') : '';
   const jobs = jobId !== null ? (lookup<{ label: string }>('job_categories', jobId)?.label ?? '') : '';
 
-  const recipeRows = stmts.itemRecipes.all<{ id: number; craft: string; yield_count: number }>(itemId);
-  const recipes: IngredientRecipe[] = [];
-  if (recipeRows.length) {
-    const ingRows = stmts.recipeIngredients.all<{
-      recipe_id: number; item_id: number; qty: number;
-      name: string | null; icon: number | null; category: number | null;
-    }>(itemId);
-    const byRecipe = new Map<number, { item: ItemRef; qty: number }[]>();
-    for (const ing of ingRows) {
-      const rid = Number(ing.recipe_id);
-      let list = byRecipe.get(rid);
-      if (!list) {
-        list = [];
-        byRecipe.set(rid, list);
-      }
-      list.push({ item: toItemRef(ing.item_id, ing.name, ing.icon, ing.category), qty: Number(ing.qty) });
-    }
-    for (const r of recipeRows) {
-      recipes.push({
-        id: Number(r.id),
-        craft: r.craft,
-        yieldCount: Number(r.yield_count),
-        materials: byRecipe.get(Number(r.id)) ?? [],
-      });
-    }
-  }
-
-  const book = itemBookPage(itemId, 0, RECIPE_PAGE_SIZE);
-  const uses = itemUsesPage(itemId, 0, RECIPE_PAGE_SIZE);
+  const { sources, uses } = relationRegistry.loadItemRelations(itemId);
 
   const gearRows = stmts.gearGroups.all<{
     group_id: number; title: string; item_id: number;
@@ -453,11 +447,8 @@ export function itemDetail(itemId: number): Item | null {
     kitSections,
     hasOrchestrion: Boolean(row.orchestrion),
     preview: buildPreviewSpec(itemId, Number(row.dye_count ?? 0), row.preview_json ? String(row.preview_json) : null),
-    recipes,
-    bookCount: book.total,
-    bookEntries: book.entries,
-    useCount: uses.total,
-    useEntries: uses.entries,
+    sources,
+    uses,
     gearGroups,
   };
 }
@@ -471,18 +462,27 @@ function fetchQuestNodes(ids: number[]): Map<number, QuestNodeRow> {
   return new Map(rows.map(r => [Number(r.id), { id: Number(r.id), name: r.name, level: Number(r.level) }]));
 }
 
-function fetchRewardItems(entries: [number, number][]): Reward[] {
+function fetchLegacyRewardItems(entries: [number, number][], role: string): QuestItemEntry[] {
   if (!entries.length) return [];
   const ids = [...new Set(entries.map(([id]) => id))];
   const placeholders = ids.map(() => '?').join(',');
   const rows = db.prepare(`SELECT id, name, icon FROM items WHERE id IN (${placeholders})`)
     .all<{ id: number; name: string; icon: number }>(...ids);
   const byId = new Map(rows.map(r => [Number(r.id), r]));
-  return entries.map(([id, count]) => {
+  return entries.map(([id, qty]) => {
     const item = byId.get(id);
-    return item
-      ? [String(id), item.name, count, String(item.icon)]
-      : ['', `物品 #${id}（未收录）`, count, '0'];
+    const formatted = formatQuestItemMeta(role, qty, false, null, lookup);
+    return {
+      id: item ? String(id) : '',
+      name: item ? item.name : `物品 #${id}（未收录）`,
+      icon: item ? String(item.icon) : '0',
+      qty,
+      hq: false,
+      role,
+      roleLabel: formatted.roleLabel,
+      qtyLabel: formatted.qtyLabel,
+      tags: formatted.tags,
+    };
   });
 }
 
@@ -500,9 +500,6 @@ export function questDetail(questId: number): Quest | null {
   const genre = lookup<{ name: string; category: number }>('quest_genres', genreId);
   const category = lookup<{ name: string; section: string }>('quest_categories', categoryId);
 
-  const prevIds = JSON.parse(String(row.prev_json)) as number[];
-  const nextIds = JSON.parse(String(row.next_json)) as number[];
-  const lockIds = JSON.parse(String(row.lock_json)) as number[];
   const seriesSlug = String(row.series_slug);
   const seriesIndex = Number(row.series_index);
   const seriesTotal = Number(row.series_total);
@@ -520,10 +517,27 @@ export function questDetail(questId: number): Quest | null {
     }
   }
 
-  const nodeMap = fetchQuestNodes([...prevIds, ...nextIds, ...lockIds]);
-  const prevRows = prevIds.map(qid => nodeMap.get(qid)).filter((r): r is QuestNodeRow => Boolean(r));
-  const nextRows = nextIds.map(qid => nodeMap.get(qid)).filter((r): r is QuestNodeRow => Boolean(r));
-  const lockRows = lockIds.map(qid => nodeMap.get(qid)).filter((r): r is QuestNodeRow => Boolean(r));
+  let prevRows: QuestNodeRow[] = [];
+  let lockRows: QuestNodeRow[] = [];
+  let nextRows: QuestNodeRow[] = [];
+  if (hasQuestLinks) {
+    const fwd = stmts.questLinksForward.all<{ kind: string; id: number; name: string; level: number }>(id);
+    for (const r of fwd) {
+      const node = { id: Number(r.id), name: r.name, level: Number(r.level) };
+      if (r.kind === 'prev') prevRows.push(node);
+      else if (r.kind === 'lock') lockRows.push(node);
+    }
+    const nxt = stmts.questLinksNext.all<{ id: number; name: string; level: number }>(id);
+    nextRows = nxt.map(r => ({ id: Number(r.id), name: r.name, level: Number(r.level) }));
+  } else {
+    const prevIds = JSON.parse(String(row.prev_json)) as number[];
+    const nextIds = JSON.parse(String(row.next_json)) as number[];
+    const lockIds = JSON.parse(String(row.lock_json)) as number[];
+    const nodeMap = fetchQuestNodes([...prevIds, ...nextIds, ...lockIds]);
+    prevRows = prevIds.map(qid => nodeMap.get(qid)).filter((r): r is QuestNodeRow => Boolean(r));
+    nextRows = nextIds.map(qid => nodeMap.get(qid)).filter((r): r is QuestNodeRow => Boolean(r));
+    lockRows = lockIds.map(qid => nodeMap.get(qid)).filter((r): r is QuestNodeRow => Boolean(r));
+  }
 
   const prevJoin = Number(row.prev_join);
   const graph = buildQuestGraph({ id, name, level }, prevJoin, prevRows, nextRows, seriesWindowRows);
@@ -532,6 +546,50 @@ export function questDetail(questId: number): Quest | null {
     gil?: number; exp?: number; items?: [number, number][]; optional?: [number, number][];
   };
   const steps = JSON.parse(String(row.steps_json)) as string[];
+
+  const fixed: QuestItemEntry[] = [];
+  const optional: QuestItemEntry[] = [];
+  const classJob: QuestItemEntry[] = [];
+  const beastRank: QuestItemEntry[] = [];
+  const turnIns: QuestItemEntry[] = [];
+
+  if (hasItemRelations) {
+    const relRows = stmts.questItems.all<{
+      direction: string; role: string; item_id: number; qty: number; hq: number;
+      meta_json: string | null; name: string | null; icon: number | null;
+    }>(id);
+    for (const r of relRows) {
+      const itemIdNum = Number(r.item_id);
+      const qty = Number(r.qty);
+      const hq = Boolean(r.hq);
+      const formatted = formatQuestItemMeta(r.role, qty, hq, r.meta_json, lookup);
+      const entry: QuestItemEntry = {
+        id: r.name !== null ? String(itemIdNum) : '',
+        name: r.name !== null ? r.name : `物品 #${itemIdNum}（未收录）`,
+        icon: r.icon !== null ? String(r.icon) : '0',
+        qty,
+        hq,
+        role: r.role,
+        roleLabel: formatted.roleLabel,
+        qtyLabel: formatted.qtyLabel,
+        tags: formatted.tags,
+      };
+      if (r.direction === 'use') {
+        turnIns.push(entry);
+      } else if (r.role === 'optional') {
+        optional.push(entry);
+      } else if (r.role === 'class_job') {
+        classJob.push(entry);
+      } else if (r.role === 'beast_rank') {
+        beastRank.push(entry);
+      } else {
+        fixed.push(entry);
+      }
+    }
+  } else {
+    fixed.push(...fetchLegacyRewardItems(rawRewards.items ?? [], 'fixed'));
+    optional.push(...fetchLegacyRewardItems(rawRewards.optional ?? [], 'optional'));
+  }
 
   return {
     id: String(id),
@@ -563,32 +621,29 @@ export function questDetail(questId: number): Quest | null {
     rewards: {
       gil: String(rawRewards.gil ?? 0),
       exp: String(rawRewards.exp ?? 0),
-      items: fetchRewardItems(rawRewards.items ?? []),
-      optional: fetchRewardItems(rawRewards.optional ?? []),
+      fixed,
+      optional,
+      classJob,
+      beastRank,
     },
+    turnIns,
   };
 }
 
 export function questSeries(slug: string): Series | null {
-  const row = stmts.questSeries.get<{ name: string; total: number; member_ids_json: string }>(slug);
+  const row = stmts.questSeriesMeta.get<{ name: string; total: number }>(slug);
   if (!row) return null;
-  const memberIds = JSON.parse(row.member_ids_json) as number[];
-  if (!memberIds.length) return { name: row.name, total: Number(row.total), rows: [] };
-  const placeholders = memberIds.map(() => '?').join(',');
-  const members = db.prepare(`SELECT id, name, level, place, sort, category FROM quests WHERE id IN (${placeholders})`)
-    .all<{ id: number; name: string; level: number; place: number; sort: number; category: number }>(...memberIds);
-  const byId = new Map(members.map(m => [Number(m.id), m]));
-  const rows = memberIds.map(mid => {
-    const m = byId.get(mid)!;
-    return [
-      String(m.id),
-      m.name,
-      String(m.level),
-      lookup<string>('places', m.place) ?? '',
-      String(m.sort),
-      lookup<{ name: string }>('quest_categories', m.category)?.name ?? '未分类',
-    ];
-  });
+  const members = stmts.questsInSeries.all<{
+    id: number; name: string; level: number; place: number; sort: number; category: number;
+  }>(slug);
+  const rows = members.map(m => [
+    String(m.id),
+    m.name,
+    String(m.level),
+    lookup<string>('places', m.place) ?? '',
+    String(m.sort),
+    lookup<{ name: string }>('quest_categories', m.category)?.name ?? '未分类',
+  ]);
   return { name: row.name, total: Number(row.total), rows };
 }
 
@@ -616,8 +671,10 @@ export function catalogPage(section: Section, page: number): Page | null {
   if (!Number.isSafeInteger(page) || page < 1 || page > info.pageCount) return null;
   const offset = (page - 1) * info.pageSize;
   const rows: string[][] = section === 'items'
-    ? stmts.itemPage.all<{ id: number; name: string; category: number; icon: number }>(offset, offset + info.pageSize)
-        .map(r => [String(r.id), r.name, categoryName(Number(r.category)), String(r.icon)])
+    ? (hasCatalogRank
+        ? stmts.itemPage.all<{ id: number; name: string; category: number; icon: number }>(offset, offset + info.pageSize)
+        : stmts.itemPage.all<{ id: number; name: string; category: number; icon: number }>(info.pageSize, offset)
+      ).map(r => [String(r.id), r.name, categoryName(Number(r.category)), String(r.icon)])
     : stmts.questPage.all<{ id: number; name: string; category: number; level: number; place: number }>(offset, offset + info.pageSize)
         .map(r => [
           String(r.id),

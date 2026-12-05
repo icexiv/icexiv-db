@@ -2,11 +2,12 @@
 import Site from '../../layouts/Site.astro';
 import Fields from '../../components/Fields.astro';
 import ItemCard from '../../components/ItemCard.astro';
+import ItemRelations from '../../components/ItemRelations.astro';
 import NotFound from '../../components/NotFound.astro';
 import PortraitKit from '../../components/PortraitKit.astro';
 import { itemDetail } from '../../lib/data';
 import { iconUrl, media, hasPreview } from '../../lib/media';
-import { catalogUrl, detailUrl, headingId } from '../../lib/urls';
+import { catalogUrl, headingId } from '../../lib/urls';
 
 const raw = Astro.params.id ?? '';
 const match = raw.match(/^(\d+)(?:\.html)?$/);
@@ -41,54 +42,9 @@ const rows = item ? [
             [label, item.buffHasHq && hq && hq !== normal ? `${normal} · HQ ${hq}` : normal])}/>
         </section> : item.effects.length > 0 && <section class="consumable-effects"><h2 id="效果">效果</h2>{item.effects.map(line => <p>{line}</p>)}</section>}
         <Fields id="item-fields" {rows}/>
-        {item.bookCount > 0 && <section class="crafting-recipes">
-          <h2 id={headingId(`解锁配方（${item.bookCount}）`)}>解锁配方（{item.bookCount}）</h2>
-          <db-recipe-panel data-mode="book" data-id={item.id} data-total={item.bookCount} data-shown={item.bookEntries.length}>
-            <ul class="item-grid">
-              {item.bookEntries.map(entry => (
-                <li><ItemCard item={entry.product} detail={`配方 #${entry.recipe} · 每次产量 ${entry.qty}`}/></li>
-              ))}
-            </ul>
-            {item.bookCount > item.bookEntries.length && (
-              <button type="button" data-recipe-more>显示更多（{item.bookEntries.length}/{item.bookCount}）</button>
-            )}
-          </db-recipe-panel>
-        </section>}
         {item.kitStatus && <PortraitKit {item}/>}
-        {item.recipes.length > 0 && <section class="crafting-recipes">
-          <h2 id={headingId(`如何制作此物品 · ${item.recipes.length} 条配方`)}>如何制作此物品<span class="craft-count"> · {item.recipes.length} 条配方</span></h2>
-          <div class="recipe-list" data-mode="ingredients">
-            {item.recipes.map(recipe => (
-              <section id={`recipe-${recipe.id}`}>
-                <h3>{recipe.craft} · 配方 #{recipe.id}</h3>
-                <p>每次制成 {recipe.yieldCount} 件 · 所需材料</p>
-                <ul class="item-grid">
-                  {recipe.materials.map(({ item: mat, qty }) => (
-                    <li><ItemCard item={mat} detail={`所需数量 ×${qty}`}/></li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        </section>}
-        {item.useCount > 0 && <section class="crafting-uses">
-          <h2 id={headingId(`此物品可用于制作 · ${item.useCount} 种成品`)}>此物品可用于制作<span class="craft-count"> · {item.useCount} 种成品</span></h2>
-          <db-recipe-panel data-mode="uses" data-id={item.id} data-total={item.useCount} data-shown={item.useEntries.length}>
-            <div class="item-grid recipe-products">
-              {item.useEntries.map(entry => (
-                <div>
-                  <ItemCard item={entry.product}/>
-                  {entry.recipes.map(r => (
-                    <p><a href={`${detailUrl('items', entry.product.id)}#recipe-${r.recipe}`}>{r.craft} · 配方 #{r.recipe}</a> · 消耗 ×{r.qty}</p>
-                  ))}
-                </div>
-              ))}
-            </div>
-            {item.useCount > item.useEntries.length && (
-              <button type="button" data-recipe-more>显示更多（{item.useEntries.length}/{item.useCount}）</button>
-            )}
-          </db-recipe-panel>
-        </section>}
+        <ItemRelations itemId={item.id} direction="source" groups={item.sources}/>
+        {item.uses.length > 0 && <ItemRelations itemId={item.id} direction="use" groups={item.uses}/>}
         {item.gearGroups.map(group => <section class="gear-relations">
           <h2 id={headingId(group.title)}>{group.title}</h2>
           {group.title === '同模型装备' && <p class="muted">预览使用相同的模型文件，材质和配色可能不同。</p>}

@@ -2,7 +2,7 @@
 
 # `recipes`
 
-保存 `Recipe.csv` 中的全部生产配方主记录（不包含配方材料明细，材料明细见 [`recipe_ingredients`](recipe_ingredients.md)）。
+保存 `Recipe.csv` 中的全部生产配方主记录；配方产物、材料明细与秘籍解锁关系统一保存在 [`item_relations`](item_relations.md) 边表中。
 
 ## 表结构
 
@@ -11,11 +11,10 @@ CREATE TABLE recipes (
   id INTEGER PRIMARY KEY,
   result_item_id INTEGER NOT NULL,
   craft TEXT NOT NULL,
-  yield_count INTEGER NOT NULL,
-  pos INTEGER NOT NULL
+  yield_count INTEGER NOT NULL
 );
 
-CREATE INDEX idx_recipes_result ON recipes(result_item_id, pos, id);
+CREATE INDEX idx_recipes_result ON recipes(result_item_id, id);
 ```
 
 ## 字段说明
@@ -26,16 +25,16 @@ CREATE INDEX idx_recipes_result ON recipes(result_item_id, pos, id);
 | `result_item_id` | `INTEGER` | `NOT NULL` | `Recipe.Item{Result}` | 成品物品 ID，关联 [`items.id`](items.md) |
 | `craft` | `TEXT` | `NOT NULL` | `Recipe.CraftType` | 制作职业中文名（刻木匠、锻铁匠、炼金术士等 8 生产职业） |
 | `yield_count` | `INTEGER` | `NOT NULL` | `Recipe.Amount{Result}` | 每次制作产出的成品数量 |
-| `pos` | `INTEGER` | `NOT NULL` | 构建顺序 | 同一成品下的稳定排序位次（从 `0` 开始） |
 
 ## 常见查询
 
 ```sql
--- 查询某件物品的全部制作配方
-SELECT id, craft, yield_count
-FROM recipes
-WHERE result_item_id = 1602
-ORDER BY pos, id;
+-- 查询某件物品的全部制作配方（按 item_relations 顺序）
+SELECT r.id, r.craft, r.yield_count
+FROM item_relations ir
+JOIN recipes r ON r.id = ir.target_id
+WHERE ir.item_id = 1602 AND ir.direction = 'source' AND ir.kind = 'recipe'
+ORDER BY ir.pos, r.id;
 
 -- 获取全部可制作物品 ID（用于前端目录「可制作」筛选标志）
 SELECT DISTINCT result_item_id FROM recipes;

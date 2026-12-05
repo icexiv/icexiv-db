@@ -46,10 +46,12 @@
 .quest-chain-current { font-weight:650; }
 .quest-chain-section ul { display:flex; flex-wrap:wrap; gap:4px 18px; padding-left:1.4rem; font-size:.82rem; }
 .quest-detail-head .quest-mark { display:grid; place-items:center; flex:none; width:42px; height:42px; border-radius:8px; background:var(--accent); color:var(--paper); font-size:.78rem; font-weight:600; letter-spacing:.03em; }
+.quest-rewards-section,.quest-turnins-section { margin-top:1.75rem; border-top:1px solid var(--line); padding-top:1.25rem; }
 .quest-rewards { display:grid; gap:8px; }
 .quest-reward-list { display:flex; flex-wrap:wrap; gap:8px; }
 .quest-reward-item { display:flex; align-items:center; gap:6px; margin:0; padding:6px 9px; border:1px solid var(--line); border-radius:6px; background:var(--rail); font-size:.82rem; }
 .quest-reward-item .item-icon { width:28px; height:28px; flex:none; }
+.quest-reward-tags { display:block; color:var(--dim); font-size:.72rem; margin-top:2px; }
 .quest-summary { padding:10px 12px; border-left:3px solid var(--line); background:var(--rail); color:#444; font-size:.86rem; white-space:pre-wrap; max-width:75ch; }
 .quest-steps { max-width:78ch; padding-left:1.5rem; line-height:1.75; font-size:.86rem; }
 .quest-steps li { margin-bottom:.7rem; }

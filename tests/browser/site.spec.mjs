@@ -24,7 +24,28 @@ function readItemRouteSummary() {
   }
 }
 
-// The static site should work without a game CDN or third-party diagram service.
+function hasItemRelationsTable() {
+  const dbPath = fileURLToPath(new URL('../../cdn/data/icexiv.sqlite', import.meta.url));
+  const query = "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'item_relations'";
+  if (typeof globalThis.Bun !== 'undefined') {
+    const { Database } = req('bun:sqlite');
+    const db = new Database(dbPath, { readonly: true });
+    try {
+      return Boolean(db.prepare(query).get());
+    } finally {
+      db.close();
+    }
+  }
+  const { DatabaseSync } = req('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return Boolean(db.prepare(query).get());
+  } finally {
+    db.close();
+  }
+}
+
+const HAS_V2_RELATIONS = hasItemRelationsTable();
 test.beforeEach(async ({ page }) => {
   await page.route('https://**/*', route => route.abort());
 });
@@ -118,17 +139,35 @@ test('quest graph, SSR recipes, paginated uses API and redirects resolve cleanly
   await expect(page.locator('#quest-detail h1')).toHaveText('欢迎来到森林之都');
 
   await page.goto('items/1602.html');
+  await expect(page.locator('#item-sources h2')).toHaveText('获取方式');
   const recipe = page.locator('.crafting-recipes section[id^="recipe-"]').first();
   await expect(recipe).toBeVisible();
   await expect(recipe.locator('a').first()).toHaveAttribute('href', new RegExp(new URL('items/', baseURL).pathname + '\\d+\\.html'));
 
+  if (HAS_V2_RELATIONS) {
+    await page.goto('items/5825.html');
+    const questSources = page.locator('db-relation-panel[data-direction="source"][data-kind="quest"]');
+    await expect(questSources.locator('.relation-row')).toHaveCount(24);
+    const questMore = questSources.locator('button[data-relation-more]');
+    await expect(questMore).toBeVisible();
+    await questMore.click();
+    await expect(questSources.locator('.relation-row')).toHaveCount(72);
+  }
+
   await page.goto('items/10.html');
-  const usesPanel = page.locator('db-recipe-panel[data-mode="uses"]');
+  await expect(page.locator('#item-uses h2')).toHaveText('用途');
+  const usesPanel = page.locator('db-relation-panel[data-direction="use"][data-kind="recipe"]');
   await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(48);
-  const more = usesPanel.locator('button[data-recipe-more]');
+  const more = usesPanel.locator('button[data-relation-more]');
   await expect(more).toBeVisible();
   await more.click();
   await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(96);
+
+  if (HAS_V2_RELATIONS) {
+    await page.goto('quests/67826.html');
+    await expect(page.locator('.quest-rewards-section')).toContainText('精雕库啵果币');
+    await expect(page.locator('.quest-rewards-section')).toContainText('×1~3');
+  }
 
   await page.goto('items/708');
   await expect(page).toHaveURL(new URL('items/708.html', baseURL).href);
