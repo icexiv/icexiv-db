@@ -2,6 +2,7 @@
 // unified <icexiv-controls>, and B+Tree VFS.
 import {sharedVfsSource} from './vfs-source.js';
 import {itemIndex} from './site.js';
+import {createRenderSettingsPanel, discoverRenderSettings} from './render-settings.js';
 import {
   HAIR_PRESETS,
   PAINT_PRESETS,
@@ -26,6 +27,8 @@ import {
   prepareReportImage,
   submitIssueReport,
 } from './preview-debug.js';
+
+export const RENDERER_RELEASE = 'v0.1.0';
 
 const PHASES = {
   prepare: '准备场景配置',
@@ -511,6 +514,18 @@ button:focus-visible, select:focus-visible {
   cursor: pointer;
 }
 .select:hover { border-color: #c8c8c8; }
+.field-help {
+  margin: 0;
+  color: var(--dim, #686868);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.render-toggle { width: 100%; }
+.render-number { height: 30px; }
+button:disabled, select:disabled, input:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
 
 /* Dye picker */
 .dye-slots {
@@ -1545,7 +1560,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
   host.append(button, status);
   host.hidden = false;
 
-  const sdkRev = '6f25c126';
+  const sdkRev = RENDERER_RELEASE;
   const viewportUrl = new URL(`model-sdk/icexiv-viewport.js?v=${sdkRev}`, root);
   const controlsUrl = new URL(`model-sdk/icexiv-controls.js?v=${sdkRev}`, root);
   let session;
@@ -2576,11 +2591,12 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       // Fetch item metadata & shared actor/stain tables in parallel
       const tMeta0 = performance.now();
-      const [actors, mountMeta, actionMeta, stains] = await Promise.all([
+      const [actors, mountMeta, actionMeta, stains, renderSettings] = await Promise.all([
         usesActor(spec.kind) ? source.readJson('_actors.json', {signal}).catch(() => ({})) : Promise.resolve({}),
         spec.kind === 'mount' ? source.readJson(`_mounts/${spec.itemId}.json`, {signal}).catch(() => null) : Promise.resolve(null),
         spec.kind === 'emote' ? loadEmoteProgram(source, spec, {signal}) : Promise.resolve(null),
         (spec.dyeCount > 0 && ['equipment', 'weapon'].includes(spec.kind)) ? loadStains() : Promise.resolve({}),
+        discoverRenderSettings(vp),
       ]);
       debugCtx.timings.metaLoadMs = performance.now() - tMeta0;
       debugCtx.actors = actors;
@@ -2831,6 +2847,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       });
       sceneSec.append(lightYawCtrl.row, lightKeyCtrl.row, lightAmbientCtrl.row);
 
+      const renderSettingsPanel = createRenderSettingsPanel({
+        viewport: vp,
+        ...renderSettings,
+        onError: error => showNotice(error?.message ?? String(error)),
+      });
+      signal.addEventListener('abort', () => renderSettingsPanel.destroy(), {once: true});
+
       const exportField = document.createElement('div');
       exportField.className = 'field';
       exportField.innerHTML = `<span class="field-label">画面导出</span>`;
@@ -2995,7 +3018,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         camPanXCtrl.row,
         camPanYCtrl.row,
       );
-      inspSpacePane.append(sceneSec, camSec);
+      inspSpacePane.append(sceneSec, renderSettingsPanel.section, camSec);
 
       function syncSpaceSceneUi() {
         const env = vp?.getSceneEnvironment?.() ?? {
@@ -3107,8 +3130,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
         // Section 1: Item parts / variants
         const variantGroups = Object.entries(lastSceneControls?.variants ?? {}).filter(([, opts]) => opts.length > 1);
-        const parts = (lastSceneControls?.parts ?? []).length > 1 ? lastSceneControls.parts : [];
-        if (caps.subLabels || variantGroups.length || parts.length) {
+        if (caps.subLabels || variantGroups.length) {
           const sec = document.createElement('section');
           sec.className = 'sec';
           sec.innerHTML = `<h4 class="sec-title">模型形态</h4>`;
@@ -3149,20 +3171,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             sec.append(field);
           }
 
-          if (parts.length) {
-            const field = document.createElement('div');
-            field.className = 'field';
-            const sel = document.createElement('select');
-            sel.className = 'select';
-            sel.setAttribute('aria-label', '模型部件');
-            for (const p of parts) sel.add(new Option(p.label, p.id));
-            sel.value = lastSceneControls.selected?.part ?? parts[0].id;
-            sel.onchange = () => vp.selectPart(sel.value).catch(e => showNotice(e.message));
-            field.append(sel);
-            sec.append(field);
-          }
-
-          if (variantGroups.length > 1) {
+          if (variantGroups.length > 0) {
             for (const [entity, opts] of variantGroups) {
               const field = document.createElement('div');
               field.className = 'field';

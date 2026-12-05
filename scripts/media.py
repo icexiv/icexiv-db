@@ -10,13 +10,11 @@ When unset, defaults to ``disabled`` in CI, ``local`` if ``game-assets/`` exists
 """
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import tarfile
 import tempfile
 from urllib.parse import urlsplit
 
@@ -57,7 +55,7 @@ PROFILES = {
 
 SDK_FILES = (
     "icexiv-viewport.js",
-    "scene-graph.js",
+    "scene-recipes.js",
     "icexiv-controls.js",
     "icexiv-timeline.js",
     "icexiv_renderer.js",
@@ -68,41 +66,35 @@ DISABLED_VALUES = {"disabled", "none", "off", "false", "0"}
 KEY_PATTERN = re.compile(r"(icons|portraits|orchestrion|index|blobs)/[A-Za-z0-9_./-]+")
 
 
-def file_hash(path):
-    with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+def sync_sdk(source=None, dest=None):
+    """Install the lockfile-pinned renderer package as the same-origin Web SDK."""
+    source = source or (ROOT / "node_modules/@icexiv/renderer/pkg")
+    dest = dest or (ROOT / "static/model-sdk")
+    package_path = source.parent / "package.json"
+    package = json.loads(package_path.read_text(encoding="utf-8"))
+    if package.get("name") != "@icexiv/renderer":
+        raise ValueError("Expected the installed @icexiv/renderer package")
+    version = package.get("version")
+    if not version:
+        raise ValueError("Renderer package is missing its version")
+    preview_sdk(source)
 
-
-def install_file(source, dest):
-    """Replace atomically; never mutate a hardlinked source or another build."""
+    # Stage the complete package, then swap directories so removed files from an
+    # older SDK cannot survive an upgrade (for example the legacy scene-graph).
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-        staged = Path(tmp) / "file"
+        staged = Path(tmp) / "model-sdk"
+        shutil.copytree(source, staged)
+        previous = Path(tmp) / "previous"
+        if dest.exists():
+            dest.replace(previous)
         try:
-            os.link(source, staged)
-        except OSError:
-            shutil.copyfile(source, staged)
-        staged.replace(dest)
-
-
-def install_sdk(archive, sdk_hash, dest=None):
-    """Verify and unpack the pinned same-origin renderer Web SDK runtime files."""
-    dest = dest or (ROOT / "static/model-sdk")
-    if not re.fullmatch("[a-f0-9]{64}", sdk_hash) or file_hash(archive) != sdk_hash:
-        raise ValueError("renderer SDK SHA-256 mismatch")
-    # Validate the entire archive before replacing the SDK used by the site.
-    with tarfile.open(archive, "r:gz") as tar:
-        with tempfile.TemporaryDirectory() as stage:
-            for name in SDK_FILES + EFFECT_SDK:
-                member = tar.getmember("package/pkg/" + name)
-                if not member.isfile():
-                    raise ValueError(f"expected regular SDK file {name}")
-                target = Path(stage) / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(tar.extractfile(member).read())
-            preview_sdk(Path(stage))
-            for name in SDK_FILES + EFFECT_SDK:
-                install_file(Path(stage) / name, dest / name)
+            staged.replace(dest)
+        except Exception:
+            if previous.exists():
+                previous.replace(dest)
+            raise
+    return version
 
 
 def preview_sdk(directory):
@@ -112,8 +104,9 @@ def preview_sdk(directory):
     if missing:
         raise ValueError(f"Incomplete renderer SDK: {', '.join(missing)}")
     viewport = (directory / "icexiv-viewport.js").read_bytes()
-    if b"loadScene(" not in viewport or b"sceneControls" not in viewport:
-        raise ValueError("Renderer SDK must implement viewport.loadScene and sceneControls")
+    required = (b"loadScene(", b"sceneControls", b"getRenderCapabilities", b"setRenderSetting")
+    if any(token not in viewport for token in required):
+        raise ValueError("Renderer SDK must implement loadScene, sceneControls, and render capabilities")
     return True
 
 
@@ -216,15 +209,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(required=True, dest="command")
     commands.add_parser("config", help="Print the per-kind public media bases for this site build")
-    sdk = commands.add_parser("install-sdk", help="Verify and install pinned renderer SDK into static/model-sdk/")
-    sdk.add_argument("archive", type=Path)
-    sdk.add_argument("--sha256", required=True)
+    sdk = commands.add_parser("sync-sdk", help="Install the lockfile-pinned renderer package into static/model-sdk/")
+    sdk.add_argument("--source", type=Path, default=ROOT / "node_modules/@icexiv/renderer/pkg")
     sdk.add_argument("--dest", type=Path, default=ROOT / "static/model-sdk")
     args = parser.parse_args()
     if args.command == "config":
         print(json.dumps({"bases": Media(ROOT).bases, "previewSdk": preview_sdk(ROOT / "static/model-sdk")}))
     else:
-        install_sdk(args.archive, args.sha256, args.dest)
+        version = sync_sdk(args.source, args.dest)
+        print(f"Installed @icexiv/renderer v{version} into {args.dest}")
 
 
 if __name__ == "__main__":

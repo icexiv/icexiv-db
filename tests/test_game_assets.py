@@ -1,11 +1,9 @@
-import hashlib
-import io
+import json
 from pathlib import Path
-import tarfile
 import tempfile
 import unittest
 
-from scripts.media import EFFECT_SDK, SDK_FILES, Media, install_sdk, preview_sdk
+from scripts.media import EFFECT_SDK, SDK_FILES, Media, preview_sdk, sync_sdk
 
 
 class MediaTests(unittest.TestCase):
@@ -26,27 +24,52 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(media.resolve("icons/12.webp"), "/custom/icons/12.webp")
             self.assertEqual(media.resolve("portraits/42.webp"), "")
 
-    def test_install_sdk_verifies_digest_and_extracts_runtime_files_only(self):
+    def test_sync_sdk_installs_the_pinned_package_and_removes_stale_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            archive = root / "sdk.tgz"
+            package_root = root / "node_modules/@icexiv/renderer"
+            source = package_root / "pkg"
+            source.mkdir(parents=True)
+            (package_root / "package.json").write_text(json.dumps({
+                "name": "@icexiv/renderer",
+                "version": "0.1.0",
+            }))
+
             def content(name):
-                return b"class Viewport { loadScene() {} get sceneControls() {} }" if name == "icexiv-viewport.js" else f"content:{name}".encode()
-            with tarfile.open(archive, "w:gz") as tar:
-                for name in (*SDK_FILES, *EFFECT_SDK, "effects/icexiv_effects.d.ts"):
-                    payload = content(name)
-                    info = tarfile.TarInfo("package/pkg/" + name)
-                    info.size = len(payload)
-                    tar.addfile(info, io.BytesIO(payload))
-            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                if name == "icexiv-viewport.js":
+                    return b"class Viewport { loadScene() {} get sceneControls() {} getRenderCapabilities() {} setRenderSetting() {} }"
+                return f"content:{name}".encode()
+
+            for name in (*SDK_FILES, *EFFECT_SDK, "scene-protocol.d.ts"):
+                (source / name).write_bytes(content(name))
             dest = root / "model-sdk"
-            self.assertFalse(preview_sdk(dest))
-            install_sdk(archive, digest, dest)
-            for name in (*SDK_FILES, *EFFECT_SDK):
+            dest.mkdir()
+            (dest / "scene-graph.js").write_text("obsolete")
+            self.assertEqual(sync_sdk(source, dest), "0.1.0")
+            for name in (*SDK_FILES, *EFFECT_SDK, "scene-protocol.d.ts"):
                 self.assertEqual((dest / name).read_bytes(), content(name))
-            self.assertFalse((dest / "effects/icexiv_effects.d.ts").exists())
-            with self.assertRaisesRegex(ValueError, "SHA-256"):
-                install_sdk(archive, "0" * 64, dest)
+            self.assertFalse((dest / "scene-graph.js").exists())
+            self.assertTrue(preview_sdk(dest))
+
             (dest / "icexiv-viewport.js").write_text("class IncompatibleViewport {}")
-            with self.assertRaisesRegex(ValueError, "loadScene"):
+            with self.assertRaisesRegex(ValueError, "render capabilities"):
                 preview_sdk(dest)
+
+    def test_sync_sdk_rejects_an_incomplete_or_misnamed_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package_root = root / "node_modules/@icexiv/renderer"
+            source = package_root / "pkg"
+            source.mkdir(parents=True)
+            (package_root / "package.json").write_text(json.dumps({
+                "name": "another-package",
+                "version": "0.1.0",
+            }))
+            with self.assertRaisesRegex(ValueError, "@icexiv/renderer"):
+                sync_sdk(source, root / "model-sdk")
+            (package_root / "package.json").write_text(json.dumps({
+                "name": "@icexiv/renderer",
+                "version": "0.1.0",
+            }))
+            with self.assertRaisesRegex(ValueError, "Incomplete renderer SDK"):
+                sync_sdk(source, root / "model-sdk")

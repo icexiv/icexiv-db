@@ -259,6 +259,38 @@ test('site lookup works from a detail page and uses the active catalog', async (
   await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/65537.html', baseURL).href);
 });
 
+test('renderer v0.1 discovers and applies MSAA before opening a scene', async ({ page, baseURL }) => {
+  await page.goto('/');
+  const result = await page.evaluate(async url => {
+    await import(url);
+    const viewport = document.createElement('icexiv-viewport');
+    const capabilities = await viewport.getRenderCapabilities();
+    const setting = capabilities.settings.find(item => item.id === 'msaa');
+    const before = await viewport.getRenderSetting('msaa');
+    let eventDetail = null;
+    viewport.addEventListener('rendersettingchange', event => { eventDetail = event.detail; });
+    await viewport.setRenderSetting('msaa', 1);
+    return {
+      version: capabilities.version,
+      type: setting.type,
+      values: setting.values.map(option => option.value),
+      default: setting.default,
+      before: before ?? setting.default,
+      after: await viewport.getRenderSetting('msaa'),
+      eventDetail,
+    };
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.1.0', baseURL).href);
+  expect(result).toEqual({
+    version: 1,
+    type: 'enum',
+    values: [1, 4],
+    default: 4,
+    before: 4,
+    after: 1,
+    eventDetail: {id: 'msaa', value: 1},
+  });
+});
+
 test('an installed renderer is loaded from the deployment base, only on activation', async ({ page, baseURL }) => {
   // Exercise SDK URL resolution in headless browsers even without a GPU.
   await page.addInitScript(() => {

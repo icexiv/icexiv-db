@@ -74,17 +74,8 @@ jobs:
           nix build --no-update-lock-file .#site-python --out-link result-python
           echo "$PWD/result-python/bin" >> "$GITHUB_PATH"
 
-      - name: Install pinned renderer SDK
-        if: vars.GAME_ASSETS_SOURCE != 'disabled'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SDK_TAG: ${{ vars.RENDERER_RELEASE_TAG || 'dev-build' }}
-          SDK_SHA256: ${{ vars.RENDERER_SDK_SHA256 || '05e5958c7194885a03d675d3287436f43a0217fd79d30d6f0ad3767c3454ad96' }}
-        run: |
-          gh release download "$SDK_TAG" --repo icexiv/icexiv-renderer \
-            --pattern icexiv-renderer-web.tgz --dir "$RUNNER_TEMP"
-          python3 scripts/media.py install-sdk "$RUNNER_TEMP/icexiv-renderer-web.tgz" \
-            --sha256 "$SDK_SHA256"
+      - name: Install the lockfile-pinned renderer SDK
+        run: bun run renderer:sync
 
       - name: Run unit tests
         run: |
