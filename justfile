@@ -22,6 +22,14 @@ fetch-data *args:
 db-assets *args:
     cargo run --release --locked -p db-assets -- {{args}}
 
+# Export emote _actions/*.json manifests from SQLite with the renderer tool
+export-actions game renderer="../icexiv-renderer" *args:
+    python3 scripts/export_action_assets.py {{game}} --renderer {{renderer}} {{args}}
+
+# Merge exported action manifests and their SqPack dependencies into cdn/assets/
+import-actions game *args:
+    cargo run --release --locked -p db-assets -- import-actions --game {{game}} --manifests sources/actions {{args}}
+
 # Verify cdn/assets/manifest.json, CoW B+Tree index/, and blobs/
 verify-assets *args:
     cargo run --release --locked -p db-assets -- verify {{args}}

@@ -18,7 +18,7 @@ use std::sync::{
 use anyhow::{Context, Result};
 use clap::Parser;
 
-use crate::args::{Args, Command, ExtractArgs, ExtractKind};
+use crate::args::{Args, Command, ExtractArgs, ExtractKind, ImportActionsArgs};
 
 fn main() -> std::process::ExitCode {
     let args = Args::parse();
@@ -66,6 +66,7 @@ async fn run(args: Args, cancel: Arc<AtomicBool>, ui: &ui::Ui) -> Result<()> {
             ));
             Ok(())
         }
+        Command::ImportActions(import) => run_import_actions(import, args.jobs, ui).await,
         Command::Gc(gc) => {
             ui.begin(if gc.dry_run {
                 "db-assets gc (dry-run)"
@@ -82,6 +83,23 @@ async fn run(args: Args, cancel: Arc<AtomicBool>, ui: &ui::Ui) -> Result<()> {
             Ok(())
         }
     }
+}
+
+async fn run_import_actions(args: ImportActionsArgs, jobs: usize, ui: &ui::Ui) -> Result<()> {
+    ui.begin(&format!("db-assets import-actions ({jobs} workers)"));
+    let sqpack = sqpack::open_sqpack(&args.game).await?;
+    let game_version = sqpack::read_game_version(&args.game)?;
+    vfs::import_action_manifests(
+        sqpack,
+        &args.assets,
+        &args.manifests,
+        game_version,
+        jobs,
+        ui,
+    )
+    .await?;
+    ui.finish("action import complete");
+    Ok(())
 }
 
 async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> {

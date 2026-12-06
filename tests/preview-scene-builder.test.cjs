@@ -45,14 +45,14 @@ test('buildPreviewScene builds equipment try-on, weapon standalone, and native c
   assert.equal(wepRaw.scene.entities[0].asset.kind, 'weapon');
   assert.equal(wepRaw.scene.entities[0].asset.resident, true);
 
-  // Dyed standalone weapon switches to object spec with stainIds
+  // Dyed standalone weapon keeps the flattened weapon asset with stainIds
   const wepDyed = await buildPreviewScene(
     {kind: 'weapon', itemId: 10, modelMain: '65537'},
     {mode: 'standalone', race: '6', gender: 1, subIndex: 0, stainIds: [12, 0], colorIdx: null, extraOn: false},
     {actors},
   );
-  assert.equal(wepDyed.scene.entities[0].asset.kind, 'object');
-  assert.deepEqual(wepDyed.scene.entities[0].asset.spec.stainIds, [12, 0]);
+  assert.equal(wepDyed.scene.entities[0].asset.kind, 'weapon');
+  assert.deepEqual(wepDyed.scene.entities[0].asset.stainIds, [12, 0]);
 
   // Head equipment try-on recommends head camera preset and uses wear attachment
   const hat = await buildPreviewScene(
@@ -62,7 +62,7 @@ test('buildPreviewScene builds equipment try-on, weapon standalone, and native c
   );
   assert.equal(hat.recommendedPreset, 'head');
   assert.deepEqual(hat.scene.attachments, [{kind: 'wear', parent: 'wearer', child: 'gear'}]);
-  assert.deepEqual(hat.scene.entities[1].asset.piece.stainIds, [1, 2]);
+  assert.deepEqual(hat.scene.entities[1].asset.stainIds, [1, 2]);
 
   // Hair customize uses native viewport appearance payload
   const hair = await buildPreviewScene(
@@ -162,7 +162,7 @@ test('an outfit defaults to all members on one actor and also offers each origin
   const {scene} = await buildPreviewScene(outfit, {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0]}, {
     actors: {'6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb'}},
   });
-  assert.deepEqual(scene.entities.slice(1).map(e => e.asset.piece.itemId), [2642, 2965, 3747]);
+  assert.deepEqual(scene.entities.slice(1).map(e => e.asset.itemId), [2642, 2965, 3747]);
   assert.deepEqual(scene.attachments, members.map(m => ({kind: 'wear', parent: 'wearer', child: `gear:${m.itemId}`})));
 });
 

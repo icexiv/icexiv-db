@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.1.15",
-    "@icexiv/renderer": "https://github.com/icexiv/icexiv-renderer/releases/download/v0.1.0/icexiv-renderer-web.tgz",
+    "@icexiv/renderer": "https://github.com/icexiv/icexiv-renderer/releases/download/v0.1.1/icexiv-renderer-web.tgz",
     "astro": "7.4.13"
   },
   "devDependencies": {

@@ -13,7 +13,7 @@ bun run dev
 
 `bun run site:prepare` 会先确保本地 `cdn/data/` 完整（缺失时从 `https://cdn.icexiv.top/data/` 拉取并校验 SHA-256），再生成视图投影；想强制拉取线上最新数据时运行 `just fetch-data`。`bun run dev` 复用已有生成产物，开发服务器运行时会监听 `cdn/data/` 和手写文档的变动并刷新产物。首次启动、清理产物后，或服务器停止期间更新了快照或文档时，先运行 `bun run site:prepare`（也可用 `just prepare`）。
 
-3D 预览依赖锁定在 `bun.lock` 的 [`@icexiv/renderer v0.1.0` Release 包](https://github.com/icexiv/icexiv-renderer/releases/tag/v0.1.0)，本地与 CI 都通过 `bun run renderer:sync` 将已安装包的 `pkg/` 同步到同源 `static/model-sdk/`；`site:prepare` 已包含这一步。渲染设置面板直接读取 SDK 的 `getRenderCapabilities()` schema，并通过 `setRenderSetting()` 应用，不在 DB 中重复维护选项或默认值。
+3D 预览依赖锁定在 `bun.lock` 的 [`@icexiv/renderer v0.1.1` Release 包](https://github.com/icexiv/icexiv-renderer/releases/tag/v0.1.1)，本地与 CI 都通过 `bun run renderer:sync` 将已安装包的 `pkg/` 同步到同源 `static/model-sdk/`；`site:prepare` 已包含这一步。渲染设置面板直接读取 SDK 的 `getRenderCapabilities()` schema，并通过 `setRenderSetting()` 应用，不在 DB 中重复维护选项或默认值。
 
 也可以直接使用 `package.json` 中固定的 Bun 版本、Python 3 和锁定的 Notist CLI。`nix build .#notist --out-link result-notist` 可单独安装文档编译器，也可以用 `NOTIST=/path/to/notist` 指定可执行文件。使用本地客户端资源时，另开 `just serve-cdn`，以 `GAME_ASSETS_SOURCE=local bun run dev` 启动站点。
 
@@ -33,6 +33,7 @@ bun run dev
 - `cdn/` 是线上 `https://cdn.icexiv.top/` 的 1:1 本地镜像（整体 gitignore）：`cdn/data/` 对应 `/data/*`，`cdn/assets/` 对应 `/assets/*`。
 - [`scripts/db_data/`](scripts/db_data/) 与 [`scripts/audit_item_routes.py`](scripts/audit_item_routes.py) 由[数据更新 CI](.github/workflows/update-data.yml) 运行，从 `datamining-cn` 与 `sources/reference.json` 直接构建**单一权威数据库 `cdn/data/icexiv.sqlite`**、供 `market.icexiv.top` 直连的 `cdn/data/profiles/market.json` 以及 `manifest.json`，再由 [`scripts/publish_data.py`](scripts/publish_data.py) 发布至 TOS `/data/*` 并触发构站；不向 Git 提交数据文件。完整表结构设计见 [`content/docs/database.md`](content/docs/database.md)。
 - [`scripts/fetch_data.py`](scripts/fetch_data.py) 按 `/data/manifest.json` 校验并按需同步 `cdn/data/icexiv.sqlite`；[`scripts/prepare.py`](scripts/prepare.py) 与 [`scripts/quest_data.py`](scripts/quest_data.py) 从 `cdn/data/icexiv.sqlite` 仅派生前端目录搜索索引 `static/generated/`（不重复建库）。
+- 情感动作资产由 [`scripts/export_action_assets.py`](scripts/export_action_assets.py) 调用 Renderer 的 `icexiv-action` 从 SQLite 配方导出到 `sources/actions/`，再由 `db-assets import-actions` 将 `_actions/*.json` 和所需 PAP、骨架、道具及特效并入 VFS。可用 `just export-actions /path/to/ffxiv` 与 `just import-actions /path/to/ffxiv` 复跑；不再依赖已下线的 `ItemAction.Data[2]` 旧导出器。
 - [`src/pages/`](src/pages/) 定义路由。[`src/lib/data.ts`](src/lib/data.ts) 通过 [`src/lib/sqlite.ts`](src/lib/sqlite.ts)（同时兼容 `bun:sqlite` 与 Node 24 `node:sqlite`）直接查询 `icexiv.sqlite` 渲染列表、物品、配方、关联装备与任务详情；长配方用途列表由 `/api/items/[id]/recipes.json` 服务端分页；手写文档与更新日志通过 `prerender = true` 在构建期预渲染。
 - [`content/docs/`](content/docs/) 是手写 Notist 文档，包含《从物品到渲染资源》与《数据库表设计》两大章节，章节顺序、侧栏和前后章链接由 [SUMMARY.md](content/docs/SUMMARY.md) 生成。[文档适配器](scripts/prepare_documents.py)从 `cdn/data/icexiv.sqlite` 导出分流核验表并把书页、普通文章片段和相对资源交给 [Astro 文档路由](src/pages/docs/[...slug].astro)。
 

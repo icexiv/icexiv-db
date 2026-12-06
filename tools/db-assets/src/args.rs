@@ -44,6 +44,9 @@ pub enum Command {
     /// Verify manifest.json, CoW B+Tree index integrity, and reachable blobs
     Verify(VerifyArgs),
 
+    /// Import exported _actions/*.json manifests and their game resources
+    ImportActions(ImportActionsArgs),
+
     /// Remove unreachable index nodes and blobs not referenced by manifest.json
     Gc(GcArgs),
 }
@@ -100,6 +103,21 @@ impl ExtractArgs {
         }
         out
     }
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ImportActionsArgs {
+    /// Local FFXIV installation directory (containing game/sqpack/ or sqpack/)
+    #[arg(long)]
+    pub game: PathBuf,
+
+    /// Directory containing exported _actions/*.json manifests
+    #[arg(long, default_value = "sources/actions")]
+    pub manifests: PathBuf,
+
+    /// Output assets directory
+    #[arg(long, default_value = "cdn/assets")]
+    pub assets: PathBuf,
 }
 
 #[derive(clap::Args, Debug)]

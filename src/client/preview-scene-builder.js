@@ -120,8 +120,12 @@ export function usesActor(kind) {
 export async function loadEmoteProgram(source, spec, {signal} = {}) {
   // Item-keyed published programs identify their actual target by ActionTimeline.
   const meta = await source.readJson(`_actions/${spec.itemId}.json`, {signal});
-  const matches = spec.timelines.some(([id, key]) =>
-    id === meta.bundle.timeline && meta.bundle.entry === `chara/action/${key}.tmb`);
+  const target = meta.targets?.find(entry => entry.emote === spec.emote);
+  const bundles = target?.programs?.length
+    ? target.programs.map(program => program.bundle)
+    : [meta.bundle];
+  const matches = bundles.some(bundle => bundle && spec.timelines.some(([id, key]) =>
+    id === bundle.timeline && bundle.entry === `chara/action/${key}.tmb`));
   if (!matches) throw new DOMException(`动作 #${spec.emote} 的时间轴尚未收录`, 'NotFoundError');
   return meta;
 }
@@ -164,9 +168,10 @@ export function buildStandaloneEntity(spec, stainIds = [0, 0], subIndex = 0) {
     return {
       id: 'item',
       asset: {
-        kind: 'object',
+        kind: 'equipment',
         model: equipmentMdlPath(piece, 101),
-        spec: {kind: 'equipment', ...piece, raceId: 101},
+        ...piece,
+        raceId: 101,
       },
     };
   }
@@ -177,15 +182,17 @@ export function buildStandaloneEntity(spec, stainIds = [0, 0], subIndex = 0) {
       return {
         id: 'item',
         asset: {
-          kind: 'object',
+          kind: 'weapon',
           model: weaponMdlPath(selected),
-          spec: {kind: 'weapon', itemId: spec.itemId ?? 0, modelMain: selected, stainIds},
+          itemId: spec.itemId ?? 0,
+          modelMain: selected,
+          stainIds,
         },
       };
     }
     return {
       id: 'item',
-      asset: {kind: 'weapon', model: weaponMdlPath(selected), main: selected, resident: true},
+      asset: {kind: 'weapon', model: weaponMdlPath(selected), modelMain: selected, itemId: spec.itemId ?? 0, resident: true},
     };
   }
   if (kind === 'mount' || kind === 'companion' || kind === 'ornament') {
@@ -195,16 +202,13 @@ export function buildStandaloneEntity(spec, stainIds = [0, 0], subIndex = 0) {
     return {
       id: 'item',
       asset: {
-        kind: 'object',
+        kind: 'chara',
         model: charaModelPath(mc),
-        spec: {
-          kind: 'chara',
-          charaKind: kind,
-          modelId: m,
-          baseId: b,
-          variantId: v || 1,
-          isDemihuman: t === 2,
-        },
+        charaKind: kind,
+        modelId: m,
+        baseId: b,
+        variantId: v || 1,
+        isDemihuman: t === 2,
       },
     };
   }
@@ -217,9 +221,9 @@ export function buildStandaloneEntity(spec, stainIds = [0, 0], subIndex = 0) {
     return {
       id: 'item',
       asset: {
-        kind: 'object',
+        kind: 'chocobo',
         model: `chara/demihuman/d0001/obj/equipment/e${String(bodyId).padStart(4, '0')}/model/d0001e${String(bodyId).padStart(4, '0')}_top.mdl`,
-        spec: {kind: 'chocobo', headId, bodyId, feetId, headVariant, bodyVariant, feetVariant},
+        headId, bodyId, feetId, headVariant, bodyVariant, feetVariant,
       },
     };
   }
@@ -230,9 +234,10 @@ export function buildStandaloneEntity(spec, stainIds = [0, 0], subIndex = 0) {
     return {
       id: 'item',
       asset: {
-        kind: 'object',
+        kind: 'furniture',
         model: `bgcommon/hou/${kind}/general/${String(mkey).padStart(4, '0')}/asset/${prefix}_b0_m${String(mkey).padStart(4, '0')}.sgb`,
-        spec: {kind: 'furniture', furnitureKind: kind, modelKey: mkey},
+        furnitureKind: kind,
+        modelKey: mkey,
       },
     };
   }
@@ -263,14 +268,14 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
     const outfit = spec.kind === 'outfit';
     const gear = (outfit ? spec.members : [spec]).map(member => ({
       id: outfit ? `gear:${member.itemId}` : 'gear',
-      asset: {kind: 'equipment', piece: equipmentPiece(member, stainIds)},
+      asset: {kind: 'equipment', ...equipmentPiece(member, stainIds)},
     }));
     return {
       scene: {
         entities: [{id: 'wearer', asset: {kind: 'actor', ...baseActor}}, ...gear],
         attachments: gear.map(({id}) => ({kind: 'wear', parent: 'wearer', child: id})),
       },
-      recommendedPreset: !outfit && [3, 9, 10].includes(gear[0].asset.piece.equipSlotCategory) ? 'head' : 'full',
+      recommendedPreset: !outfit && [3, 9, 10].includes(gear[0].asset.equipSlotCategory) ? 'head' : 'full',
     };
   }
 
@@ -319,12 +324,15 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
   }
 
   if (spec.kind === 'emote' && actionMeta) {
-    const progIdx = actionMeta.actorPrograms?.[actorKey];
+    const target = actionMeta.targets?.find(entry => entry.emote === spec.emote);
+    const programs = target?.programs ?? actionMeta.programs;
+    const actorPrograms = target?.actorPrograms ?? actionMeta.actorPrograms;
+    const progIdx = actorPrograms?.[actorKey];
     const entry = Number.isInteger(progIdx) && progIdx >= 0
-      ? actionMeta.programs?.[progIdx]
+      ? programs?.[progIdx]
       : null;
-    const program = entry?.bundle ?? actionMeta.bundle;
-    const preview = entry?.preview ?? actionMeta.preview ?? {units_per_second: 30, bindings: []};
+    const program = entry?.bundle ?? target?.programs?.[0]?.bundle ?? actionMeta.bundle;
+    const preview = entry?.preview ?? target?.programs?.[0]?.preview ?? actionMeta.preview ?? {units_per_second: 30, bindings: []};
     return {
       scene: {
         entities: [{id: 'actor', asset: {kind: 'actor', ...baseActor}}],

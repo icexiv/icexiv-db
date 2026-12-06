@@ -54,6 +54,7 @@ struct EstConsumer {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Work {
     Raw(String),
+    Embedded { path: String, bytes: Vec<u8> },
     Sgb(String),
     Mdl {
         path: String,
@@ -75,6 +76,7 @@ impl Work {
     fn display_label(&self) -> String {
         match self {
             Work::Raw(p) => format!("raw   {p}"),
+            Work::Embedded { path, .. } => format!("json  {path}"),
             Work::Sgb(p) => format!("sgb   {p}"),
             Work::Mdl { path, .. } => format!("mdl   {path}"),
             Work::MtrlCandidates(cands) => {
@@ -141,7 +143,25 @@ pub async fn extract_vfs(
     jobs: usize,
     ui: &Ui,
 ) -> Result<()> {
-    let initial = build_seed_work(items);
+    crawl_and_commit(
+        sqpack,
+        assets_dir,
+        build_seed_work(items),
+        game_version,
+        jobs,
+        ui,
+    )
+    .await
+}
+
+async fn crawl_and_commit(
+    sqpack: SharedSqPack,
+    assets_dir: &Path,
+    initial: Vec<Work>,
+    game_version: String,
+    jobs: usize,
+    ui: &Ui,
+) -> Result<()> {
     let mut seen: HashSet<Work> = HashSet::with_capacity(initial.len() * 4);
     let mut queue = VecDeque::with_capacity(initial.len());
     for item in initial {
@@ -225,6 +245,74 @@ pub async fn extract_vfs(
         "VFS extraction complete"
     );
     Ok(())
+}
+
+pub async fn import_action_manifests(
+    sqpack: SharedSqPack,
+    assets_dir: &Path,
+    manifests_dir: &Path,
+    game_version: String,
+    jobs: usize,
+    ui: &Ui,
+) -> Result<()> {
+    let initial = build_action_work(manifests_dir)?;
+    if initial.is_empty() {
+        anyhow::bail!("no action manifests found in {}", manifests_dir.display());
+    }
+    crawl_and_commit(
+        sqpack,
+        assets_dir,
+        initial,
+        game_version,
+        jobs,
+        ui,
+    )
+    .await
+}
+
+fn build_action_work(manifests_dir: &Path) -> Result<Vec<Work>> {
+    let mut work = Vec::new();
+    let mut paths = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(manifests_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let item_id = path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .and_then(|value| value.parse::<u32>().ok())
+            .ok_or_else(|| anyhow::anyhow!("invalid action manifest {}", path.display()))?;
+        let bytes = std::fs::read(&path)?;
+        let document: serde_json::Value = serde_json::from_slice(&bytes)?;
+        let mut bundles = vec![document.get("bundle")];
+        if let Some(programs) = document.get("programs").and_then(serde_json::Value::as_array) {
+            for program in programs {
+                bundles.push(program.get("bundle"));
+            }
+        }
+        if let Some(targets) = document.get("targets").and_then(serde_json::Value::as_array) {
+            for target in targets {
+                if let Some(programs) = target.get("programs").and_then(serde_json::Value::as_array) {
+                    for program in programs {
+                        bundles.push(program.get("bundle"));
+                    }
+                }
+            }
+        }
+        for bundle in bundles.into_iter().flatten() {
+            if let Some(files) = bundle.get("files").and_then(serde_json::Value::as_object) {
+                paths.extend(files.keys().cloned());
+            }
+        }
+        work.push(Work::Embedded {
+            path: format!("_actions/{item_id}.json"),
+            bytes,
+        });
+    }
+    work.extend(paths.into_iter().map(Work::Raw));
+    Ok(work)
 }
 
 fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
@@ -631,6 +719,14 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
             Ok(Vec::new())
         }
 
+        Work::Embedded { path, bytes } => {
+            let path = normalize_game_ref(&path);
+            if !state.already_stored(&path) {
+                state.store_asset(&path, bytes).await?;
+            }
+            Ok(Vec::new())
+        }
+
         Work::Imc { path, consumers } => {
             let path = normalize_game_ref(&path);
             let bytes = read_optional(&state.sqpack, &path).await?;
@@ -929,6 +1025,26 @@ mod tests {
             .expect("extra_met.est consumers");
         assert!(est.contains(&EstConsumer { race: 201, set: 395 }));
         assert!(est.contains(&EstConsumer { race: 1401, set: 395 }));
+    }
+
+    #[test]
+    fn action_manifest_work_embeds_program_and_seeds_every_bundle_file() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("52294.json"),
+            serde_json::json!({
+                "bundle": {"files": {"chara/action/a.tmb": "a"}},
+                "programs": [{"bundle": {"files": {"chara/action/b.pap": "b"}}}],
+                "targets": [{"programs": [{"bundle": {"files": {"chara/action/c.avfx": "c"}}}]}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let work = build_action_work(directory.path()).unwrap();
+        assert!(work.contains(&Work::Raw("chara/action/a.tmb".into())));
+        assert!(work.contains(&Work::Raw("chara/action/b.pap".into())));
+        assert!(work.contains(&Work::Raw("chara/action/c.avfx".into())));
+        assert!(work.iter().any(|work| matches!(work, Work::Embedded { path, .. } if path == "_actions/52294.json")));
     }
 
     #[test]
