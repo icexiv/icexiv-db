@@ -454,3 +454,206 @@ test('an installed renderer is loaded from the deployment base, only on activati
     expect(requests).toEqual([]);
   }
 });
+
+test.describe('mobile layout and quest atlas touch gestures', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  async function assertNoMobileOverflow(page) {
+    const metrics = await page.evaluate(() => {
+      const vw = window.innerWidth;
+      const scrollWidth = document.documentElement.scrollWidth;
+      const badControls = [];
+      for (const el of document.querySelectorAll('button, a, select, input')) {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (el.closest('[hidden], .sr-only, .skip-link')) continue;
+        if (el.closest('.view-tabs, .qw-exp-chips, .quest-graph-wrap, .update-sidebar ol, .table-scroll')) continue;
+        const style = getComputedStyle(el);
+        if (style.visibility === 'hidden' || style.display === 'none') continue;
+        if (r.right > vw + 1 || r.left < -1) {
+          badControls.push({ kind: 'overflow', text: (el.textContent || '').trim().slice(0, 24), left: Math.round(r.left), right: Math.round(r.right), vw });
+        }
+        if (el.tagName === 'BUTTON' && el.closest('.qw-pager, .pagination, .catalog-tabs-actions, .qw-tabs-actions, .results-toolbar') && r.height > 44) {
+          badControls.push({ kind: 'squished', text: (el.textContent || '').trim().slice(0, 24), width: Math.round(r.width), height: Math.round(r.height) });
+        }
+      }
+      return { vw, scrollWidth, badControls };
+    });
+    expect(metrics.scrollWidth, `horizontal overflow at ${metrics.vw}px`).toBeLessThanOrEqual(metrics.vw);
+    expect(metrics.badControls, `clipped or squished controls at ${metrics.vw}px`).toEqual([]);
+  }
+
+  for (const vp of [
+    { width: 375, height: 812 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`narrow mobile (${vp.width}x${vp.height}) keeps top chrome compact with zero overflow`, async ({ page }) => {
+      await page.setViewportSize(vp);
+
+      // 1. Items catalog: default collapsed filters, visible view tabs, compact chrome
+      await page.goto('items/index.html');
+      await expect(page.locator('#catalog .item-grid .item-card').first()).toBeVisible();
+      await expect(page.locator('#catalog .catalog-filter-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#catalog .filter-box')).toBeHidden();
+      const itemsTabsBox = await page.locator('#catalog .view-tabs').boundingBox();
+      expect(itemsTabsBox.width).toBeGreaterThanOrEqual(vp.width - 32);
+      const itemsGridTop = await page.locator('#catalog .item-grid').evaluate(el => Math.round(el.getBoundingClientRect().top));
+      expect(itemsGridTop).toBeLessThanOrEqual(230);
+      await assertNoMobileOverflow(page);
+
+      // Expand item filters and verify still zero overflow
+      await page.locator('#catalog .catalog-filter-toggle').click();
+      await expect(page.locator('#catalog .filter-box')).toBeVisible();
+      await assertNoMobileOverflow(page);
+
+      // 2. Quests list (mobile default): collapsed filters, crisp pager, compact chrome
+      await page.goto('quests/index.html');
+      await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+      await expect(page.locator('#qw-table-view')).toBeVisible();
+      await expect(page.locator('#qw-filter-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#qw-filter-panel')).toBeHidden();
+      const questTabsBox = await page.locator('#qw-layers').boundingBox();
+      expect(questTabsBox.width).toBeGreaterThanOrEqual(vp.width - 32);
+      const questTableTop = await page.locator('#qw-table-scroll').evaluate(el => Math.round(el.getBoundingClientRect().top));
+      expect(questTableTop).toBeLessThanOrEqual(230);
+      await assertNoMobileOverflow(page);
+
+      // Expand quest filters and verify .qw-filters-grid stays inside viewport
+      await page.locator('#qw-filter-toggle').click();
+      await expect(page.locator('#qw-filter-panel')).toBeVisible();
+      await assertNoMobileOverflow(page);
+
+      // 3. Quests atlas: compact chrome leaving majority of screen for canvas
+      await page.goto('quests/index.html?mode=atlas');
+      await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+      await expect(page.locator('#qw-atlas-view')).toBeVisible();
+      await expect(page.locator('#qw-filter-panel')).toBeHidden();
+      const canvasBox = await page.locator('#qw-canvas').boundingBox();
+      expect(canvasBox.y).toBeLessThanOrEqual(190);
+      expect(canvasBox.height).toBeGreaterThan(vp.height * 0.72);
+      await assertNoMobileOverflow(page);
+
+      // 4. Detail and update pages remain overflow-free
+      for (const route of ['items/708.html', 'quests/65537.html', 'updates/2026-12-09.html']) {
+        await page.goto(route);
+        await assertNoMobileOverflow(page);
+      }
+    });
+  }
+
+  test('quest atlas supports single-finger pan, two-finger pinch zoom with smooth handoff, and tap selection', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('quests/index.html?mode=atlas');
+    await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+    const canvas = page.locator('#qw-canvas');
+    await expect(canvas).toBeVisible();
+    await expect(canvas).toHaveCSS('touch-action', 'none');
+
+    // Wait for initial render to populate camera dataset
+    await expect.poll(() => canvas.getAttribute('data-camera-scale')).not.toBeNull();
+    const readCamera = () => canvas.evaluate(el => ({
+      x: Number(el.dataset.cameraX),
+      y: Number(el.dataset.cameraY),
+      scale: Number(el.dataset.cameraScale),
+    }));
+
+    const box = await canvas.boundingBox();
+    const cx = Math.round(box.x + box.width / 2);
+    const cy = Math.round(box.y + box.height / 2);
+    const cdp = await page.context().newCDPSession(page);
+
+    // 1. Single-finger pan gesture
+    const beforePan = await readCamera();
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: cx, y: cy, id: 1 }],
+    });
+    for (let step = 1; step <= 4; step += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: cx + step * 20, y: cy + step * 15, id: 1 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await page.waitForTimeout(80);
+    const afterPan = await readCamera();
+    expect(afterPan.x).toBeLessThan(beforePan.x - 100);
+    expect(afterPan.y).toBeLessThan(beforePan.y - 80);
+    expect(afterPan.scale).toBeCloseTo(beforePan.scale, 3);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+    // 2. Two-finger pinch-to-zoom + smooth single-finger continuation after lifting one finger
+    const beforePinch = await readCamera();
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [
+        { x: cx - 40, y: cy, id: 10 },
+        { x: cx + 40, y: cy, id: 11 },
+      ],
+    });
+    for (let step = 1; step <= 5; step += 1) {
+      const half = 40 + step * 16; // 80px -> 240px (3x spread)
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          { x: cx - half, y: cy, id: 10 },
+          { x: cx + half, y: cy, id: 11 },
+        ],
+      });
+    }
+    await page.waitForTimeout(80);
+    const afterPinch = await readCamera();
+    expect(afterPinch.scale).toBeGreaterThan(beforePinch.scale * 2.2);
+
+    // Lift finger 11, continue panning with finger 10 (must not jump or trigger tap)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [{ x: cx + 120, y: cy, id: 11 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: cx - 100, y: cy + 20, id: 10 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await page.waitForTimeout(80);
+    const afterHandoff = await readCamera();
+    const expectedDx = 20 / afterPinch.scale;
+    expect(Math.abs((afterPinch.x - afterHandoff.x) - expectedDx)).toBeLessThan(25);
+    await expect(page.locator('#qw-inspector')).toBeHidden();
+
+    // 3. Single-finger tap selects a quest node (with small natural finger jitter < 9px)
+    await page.goto('quests/index.html?mode=atlas&quest=65537');
+    await expect(page.locator('#qw-inspector')).toBeVisible();
+    await expect(page.locator('#qwi-title')).toHaveText('招募冒险者');
+    // Wait for the 400ms focusNode camera animation to finish centering the node.
+    await page.waitForTimeout(520);
+    const sheetH = await page.locator('#qw-inspector').evaluate(el => el.offsetHeight);
+    const freshBox = await canvas.boundingBox();
+    const tapX = Math.round(freshBox.x + freshBox.width / 2);
+    const tapY = Math.round(freshBox.y + Math.max(44, (freshBox.height - sheetH) / 2));
+    await page.locator('#qwi-close').click();
+    await expect(page.locator('#qw-inspector')).toBeHidden();
+    await page.waitForTimeout(60);
+
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: tapX, y: tapY, id: 20 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: tapX + 3, y: tapY - 2, id: 20 }],
+    });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect(page.locator('#qw-inspector')).toBeVisible();
+    await expect(page.locator('#qwi-title')).toHaveText('招募冒险者');
+  });
+});

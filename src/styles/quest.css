@@ -66,6 +66,8 @@
 @media(max-width:48rem) {
   .quest-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .quest-filters .name-field { grid-column:1/-1; }
+  .quest-level-range { width:100%; }
+  .quest-level-range input { flex:1; min-width:0; width:0; }
   .quest-row { grid-template-columns:1.9rem 2.1rem minmax(0,1fr) auto; }
   .quest-place,.quest-rewards-mini { display:none; }
   .quest-node { width:140px; }

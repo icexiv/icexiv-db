@@ -1,6 +1,8 @@
 // Full-viewport Eorzean Archival Cartography Quest Atlas (schema 3).
 // Vertical expansion bands x horizontal series columns, with chronological
 // horizontal MSQ series lanes, smooth metro fork-join rails, and floating HUD.
+import { attachAtlasGestures } from './atlas-gestures.js';
+
 const root = document.querySelector('#quest-atlas');
 if (root) start();
 
@@ -65,7 +67,6 @@ function start() {
   let query = '';
   let matches = new Set();
   let clickTargets = [];
-  let drag = null;
   let miniDrag = false;
   let panelOpen = true;
   let frame = 0;
@@ -1087,16 +1088,19 @@ function start() {
     syncActiveVersionPill();
     scaleLabel.textContent = `${Math.round(camera.scale * 100)}%`;
     coordinateLabel.textContent = `X ${Math.round(camera.x)} · Y ${Math.round(camera.y)}`;
+    canvas.dataset.cameraX = String(Math.round(camera.x));
+    canvas.dataset.cameraY = String(Math.round(camera.y));
+    canvas.dataset.cameraScale = camera.scale.toFixed(4);
   }
 
-  function hitNode(x, y) {
+  function hitNode(x, y, isTouch = false) {
     if (y < 32) return null;
     let best = null;
-    let bestDistance = 12;
+    let bestDistance = isTouch ? 24 : 12;
     for (const node of nodes) {
       if (!node.section.active) continue;
       const point = worldToScreen(node.x, node.y);
-      if (point.x < -12 || point.y < 20 || point.x > viewport.width + 12 || point.y > viewport.height + 12) continue;
+      if (point.x < -24 || point.y < 20 || point.x > viewport.width + 24 || point.y > viewport.height + 24) continue;
       const distance = Math.hypot(point.x - x, point.y - y);
       if (distance < bestDistance) {
         best = node;
@@ -1106,10 +1110,11 @@ function start() {
     return best;
   }
 
-  function hitTarget(x, y) {
+  function hitTarget(x, y, isTouch = false) {
+    const pad = isTouch ? 4 : 0;
     for (let index = clickTargets.length - 1; index >= 0; index -= 1) {
       const target = clickTargets[index];
-      if (x >= target.x && y >= target.y && x <= target.x + target.width && y <= target.y + target.height) return target;
+      if (x >= target.x - pad && y >= target.y - pad && x <= target.x + target.width + pad && y <= target.y + target.height + pad) return target;
     }
     return null;
   }
@@ -1301,6 +1306,7 @@ function start() {
   }
 
   function bindControls() {
+    if (window.matchMedia('(max-width: 48rem)').matches) setPanelOpen(false);
     panelToggle?.addEventListener('click', () => setPanelOpen(false));
     panelExpand?.addEventListener('click', () => {
       setPanelOpen(true);
@@ -1358,69 +1364,51 @@ function start() {
       if (!root.contains(event.target)) results.hidden = true;
     });
 
-    canvas.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      cancelAnimationFrame(cameraAnimation);
-      canvas.setPointerCapture(event.pointerId);
-      drag = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, distance: 0 };
-      canvas.classList.add('is-dragging');
-    });
-    canvas.addEventListener('pointermove', event => {
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      if (drag) {
-        const dx = event.clientX - drag.lastX;
-        const dy = event.clientY - drag.lastY;
-        drag.distance += Math.hypot(dx, dy);
-        drag.lastX = event.clientX;
-        drag.lastY = event.clientY;
+    attachAtlasGestures(canvas, {
+      onInteractionStart: () => {
+        cancelAnimationFrame(cameraAnimation);
+        tooltip.hidden = true;
+      },
+      onPan: (dx, dy) => {
         camera.x -= dx / camera.scale;
         camera.y -= dy / camera.scale;
         tooltip.hidden = true;
         scheduleRender();
-        return;
-      }
-      const node = hitNode(x, y);
-      if (node?.id !== hovered?.id) {
-        hovered = node;
+      },
+      onZoomAt: (factor, screenX, screenY) => {
+        tooltip.hidden = true;
+        zoomAt(factor, screenX, screenY);
+      },
+      onHover: (x, y) => {
+        const node = hitNode(x, y, false);
+        if (node?.id !== hovered?.id) {
+          hovered = node;
+          updateFocusHighlight();
+          canvas.classList.toggle('is-hovering', Boolean(node));
+          scheduleRender();
+        }
+        if (node) showTooltip(node, x, y);
+        else tooltip.hidden = true;
+      },
+      onTap: (x, y, pointerType) => {
+        const isTouch = pointerType === 'touch';
+        const target = hitTarget(x, y, isTouch);
+        if (target?.type === 'column') focusColumn(target.column);
+        else if (target?.type === 'version') focusVersion(target.version);
+        else if (target?.type === 'group') focusRect(target.group, 1.15);
+        else {
+          const node = hitNode(x, y, isTouch);
+          if (node) selectNode(node, false);
+          else clearSelection();
+        }
+      },
+      onLeave: () => {
+        hovered = null;
         updateFocusHighlight();
-        canvas.classList.toggle('is-hovering', Boolean(node));
+        tooltip.hidden = true;
+        canvas.classList.remove('is-hovering');
         scheduleRender();
-      }
-      if (node) showTooltip(node, x, y);
-      else tooltip.hidden = true;
-    });
-    canvas.addEventListener('pointerup', event => {
-      if (!drag) return;
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const wasClick = drag.distance < 5;
-      drag = null;
-      canvas.classList.remove('is-dragging');
-      if (!wasClick) return;
-      const target = hitTarget(x, y);
-      if (target?.type === 'column') focusColumn(target.column);
-      else if (target?.type === 'version') focusVersion(target.version);
-      else if (target?.type === 'group') focusRect(target.group, 1.15);
-      else {
-        const node = hitNode(x, y);
-        if (node) selectNode(node, false);
-        else clearSelection();
-      }
-    });
-    canvas.addEventListener('pointercancel', () => {
-      drag = null;
-      canvas.classList.remove('is-dragging');
-    });
-    canvas.addEventListener('pointerleave', () => {
-      if (drag) return;
-      hovered = null;
-      updateFocusHighlight();
-      tooltip.hidden = true;
-      canvas.classList.remove('is-hovering');
-      scheduleRender();
+      },
     });
     canvas.addEventListener('dblclick', event => {
       const rect = canvas.getBoundingClientRect();

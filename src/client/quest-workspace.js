@@ -4,6 +4,8 @@
 //   - Table mode (master-detail sortable/paginated selector with ↑/↓ keyboard nav)
 // Both views drive the same right-hand Game-Engine Inspector backed by /api/quests/[id].json.
 
+import { attachAtlasGestures } from './atlas-gestures.js';
+
 const root = document.querySelector('#quest-workspace');
 if (root) start();
 
@@ -115,6 +117,35 @@ function start() {
   root.classList.add('is-active');
   shell.hidden = false;
 
+  const isNarrowViewport = () => window.matchMedia('(max-width: 48rem)').matches;
+  const isSheetViewport = () => window.matchMedia('(max-width: 52rem)').matches;
+
+  function setFilterPanelOpen(open, { resize = true } = {}) {
+    if (!filterPanel || !filterToggleBtn) return;
+    filterPanel.hidden = !open;
+    topbar?.classList.toggle('is-filter-collapsed', !open);
+    filterToggleBtn.setAttribute('aria-expanded', String(open));
+    if (filterToggleLabel) filterToggleLabel.textContent = open ? '收起筛选' : '筛选';
+    if (resize) requestAnimationFrame(() => resizeCanvas());
+  }
+
+  // Collapse filters immediately on narrow mobile viewports unless URL specifies active filters.
+  {
+    const initParams = new URLSearchParams(location.search);
+    const hasUrlFilter = Boolean(
+      initParams.get('q') || initParams.get('exp') || initParams.get('cat')
+      || initParams.get('place') || initParams.get('lvlMin') || initParams.get('lvlMax'),
+    );
+    if (isNarrowViewport() && !hasUrlFilter) {
+      setFilterPanelOpen(false, { resize: false });
+    }
+    if (isSheetViewport() && legendBox && legendToggle) {
+      legendBox.classList.add('is-collapsed');
+      legendToggle.textContent = '+';
+      legendToggle.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   let atlas;
   let filtersMeta;
   let columns = [];
@@ -186,7 +217,6 @@ function start() {
   let highlightedDutyIds = new Set();
   let highlightedDutyEdgeSet = new Set();
   let clickTargets = [];
-  let drag = null;
   let miniDrag = false;
   let frame = 0;
   let cameraAnimation = 0;
@@ -2026,7 +2056,10 @@ function start() {
   function openCanvasMetrics() {
     const openW = Math.max(220, viewport.width - 32);
     const centerScreenX = viewport.width / 2;
-    return { openW, centerScreenX };
+    const sheetH = (!inspector.hidden && isSheetViewport()) ? inspector.offsetHeight : 0;
+    const openH = Math.max(140, viewport.height - sheetH);
+    const centerScreenY = sheetH > 0 ? Math.max(44, openH / 2) : viewport.height / 2;
+    return { openW, openH, centerScreenX, centerScreenY };
   }
 
   function resizeCanvas() {
@@ -2117,9 +2150,10 @@ function start() {
   }
 
   function centerWorldInOpenCanvas(worldX, worldY, scale, animate = true) {
-    const { centerScreenX } = openCanvasMetrics();
+    const { centerScreenX, centerScreenY } = openCanvasMetrics();
     const shiftX = (viewport.width / 2 - centerScreenX) / scale;
-    const target = { x: worldX + shiftX, y: worldY, scale };
+    const shiftY = (viewport.height / 2 - centerScreenY) / scale;
+    const target = { x: worldX + shiftX, y: worldY + shiftY, scale };
     if (animate) animateCamera(target);
     else camera = target;
     scheduleRender();
@@ -3217,16 +3251,19 @@ function start() {
     drawMinimap();
     scaleLabel.textContent = `${Math.round(camera.scale * 100)}%`;
     coordLabel.textContent = `X ${Math.round(camera.x)} · Y ${Math.round(camera.y)}`;
+    canvas.dataset.cameraX = String(Math.round(camera.x));
+    canvas.dataset.cameraY = String(Math.round(camera.y));
+    canvas.dataset.cameraScale = camera.scale.toFixed(4);
   }
 
-  function hitDuty(x, y) {
+  function hitDuty(x, y, isTouch = false) {
     if (!state.showDuties || y < 32) return null;
     let best = null;
-    let bestDist = 11;
+    let bestDist = isTouch ? 22 : 11;
     for (const d of duties) {
       if (!d.visible) continue;
       const p = worldToScreen(d.x, d.y);
-      if (p.x < -12 || p.y < 20 || p.x > viewport.width + 12 || p.y > viewport.height + 12) continue;
+      if (p.x < -24 || p.y < 20 || p.x > viewport.width + 24 || p.y > viewport.height + 24) continue;
       const dist = Math.hypot(p.x - x, p.y - y);
       if (dist < bestDist) {
         best = d;
@@ -3254,14 +3291,14 @@ function start() {
     tooltip.style.top = `${clamp(y + 14, 38, viewport.height - height - 56)}px`;
   }
 
-  function hitNode(x, y) {
+  function hitNode(x, y, isTouch = false) {
     if (y < 32) return null;
     let best = null;
-    let bestDist = 12;
+    let bestDist = isTouch ? 24 : 12;
     for (const node of nodes) {
       if (!node.visible) continue;
       const p = worldToScreen(node.x, node.y);
-      if (p.x < -12 || p.y < 20 || p.x > viewport.width + 12 || p.y > viewport.height + 12) continue;
+      if (p.x < -24 || p.y < 20 || p.x > viewport.width + 24 || p.y > viewport.height + 24) continue;
       const d = Math.hypot(p.x - x, p.y - y);
       if (d < bestDist) {
         best = node;
@@ -3271,10 +3308,11 @@ function start() {
     return best;
   }
 
-  function hitTarget(x, y) {
+  function hitTarget(x, y, isTouch = false) {
+    const pad = isTouch ? 4 : 0;
     for (let i = clickTargets.length - 1; i >= 0; i -= 1) {
       const t = clickTargets[i];
-      if (x >= t.x && y >= t.y && x <= t.x + t.width && y <= t.y + t.height) return t;
+      if (x >= t.x - pad && y >= t.y - pad && x <= t.x + t.width + pad && y <= t.y + t.height + pad) return t;
     }
     return null;
   }
@@ -3306,12 +3344,7 @@ function start() {
 
   function bindEvents() {
     filterToggleBtn?.addEventListener('click', () => {
-      const nextOpen = filterPanel.hidden;
-      filterPanel.hidden = !nextOpen;
-      topbar.classList.toggle('is-filter-collapsed', !nextOpen);
-      filterToggleBtn.setAttribute('aria-expanded', String(nextOpen));
-      if (filterToggleLabel) filterToggleLabel.textContent = nextOpen ? '收起筛选' : '展开筛选';
-      requestAnimationFrame(() => resizeCanvas());
+      setFilterPanelOpen(filterPanel.hidden);
     });
 
     legendToggle?.addEventListener('click', () => {
@@ -3498,79 +3531,61 @@ function start() {
       }
     });
 
-    // Canvas pointer & wheel interactions
-    canvas.addEventListener('pointerdown', event => {
-      if (event.button !== 0) return;
-      cancelAnimationFrame(cameraAnimation);
-      canvas.setPointerCapture(event.pointerId);
-      drag = { x: event.clientX, y: event.clientY, lastX: event.clientX, lastY: event.clientY, distance: 0 };
-      canvas.classList.add('is-dragging');
-    });
-    canvas.addEventListener('pointermove', event => {
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      if (drag) {
-        const dx = event.clientX - drag.lastX;
-        const dy = event.clientY - drag.lastY;
-        drag.distance += Math.hypot(dx, dy);
-        drag.lastX = event.clientX;
-        drag.lastY = event.clientY;
+    // Canvas pointer, multi-touch gesture & wheel interactions
+    attachAtlasGestures(canvas, {
+      onInteractionStart: () => {
+        cancelAnimationFrame(cameraAnimation);
+        tooltip.hidden = true;
+      },
+      onPan: (dx, dy) => {
         camera.x -= dx / camera.scale;
         camera.y -= dy / camera.scale;
         tooltip.hidden = true;
         scheduleRender();
-        return;
-      }
-      const dutyHit = hitDuty(x, y);
-      const node = dutyHit ? null : hitNode(x, y);
-      if (dutyHit?.id !== hoveredDuty?.id || node?.id !== hovered?.id) {
-        hoveredDuty = dutyHit;
-        hovered = node;
-        updateFocusHighlight();
-        canvas.classList.toggle('is-hovering', Boolean(dutyHit || node));
-        scheduleRender();
-      }
-      if (dutyHit) showDutyTooltip(dutyHit, x, y);
-      else if (node) showTooltip(node, x, y);
-      else tooltip.hidden = true;
-    });
-    canvas.addEventListener('pointerup', event => {
-      if (!drag) return;
-      const rect = canvas.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const wasClick = drag.distance < 5;
-      drag = null;
-      canvas.classList.remove('is-dragging');
-      if (!wasClick) return;
-      const target = hitTarget(x, y);
-      if (target?.type === 'column') focusColumn(target.column);
-      else if (target?.type === 'version') focusVersion(target.version);
-      else if (target?.type === 'group') focusRect(target.group, 1.15);
-      else if (target?.type === 'duty') selectDuty(target.duty, { focusAtlas: false });
-      else {
-        const dutyHit = hitDuty(x, y);
-        if (dutyHit) selectDuty(dutyHit, { focusAtlas: false });
-        else {
-          const node = hitNode(x, y);
-          if (node) selectNode(node, { focusAtlas: false, scrollTable: true });
-          else clearSelection();
+      },
+      onZoomAt: (factor, screenX, screenY) => {
+        tooltip.hidden = true;
+        zoomAt(factor, screenX, screenY);
+      },
+      onHover: (x, y) => {
+        const dutyHit = hitDuty(x, y, false);
+        const node = dutyHit ? null : hitNode(x, y, false);
+        if (dutyHit?.id !== hoveredDuty?.id || node?.id !== hovered?.id) {
+          hoveredDuty = dutyHit;
+          hovered = node;
+          updateFocusHighlight();
+          canvas.classList.toggle('is-hovering', Boolean(dutyHit || node));
+          scheduleRender();
         }
-      }
-    });
-    canvas.addEventListener('pointercancel', () => {
-      drag = null;
-      canvas.classList.remove('is-dragging');
-    });
-    canvas.addEventListener('pointerleave', () => {
-      if (drag) return;
-      hovered = null;
-      hoveredDuty = null;
-      updateFocusHighlight();
-      tooltip.hidden = true;
-      canvas.classList.remove('is-hovering');
-      scheduleRender();
+        if (dutyHit) showDutyTooltip(dutyHit, x, y);
+        else if (node) showTooltip(node, x, y);
+        else tooltip.hidden = true;
+      },
+      onTap: (x, y, pointerType) => {
+        const isTouch = pointerType === 'touch';
+        const target = hitTarget(x, y, isTouch);
+        if (target?.type === 'column') focusColumn(target.column);
+        else if (target?.type === 'version') focusVersion(target.version);
+        else if (target?.type === 'group') focusRect(target.group, 1.15);
+        else if (target?.type === 'duty') selectDuty(target.duty, { focusAtlas: false });
+        else {
+          const dutyHit = hitDuty(x, y, isTouch);
+          if (dutyHit) selectDuty(dutyHit, { focusAtlas: false });
+          else {
+            const node = hitNode(x, y, isTouch);
+            if (node) selectNode(node, { focusAtlas: false, scrollTable: true });
+            else clearSelection();
+          }
+        }
+      },
+      onLeave: () => {
+        hovered = null;
+        hoveredDuty = null;
+        updateFocusHighlight();
+        tooltip.hidden = true;
+        canvas.classList.remove('is-hovering');
+        scheduleRender();
+      },
     });
     canvas.addEventListener('dblclick', event => {
       const rect = canvas.getBoundingClientRect();

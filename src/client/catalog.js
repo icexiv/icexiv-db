@@ -401,12 +401,15 @@ async function start() {
     panel.addEventListener('toggle', saveDisplay);
 
     // Filter collapse toggle inside .catalog-tabs-actions (isomorphic with 任务图鉴 #qw-filter-toggle)
-    let filterExpanded = true;
+    const isNarrowViewport = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 48rem)').matches
+      : (typeof innerWidth === 'number' && innerWidth > 0 && innerWidth <= 768);
+    const hasInitialFilter = Boolean(state.query || state.fashion || filterKeys.some(k => state[k]));
+    let filterExpanded = !isNarrowViewport || hasInitialFilter;
     const filterToggle = element('button', null, 'catalog-filter-toggle');
     filterToggle.type = 'button';
     filterToggle.title = '收起或展开筛选面板';
-    filterToggle.setAttribute('aria-expanded', 'true');
-    const filterToggleLabel = element('span', '收起筛选');
+    const filterToggleLabel = element('span', filterExpanded ? '收起筛选' : '筛选');
     const filterBadge = element('span', '0', 'catalog-filter-badge');
     filterBadge.hidden = true;
     filterToggle.innerHTML = '<svg class="catalog-filter-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M6.5 12h3"/></svg>';
@@ -414,12 +417,14 @@ async function start() {
     filterChevron.className = 'catalog-filter-chevron';
     filterChevron.innerHTML = '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.25 7 8.75l3.5-3.5"/></svg>';
     filterToggle.append(filterToggleLabel, filterBadge, filterChevron);
-    filterToggle.addEventListener('click', () => {
-      filterExpanded = !filterExpanded;
+    const applyFilterExpanded = expanded => {
+      filterExpanded = expanded;
       filterBox.hidden = !filterExpanded;
       filterToggle.setAttribute('aria-expanded', String(filterExpanded));
       filterToggleLabel.textContent = filterExpanded ? '收起筛选' : '筛选';
-    });
+    };
+    applyFilterExpanded(filterExpanded);
+    filterToggle.addEventListener('click', () => applyFilterExpanded(!filterExpanded));
 
     const toolbar = element('div', null, 'results-toolbar');
     toolbar.tabIndex = -1;
