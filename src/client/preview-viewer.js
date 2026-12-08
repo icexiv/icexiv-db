@@ -28,7 +28,7 @@ import {
   submitIssueReport,
 } from './preview-debug.js';
 
-export const RENDERER_RELEASE = 'v0.1.0';
+export const RENDERER_RELEASE = 'v0.2.0';
 
 const PHASES = {
   prepare: '准备场景配置',

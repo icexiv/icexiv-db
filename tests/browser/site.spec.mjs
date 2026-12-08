@@ -395,7 +395,7 @@ test('site lookup works from a detail page and searches across items, quests, an
   await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/index.html?duty=4', baseURL).href);
 });
 
-test('renderer v0.1 discovers and applies MSAA before opening a scene', async ({ page, baseURL }) => {
+test('renderer v0.2 discovers and applies render settings before opening a scene', async ({ page, baseURL }) => {
   await page.goto('/');
   const result = await page.evaluate(async url => {
     await import(url);
@@ -408,6 +408,7 @@ test('renderer v0.1 discovers and applies MSAA before opening a scene', async ({
     await viewport.setRenderSetting('msaa', 1);
     return {
       version: capabilities.version,
+      settingIds: capabilities.settings.map(item => item.id),
       type: setting.type,
       values: setting.values.map(option => option.value),
       default: setting.default,
@@ -415,9 +416,10 @@ test('renderer v0.1 discovers and applies MSAA before opening a scene', async ({
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.1.0', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.0', baseURL).href);
   expect(result).toEqual({
     version: 1,
+    settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
     type: 'enum',
     values: [1, 4],
     default: 4,
