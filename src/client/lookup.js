@@ -1,145 +1,311 @@
-// Global lookup is independent of the active catalog view and its presets.
-// The header sets data-kind/action/data-index so the same script serves the
-// item and quest catalogs.
+// Site-wide unified lookup (Ctrl+K): searches Items, Quests, and Duties from any page.
 import {iconUrl} from './assets.js';
 
 const form = document.querySelector('#item-lookup');
-const input = form.elements.q;
-const popup = document.querySelector('#lookup-results');
-const assets = new URL(form.dataset.assets, location.href);
-const indexUrl = new URL(form.dataset.index, location.href);
-const isQuest = form.dataset.kind === 'quest';
-form.action = new URL(form.getAttribute('action') || (isQuest ? 'quests/index.html' : 'items/index.html'), location.href).href;
-let pending, revision = 0;
+if (form) {
+  const input = form.elements.q;
+  const popup = document.querySelector('#lookup-results');
+  const assets = new URL(form.dataset.assets || './', location.href);
+  const itemsUrl = new URL(form.dataset.itemsUrl || 'items/index.html', location.href);
+  const questsUrl = new URL(form.dataset.questsUrl || 'quests/index.html', location.href);
+  const itemsIndexUrl = form.dataset.itemsIndex ? new URL(form.dataset.itemsIndex, location.href) : null;
+  const questsIndexUrl = form.dataset.questsIndex ? new URL(form.dataset.questsIndex, location.href) : null;
+  const questsGraphUrl = form.dataset.questsGraph ? new URL(form.dataset.questsGraph, location.href) : null;
+  const preferQuest = form.dataset.section === 'quests';
 
-function load() {
-  if (!pending) pending = Promise.all([indexUrl, new URL('filters.json', indexUrl)].map(async url => {
+  const DUTY_COLOR = {
+    2: '#2563eb',
+    4: '#c2410c',
+    5: '#7c3aed',
+    21: '#b45309',
+    28: '#be123c',
+  };
+
+  let pending = null;
+  let revision = 0;
+  let lastTotals = { items: 0, quests: 0, duties: 0 };
+
+  async function fetchJson(url) {
+    if (!url) return null;
     const response = await fetch(url);
-    if (!response.ok) throw new Error();
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
-  })).catch(error => { pending = null; throw error; });
-  return pending;
-}
-
-function close() {
-  revision++;
-  popup.hidden = true;
-}
-
-function moreLink(count, fragment) {
-  const more = document.createElement(count ? 'a' : 'p');
-  if (count) {
-    const url = new URL(form.action);
-    url.searchParams.set('q', input.value.trim());
-    more.href = url;
   }
-  more.textContent = count
-    ? `查看全部 ${count} 个${isQuest ? '任务' : '结果'} →`
-    : `没有找到匹配的${isQuest ? '任务' : '物品'}`;
-  fragment.append(more);
-}
 
-async function suggest() {
-  const query = input.value.trim().toLowerCase();
-  const token = ++revision;
-  if (!query) { close(); return; }
-  try {
-    const [index, {categories}] = await load();
-    if (revision !== token) return;
-    const fragment = document.createDocumentFragment();
+  function loadAll() {
+    if (!pending) {
+      pending = Promise.all([
+        itemsIndexUrl ? Promise.all([fetchJson(itemsIndexUrl), fetchJson(new URL('filters.json', itemsIndexUrl))]) : [null, null],
+        questsIndexUrl ? Promise.all([fetchJson(questsIndexUrl), fetchJson(new URL('filters.json', questsIndexUrl))]) : [null, null],
+        questsGraphUrl ? fetchJson(questsGraphUrl).catch(() => null) : null,
+      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph]) => ({
+        items: itemRows || [],
+        itemCategories: itemFilters?.categories || {},
+        quests: questRows || [],
+        questCategories: questFilters?.categories || {},
+        duties: (questGraph?.duties || []).map(d => ({
+          id: Number(d[0]),
+          name: String(d[1] || ''),
+          typeName: String(d[2] || '副本'),
+          contentType: Number(d[3] || 0),
+          levelReq: Number(d[4] || 0),
+          members: Array.isArray(d[11]) ? d[11] : [],
+        })),
+      })).catch(error => {
+        pending = null;
+        throw error;
+      });
+    }
+    return pending;
+  }
 
-    if (isQuest) {
-      const entries = [];
-      for (const row of index) {
+  function close() {
+    revision++;
+    popup.hidden = true;
+  }
+
+  function rankOf(text, idStr, query) {
+    if (text === query || idStr === query) return 0;
+    if (text.startsWith(query) || idStr.startsWith(query)) return 1;
+    return 2;
+  }
+
+  async function suggest() {
+    const rawQuery = input.value.trim();
+    const query = rawQuery.toLowerCase();
+    const token = ++revision;
+    if (!query) { close(); return; }
+    try {
+      const data = await loadAll();
+      if (revision !== token) return;
+
+      // 1. Items (Gear + Other Items)
+      const gearHits = [];
+      const otherItemHits = [];
+      let gearTotal = 0;
+      let otherItemTotal = 0;
+      for (const [id, name, category, icon] of data.items) {
+        const text = name.toLowerCase();
+        const idStr = String(id);
+        if (!text.includes(query) && !idStr.includes(query)) continue;
+        const [kind, family] = data.itemCategories[category] || ['其他', ''];
+        const isGear = family.startsWith('装备');
+        if (isGear) gearTotal++;
+        else otherItemTotal++;
+        const rank = rankOf(text, idStr, query);
+        const list = isGear ? gearHits : otherItemHits;
+        if (list.length === 4 && list[3].rank <= rank) continue;
+        list.push({ id, name, kind, icon, rank });
+        list.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length);
+        if (list.length > 4) list.pop();
+      }
+
+      // 2. Duties
+      const dutyHits = [];
+      for (const d of data.duties) {
+        const text = d.name.toLowerCase();
+        const idStr = String(d.id);
+        const memberHit = d.members.some(m => m.toLowerCase().includes(query));
+        if (!text.includes(query) && !idStr.includes(query) && !memberHit) continue;
+        const rank = text.includes(query) || idStr.includes(query) ? rankOf(text, idStr, query) : 2;
+        dutyHits.push({ ...d, rank });
+      }
+      dutyHits.sort((a, b) => a.rank - b.rank || a.levelReq - b.levelReq || a.name.localeCompare(b.name, 'zh-CN'));
+
+      // 3. Quests
+      const questHits = [];
+      for (const row of data.quests) {
         const [id, name] = row;
-        const text = name.toLowerCase(), number = String(id);
-        if (!text.includes(query) && !number.includes(query)) continue;
-        const rank = text === query || number === query ? 0 : text.startsWith(query) ? 1 : 2;
-        entries.push({id, name, rank, level: row[5],
-          kind: categories[String(row[3])]?.[0] || '未分类'});
+        const text = name.toLowerCase();
+        const idStr = String(id);
+        if (!text.includes(query) && !idStr.includes(query)) continue;
+        const rank = rankOf(text, idStr, query);
+        questHits.push({
+          id,
+          name,
+          rank,
+          level: row[5],
+          kind: data.questCategories[String(row[3])]?.[0] || '未分类',
+        });
       }
-      entries.sort((a, b) => a.rank - b.rank || a.level - b.level || a.name.localeCompare(b.name, 'zh-CN'));
-      if (entries.length) {
-        const title = document.createElement('h2');
-        title.textContent = `任务 · ${entries.length}`;
-        fragment.append(title);
-      }
-      for (const {id, name, kind, level} of entries.slice(0, 10)) {
-        const link = document.createElement('a');
-        link.href = new URL(`quests/${id}.html`, assets);
-        const label = document.createElement('span');
-        label.textContent = name;
-        const meta = document.createElement('small');
-        meta.textContent = `${kind} · ${level} 级`;
-        link.append(label, meta);
-        fragment.append(link);
-      }
-      moreLink(entries.length, fragment);
-    } else {
-      const groups = [[], []];
-      const total = [0, 0];
-      for (const [id, name, category, icon] of index) {
-        const text = name.toLowerCase(), number = String(id);
-        if (!text.includes(query) && !number.includes(query)) continue;
-        const [kind, family] = categories[category] || ['其他', ''];
-        const group = family.startsWith('装备') ? 0 : 1;
-        total[group]++;
-        const rank = text === query || number === query ? 0 : text.startsWith(query) ? 1 : 2;
-        const list = groups[group];
-        if (list.length === 5 && list[4].rank <= rank) continue;
-        list.push({id, name, kind, icon, rank});
-        list.sort((a, b) => a.rank - b.rank);
-        if (list.length > 5) list.pop();
-      }
-      for (const [group, entries] of groups.entries()) {
-        if (!entries.length) continue;
-        const title = document.createElement('h2');
-        title.textContent = `${group ? '其他物品' : '装备'} · ${total[group]}`;
-        fragment.append(title);
-        for (const {id, name, kind, icon} of entries) {
-          const link = document.createElement('a');
-          link.href = new URL(`items/${id}.html`, assets);
-          const image = document.createElement('img');
-          image.src = iconUrl(icon, assets);
-          image.alt = '';
-          const label = document.createElement('span');
-          label.textContent = name;
-          const category = document.createElement('small');
-          category.textContent = kind;
-          link.append(image, label, category);
-          fragment.append(link);
+      questHits.sort((a, b) => a.rank - b.rank || a.level - b.level || a.name.localeCompare(b.name, 'zh-CN'));
+
+      const itemTotal = gearTotal + otherItemTotal;
+      lastTotals = { items: itemTotal, quests: questHits.length, duties: dutyHits.length };
+
+      // Build ordered sections: prefer current section unless another section has an exact match.
+      const sections = [
+        {
+          key: 'gear',
+          title: `装备 · ${gearTotal}`,
+          entries: gearHits,
+          bestRank: gearHits[0]?.rank ?? 9,
+          priority: preferQuest ? 2 : 0,
+          render(entry) {
+            const link = document.createElement('a');
+            link.href = new URL(`items/${entry.id}.html`, assets).href;
+            const image = document.createElement('img');
+            image.src = iconUrl(entry.icon, assets);
+            image.alt = '';
+            const label = document.createElement('span');
+            label.textContent = entry.name;
+            const meta = document.createElement('small');
+            meta.textContent = entry.kind;
+            link.append(image, label, meta);
+            return link;
+          },
+        },
+        {
+          key: 'items',
+          title: `其他物品 · ${otherItemTotal}`,
+          entries: otherItemHits,
+          bestRank: otherItemHits[0]?.rank ?? 9,
+          priority: preferQuest ? 3 : 1,
+          render(entry) {
+            const link = document.createElement('a');
+            link.href = new URL(`items/${entry.id}.html`, assets).href;
+            const image = document.createElement('img');
+            image.src = iconUrl(entry.icon, assets);
+            image.alt = '';
+            const label = document.createElement('span');
+            label.textContent = entry.name;
+            const meta = document.createElement('small');
+            meta.textContent = entry.kind;
+            link.append(image, label, meta);
+            return link;
+          },
+        },
+        {
+          key: 'duties',
+          title: `副本 · ${dutyHits.length}`,
+          entries: dutyHits.slice(0, 4),
+          bestRank: dutyHits[0]?.rank ?? 9,
+          priority: preferQuest ? 1 : 2,
+          render(entry) {
+            const link = document.createElement('a');
+            const url = new URL(questsUrl);
+            url.searchParams.set('duty', String(entry.id));
+            link.href = url.href;
+            const mark = document.createElement('span');
+            mark.className = 'lookup-duty-mark';
+            mark.style.setProperty('--duty-color', DUTY_COLOR[entry.contentType] || '#0f766e');
+            const label = document.createElement('span');
+            label.textContent = entry.name;
+            const meta = document.createElement('small');
+            meta.textContent = entry.levelReq ? `${entry.typeName} · Lv.${entry.levelReq}` : entry.typeName;
+            link.append(mark, label, meta);
+            return link;
+          },
+        },
+        {
+          key: 'quests',
+          title: `任务 · ${questHits.length}`,
+          entries: questHits.slice(0, 5),
+          bestRank: questHits[0]?.rank ?? 9,
+          priority: preferQuest ? 0 : 3,
+          render(entry) {
+            const link = document.createElement('a');
+            link.href = new URL(`quests/${entry.id}.html`, assets).href;
+            const mark = document.createElement('span');
+            mark.className = 'lookup-quest-mark';
+            const label = document.createElement('span');
+            label.textContent = entry.name;
+            const meta = document.createElement('small');
+            meta.textContent = `${entry.kind} · Lv.${entry.level}`;
+            link.append(mark, label, meta);
+            return link;
+          },
+        },
+      ].filter(s => s.entries.length > 0);
+
+      sections.sort((a, b) => {
+        const aExact = a.bestRank === 0 ? 0 : 1;
+        const bExact = b.bestRank === 0 ? 0 : 1;
+        return aExact - bExact || a.priority - b.priority;
+      });
+
+      const fragment = document.createDocumentFragment();
+      for (const sec of sections) {
+        const heading = document.createElement('h2');
+        heading.textContent = sec.title;
+        fragment.append(heading);
+        for (const entry of sec.entries) {
+          fragment.append(sec.render(entry));
         }
       }
-      moreLink(total[0] + total[1], fragment);
-    }
-    popup.replaceChildren(fragment);
-    popup.hidden = false;
-  } catch {
-    if (revision !== token) return;
-    popup.textContent = `搜索建议暂不可用，可按回车打开${isQuest ? '任务' : '物品'}目录。`;
-    popup.hidden = false;
-  }
-}
 
-input.addEventListener('input', event => { if (!event.isComposing) suggest(); });
-input.addEventListener('compositionend', suggest);
-input.addEventListener('focus', suggest);
-form.addEventListener('focusout', event => { if (!form.contains(event.relatedTarget)) close(); });
-document.addEventListener('pointerdown', event => { if (!form.contains(event.target)) close(); });
-document.addEventListener('keydown', event => {
-  if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
-  event.preventDefault();
-  input.focus();
-});
-form.addEventListener('keydown', event => {
-  if (event.isComposing) return;
-  if (event.key === 'Escape') { event.preventDefault(); input.focus(); close(); return; }
-  if (popup.hidden) return;
-  if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
-  const links = [...popup.querySelectorAll('a')];
-  if (!links.length) return;
-  event.preventDefault();
-  const current = links.indexOf(document.activeElement);
-  links[current < 0 ? (event.key === 'ArrowDown' ? 0 : links.length - 1)
-    : (current + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
-});
+      if (itemTotal || questHits.length) {
+        const footer = document.createElement('div');
+        footer.className = 'lookup-footer';
+        const footerLinks = [];
+        if (itemTotal) {
+          const url = new URL(itemsUrl);
+          url.searchParams.set('q', rawQuery);
+          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest ? 1 : 0]);
+        }
+        if (questHits.length) {
+          const url = new URL(questsUrl);
+          url.searchParams.set('q', rawQuery);
+          footerLinks.push([`查看全部 ${questHits.length} 个任务 →`, url.href, preferQuest ? 0 : 1]);
+        }
+        footerLinks.sort((a, b) => a[2] - b[2]);
+        for (const [text, href] of footerLinks) {
+          const a = document.createElement('a');
+          a.href = href;
+          a.textContent = text;
+          footer.append(a);
+        }
+        fragment.append(footer);
+      } else if (!dutyHits.length) {
+        const empty = document.createElement('p');
+        empty.textContent = '没有找到匹配的物品、任务或副本';
+        fragment.append(empty);
+      }
+
+      popup.replaceChildren(fragment);
+      popup.hidden = false;
+    } catch {
+      if (revision !== token) return;
+      popup.textContent = '搜索建议暂不可用，可按回车前往目录搜索。';
+      popup.hidden = false;
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    const rawQuery = input.value.trim();
+    if (!rawQuery) {
+      event.preventDefault();
+      return;
+    }
+    const targetUrl = (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
+      ? questsUrl
+      : (lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.items > 0)
+        ? itemsUrl
+        : (preferQuest ? questsUrl : itemsUrl);
+    form.action = targetUrl.href;
+  });
+
+  input.addEventListener('input', event => { if (!event.isComposing) suggest(); });
+  input.addEventListener('compositionend', suggest);
+  input.addEventListener('focus', suggest);
+  form.addEventListener('focusout', event => { if (!form.contains(event.relatedTarget)) close(); });
+  document.addEventListener('pointerdown', event => { if (!form.contains(event.target)) close(); });
+  document.addEventListener('keydown', event => {
+    if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+    event.preventDefault();
+    input.focus();
+    input.select();
+  });
+  form.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') { event.preventDefault(); input.focus(); close(); return; }
+    if (popup.hidden) return;
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    const links = [...popup.querySelectorAll('a')];
+    if (!links.length) return;
+    event.preventDefault();
+    const current = links.indexOf(document.activeElement);
+    links[current < 0 ? (event.key === 'ArrowDown' ? 0 : links.length - 1)
+      : (current + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
+  });
+}

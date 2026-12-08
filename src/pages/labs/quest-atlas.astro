@@ -1,0 +1,177 @@
+---
+import Site from '../../layouts/Site.astro';
+import { quests } from '../../lib/data';
+import { catalogUrl, siteUrl } from '../../lib/urls';
+import '../../styles/quest-atlas.css';
+
+const graphUrl = siteUrl(`${quests.assetPath}/graph.json`);
+const detailBase = siteUrl('quests/');
+const seriesBase = siteUrl('quests/series/');
+---
+<Site
+  title="任务星图 · 实验"
+  section="quests"
+  path="labs/quest-atlas.html"
+  description="纵向按资料片版本、横向按系列任务分区的 FFXIV 全量任务分叉汇合关系图。"
+>
+  <head>
+    <meta name="robots" content="noindex, nofollow"/>
+  </head>
+  <main
+    id="quest-atlas"
+    class="quest-atlas-page"
+    data-graph-url={graphUrl}
+    data-detail-base={detailBase}
+    data-series-base={seriesBase}
+  >
+    <div class="atlas-viewport">
+      <canvas
+        id="atlas-canvas"
+        class="atlas-canvas"
+        tabindex="0"
+        role="application"
+        aria-label="全任务分叉汇合关系图。纵向按资料片分区，横向按系列任务分区。拖动平移，滚轮缩放，点击节点查看任务。键盘方向键平移，加减号缩放，0 显示全图。"
+      ></canvas>
+
+      <!-- Floating Left Cartographer Panel (collapsible for pure full-bleed map) -->
+      <aside id="atlas-panel" class="atlas-panel" aria-label="星图控制">
+        <div class="atlas-panel-head">
+          <div class="atlas-brand">
+            <span class="atlas-brand-mark" aria-hidden="true"></span>
+            <div>
+              <h1>任务星图</h1>
+              <span class="atlas-brand-tag">LAB · 二维关系舆图</span>
+            </div>
+          </div>
+          <button id="atlas-panel-toggle" type="button" class="atlas-icon-btn" aria-label="收起控制面板" title="收起 / 展开面板">«</button>
+        </div>
+
+        <div class="atlas-panel-body">
+          <div class="atlas-stats" aria-label="任务图统计">
+            <div><strong>{quests.count.toLocaleString('zh-CN')}</strong><span>任务</span></div>
+            <div><strong id="atlas-series-count">—</strong><span>脉络</span></div>
+            <div><strong id="atlas-link-count">—</strong><span>连线</span></div>
+          </div>
+
+          <div class="atlas-search-block">
+            <label for="atlas-search" class="sr-only">寻找任务</label>
+            <div class="atlas-search-field">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/>
+              </svg>
+              <input id="atlas-search" type="search" placeholder="搜索任务名、ID 或系列…" autocomplete="off" aria-controls="atlas-results"/>
+              <kbd aria-hidden="true">/</kbd>
+            </div>
+            <div id="atlas-results" class="atlas-results" role="listbox" aria-label="任务搜索建议" hidden></div>
+          </div>
+
+          <fieldset class="atlas-section-fieldset">
+            <legend>横向系列分区</legend>
+            <div id="atlas-layers" class="atlas-layers"></div>
+            <div class="atlas-layer-actions">
+              <button id="atlas-all-layers" type="button">全部显示</button>
+              <button id="atlas-main-only" type="button">仅看主线</button>
+            </div>
+          </fieldset>
+
+          <fieldset class="atlas-section-fieldset atlas-display-fieldset">
+            <legend>轨道与图例</legend>
+            <label class="atlas-check">
+              <input id="atlas-show-series" type="checkbox" checked/>
+              <span class="atlas-line-key atlas-line-key-series" aria-hidden="true"></span>
+              <span>剧情轨道（实线 AND / 虚线 OR）</span>
+            </label>
+            <label class="atlas-check">
+              <input id="atlas-show-cross-links" type="checkbox" checked/>
+              <span class="atlas-line-key atlas-line-key-cross" aria-hidden="true"></span>
+              <span>跨系列前置门槛</span>
+            </label>
+            <label class="atlas-check">
+              <input id="atlas-show-labels" type="checkbox" checked/>
+              <span>卡片与任务名称</span>
+            </label>
+            <div class="atlas-legend-nodes" aria-hidden="true">
+              <span><i class="atlas-legend-split"></i>分叉</span>
+              <span><i class="atlas-legend-and"></i>AND 汇合</span>
+              <span><i class="atlas-legend-or"></i>OR 任选</span>
+            </div>
+          </fieldset>
+
+          <a class="atlas-catalog-link" href={catalogUrl('quests')}>← 返回任务目录</a>
+        </div>
+      </aside>
+
+      <!-- Floating Expand Button when panel is collapsed -->
+      <button id="atlas-panel-expand" type="button" class="atlas-floating-expand" aria-label="展开控制面板" title="展开控制面板" hidden>
+        <span class="atlas-brand-mark" aria-hidden="true"></span>
+        <span>控制与搜索</span>
+      </button>
+
+      <!-- Top-Center Floating Version Dock (syncs live with viewport scroll!) -->
+      <nav id="atlas-version-nav" class="atlas-version-dock" aria-label="资料片版本定位"></nav>
+
+      <!-- Floating Quest Inspector Drawer -->
+      <aside id="atlas-inspector" class="atlas-inspector" aria-label="选中任务" aria-live="polite" hidden>
+        <div class="atlas-inspector-head">
+          <span id="inspector-section" class="atlas-inspector-section">主线</span>
+          <button id="atlas-inspector-close" type="button" class="atlas-icon-btn" aria-label="关闭任务详情">×</button>
+        </div>
+        <h2 id="inspector-title">任务名称</h2>
+        <p id="inspector-meta" class="atlas-inspector-meta"></p>
+        <div id="inspector-badges" class="atlas-inspector-badges"></div>
+        <div id="inspector-facts" class="atlas-inspector-facts"></div>
+        <div id="inspector-series" class="atlas-inspector-series"></div>
+        <div class="atlas-inspector-relations">
+          <section><h3>前置</h3><div id="inspector-prev" class="atlas-related-list"></div></section>
+          <section><h3>后续</h3><div id="inspector-next" class="atlas-related-list"></div></section>
+        </div>
+        <div class="atlas-inspector-actions">
+          <a id="inspector-detail" href={catalogUrl('quests')}>打开任务详情</a>
+          <a id="inspector-series-link" hidden>查看完整系列</a>
+          <button id="inspector-focus-series" type="button">定位到剧情图</button>
+        </div>
+      </aside>
+
+      <!-- Bottom-Center Floating HUD Dock (Status + Version Summary + Coordinates + Zoom) -->
+      <div class="atlas-bottom-dock">
+        <span id="atlas-status" class="atlas-dock-pill" role="status">正在绘制任务星图…</span>
+        <span class="atlas-dock-sep" aria-hidden="true"></span>
+        <span class="atlas-dock-meta"><strong id="atlas-visible-count">—</strong></span>
+        <span class="atlas-dock-sep" aria-hidden="true"></span>
+        <span id="atlas-version-summary" class="atlas-dock-meta">—</span>
+        <span class="atlas-dock-sep atlas-dock-coord-sep" aria-hidden="true"></span>
+        <span id="atlas-coordinates" class="atlas-coordinates">X — · Y —</span>
+        <div class="atlas-zoom-controls" aria-label="缩放控制">
+          <button id="atlas-zoom-out" type="button" aria-label="缩小" title="缩小">−</button>
+          <span id="atlas-scale" aria-live="off">100%</span>
+          <button id="atlas-zoom-in" type="button" aria-label="放大" title="放大">+</button>
+          <button id="atlas-fit" type="button" class="atlas-fit-button" title="显示全图">全图</button>
+        </div>
+      </div>
+
+      <!-- Bottom-Right Interactive Constellation Minimap -->
+      <div class="atlas-minimap-wrap" aria-label="全图导航">
+        <canvas id="atlas-minimap" width="136" height="196"></canvas>
+        <div class="atlas-minimap-foot">
+          <span>全图导航</span>
+          <button id="atlas-reset-view" type="button" title="回到起始视角">归位</button>
+        </div>
+      </div>
+
+      <div id="atlas-tooltip" class="atlas-tooltip" hidden></div>
+      <div id="atlas-error" class="atlas-error" hidden>
+        <strong>暂时无法展开星图</strong>
+        <p>任务图数据加载失败，请确认已运行数据准备脚本后刷新。</p>
+        <a href={catalogUrl('quests')}>先浏览任务目录</a>
+      </div>
+      <p id="atlas-live" class="sr-only" aria-live="polite"></p>
+    </div>
+
+    <noscript>
+      <p class="atlas-noscript">任务星图需要 JavaScript。无 JS 时仍可<a href={catalogUrl('quests')}>浏览完整任务目录</a>。</p>
+    </noscript>
+  </main>
+  <script>
+    import '../../client/quest-atlas.js';
+  </script>
+</Site>

@@ -1,4 +1,6 @@
 .results-toolbar #quest-catalog-status { margin:0 0 0 auto; text-align:right; }
+.quest-lab-link { margin:-24px 0 28px; color:var(--dim); font-size:.78rem; }
+.quest-lab-link a { text-decoration:underline; text-decoration-color:#bbb; text-underline-offset:3px; }
 /* Quest catalog and detail */
 .quest-filters { grid-template-columns:minmax(0,1.6fr) repeat(4,minmax(0,1fr)); }
 .quest-level-range { display:flex; align-items:center; gap:4px; }
@@ -19,7 +21,10 @@
 .quest-rewards-mini { display:flex; gap:6px; justify-content:flex-end; color:var(--dim); font-size:.72rem; white-space:nowrap; }
 .quest-rewards-mini span + span::before { content:"·"; margin-right:6px; color:#c4c4c4; }
 .quest-arrow { color:#aaa; text-align:right; }
-.quest-graph-panel,.quest-steps-section,.quest-chain-section { margin-top:1.75rem; border-top:1px solid var(--line); padding-top:1.25rem; }
+.quest-banner { margin:0 0 16px; max-width:376px; }
+.quest-banner[hidden] { display:none; }
+.quest-banner img { display:block; width:100%; height:auto; border-radius:6px; }
+.quest-graph-panel,.quest-steps-section,.quest-chain-section,.quest-todos-section,.quest-dialogue-section { margin-top:1.75rem; border-top:1px solid var(--line); padding-top:1.25rem; }
 .quest-graph-head { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; color:var(--dim); font-size:.8rem; }
 .quest-graph-head a { margin-left:auto; }
 .quest-graph-wrap { overflow-x:auto; margin-top:12px; border:1px solid var(--line); border-radius:8px; background:#fff; }

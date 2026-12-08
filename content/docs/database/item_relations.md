@@ -36,7 +36,7 @@ CREATE INDEX idx_item_rel_reverse
 | `direction` | `TEXT` | `NOT NULL` | 关系方向：`source`（获取方式）或 `use`（用途） |
 | `kind` | `TEXT` | `NOT NULL` | 实体类型：`recipe`、`recipe_book`、`quest`（后续可扩展 `shop_trade`、`gathering`、`drop` 等） |
 | `target_id` | `INTEGER` | `NOT NULL` | 指向对应实体表主键（如 [`recipes.id`](recipes.md)、[`quests.id`](quests.md)） |
-| `role` | `TEXT` | `NOT NULL` | 细分角色：`product` / `material` / `unlock` / `fixed` / `optional` / `class_job` / `beast_rank` / `turn_in` / `class_job_required` |
+| `role` | `TEXT` | `NOT NULL` | 细分角色：`product` / `material` / `unlock` / `fixed` / `optional` / `class_job` / `beast_rank` / `catalyst`（`Item{Catalyst}` 碎晶/水晶奖励）/ `turn_in`（`QuestClassJobSupply` 交纳）/ `class_job_required`（`QuestClassJobReward` 职业兑换交纳）/ `script_turn_in`（`Quest.csv` 脚本 `RITEM*` 交纳物品，数量未结构化时 `qty=0`） |
 | `qty` | `INTEGER` | `NOT NULL` | 涉及数量（声望分档奖励存最小正数档位，完整档位见 `meta_json`） |
 | `hq` | `INTEGER` | `NOT NULL` | 是否要求或产出 HQ（`0`/`1`） |
 | `group_id` | `INTEGER` | 可空 | 可选归组键（如 `use:recipe` 与 `use:recipe_book` 存成品 `item_id`，用于按成品分页） |

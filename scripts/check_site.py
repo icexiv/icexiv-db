@@ -79,7 +79,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 _SSR_ROUTE_RE = re.compile(
-    r"^(?:index\.html|(?:items|quests)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html)$"
+    r"^(?:index\.html|(?:items|quests)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html|labs/quest-atlas\.html)$"
 )
 
 
@@ -168,6 +168,15 @@ def verify(output: Path, domestic: bool) -> None:
     assert f"{asset_path}/filters.json" in client_files
     assert f"{quests['assetPath']}/index.json" in client_files
     assert f"{quests['assetPath']}/filters.json" in client_files
+    assert f"{quests['assetPath']}/graph.json" in client_files
+    atlas = json.loads((client_dir / quests["assetPath"] / "graph.json").read_bytes())
+    assert atlas["meta"]["questCount"] == len(quests["items"])
+    assert len(atlas["nodes"]) == len(quests["items"])
+    version_ids = [row[0] for row in atlas["versions"]]
+    assert version_ids == sorted(version_ids) and len(version_ids) >= 6
+    main_x = [row[11] for row in atlas["nodes"] if row[2] == 0]
+    other_x = [row[11] for row in atlas["nodes"] if row[2] != 0]
+    assert max(main_x) < min(other_x), "Main storyline must remain left of other quests"
     assert ("_analytics/tracker.js" in client_files) == domestic
     assert ("police-beian.png" in client_files) == domestic
 
@@ -223,6 +232,7 @@ def verify(output: Path, domestic: bool) -> None:
             ("/quests", "/quests/index.html"),
             ("/quests/65537", "/quests/65537.html"),
             (f"/quests/series/{first_series}", f"/quests/series/{first_series}.html"),
+            ("/labs/quest-atlas", "/labs/quest-atlas.html"),
             ("/docs/renderer", "/docs/renderer.html"),
         ]:
             status, headers, _ = fetch(path)
@@ -280,6 +290,7 @@ def verify(output: Path, domestic: bool) -> None:
             ("quests/67749.html", "/quests/67749.html"),
             ("quests/67826.html", "/quests/67826.html"),
             (f"quests/series/{first_series}.html", f"/quests/series/{first_series}.html"),
+            ("labs/quest-atlas.html", "/labs/quest-atlas.html"),
             *((p, "/" + p) for p in sorted(expected_static_html)),
         ]
 
@@ -294,6 +305,8 @@ def verify(output: Path, domestic: bool) -> None:
                 assert "item-fields" in parser.ids, f"{url_path}: missing static item facts"
             elif directory == "quests" and name != "index.html":
                 assert parser.quest_fallback, f"{url_path}: missing static quest relations"
+            elif logical_path == "labs/quest-atlas.html":
+                assert {"quest-atlas", "atlas-canvas", "atlas-inspector"} <= parser.ids, f"{url_path}: missing atlas UI"
             if parser.preview:
                 assert "model-sdk/icexiv-viewport.js" in client_files, f"{url_path}: missing renderer SDK"
             for url in parser.urls:

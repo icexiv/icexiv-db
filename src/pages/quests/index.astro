@@ -1,4 +1,413 @@
 ---
-import QuestCatalog from '../../components/QuestCatalog.astro';
+import Site from '../../layouts/Site.astro';
+import { catalogPage, quests } from '../../lib/data';
+import { media } from '../../lib/media';
+import { detailUrl, siteUrl } from '../../lib/urls';
+import '../../styles/quest-workspace.css';
+
+const data = catalogPage('quests', 1);
+if (!data) throw new Error('Invalid quest catalog page 1');
+
+const graphUrl = siteUrl(`${quests.assetPath}/graph.json`);
+const indexUrl = siteUrl(`${quests.assetPath}/index.json`);
+const filtersUrl = siteUrl(`${quests.assetPath}/filters.json`);
+const detailBase = siteUrl('quests/');
+const seriesBase = siteUrl('quests/series/');
+const apiBase = siteUrl('api/quests/');
+const bootQuestTabs = ['全部任务', '主线', '编年史', '支线', '职业', '友好部族', '季节活动', '其他', '未分类'];
+const bootExpansions: Array<[string, string]> = [
+  ['', '全部'],
+  ['2.0', '重生'],
+  ['3.0', '苍穹'],
+  ['4.0', '红莲'],
+  ['5.0', '暗影'],
+  ['6.0', '晓月'],
+  ['7.0', '金曦'],
+];
 ---
-<QuestCatalog/>
+<Site
+  title="任务图鉴"
+  section="quests"
+  path="quests/index.html"
+  description="最终幻想 XIV 国服任务星图与目录，按资料片与系列分区浏览真实任务分叉汇合关系与详细奖励。"
+>
+  <link slot="head" rel="preload" as="fetch" crossorigin href={graphUrl}/>
+  <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>
+  <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>
+  <main
+    id="quest-workspace"
+    class="quest-workspace-page"
+    data-graph-url={graphUrl}
+    data-index-url={indexUrl}
+    data-filters-url={filtersUrl}
+    data-detail-base={detailBase}
+    data-series-base={seriesBase}
+    data-api-base={apiBase}
+    data-icon-base={media.icons || ''}
+    data-page-size={quests.pageSize}
+  >
+    <!-- No-JS / SEO semantic SSR catalog fallback (hidden once JS activates workspace) -->
+    <div id="qw-ssr-fallback" class="qw-ssr-fallback">
+      <div class="catalog-intro">
+        <div>
+          <h1>任务图鉴</h1>
+          <p class="source-note">国服任务目录 · {quests.count} 条 · {quests.source.textCount} 条含任务流程</p>
+        </div>
+      </div>
+      <div id="quest-catalog">
+        <p id="quest-catalog-status">每页 {quests.pageSize} 个任务 · {data.label}</p>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">编号</th>
+                <th scope="col">任务名称</th>
+                <th scope="col">类型</th>
+                <th scope="col">等级</th>
+                <th scope="col">地点</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map(([id, name, kind, level, place]) => (
+                <tr>
+                  <td>{id}</td>
+                  <td><a href={detailUrl('quests', id)}>{name}</a></td>
+                  <td>{kind}</td>
+                  <td>{level}</td>
+                  <td>{place}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <nav class="pagination" aria-label="静态任务图鉴分页">
+          {data.pagination.map(([label, url]) => url
+            ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
+            : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
+          {data.next && <a href={siteUrl(data.next)}>下一页</a>}
+        </nav>
+      </div>
+    </div>
+
+    <!-- Interactive Full-Bleed Unified Quest Workbench (App-Shell Sub-Header + Full-Width Stage + Docked Inspector) -->
+    <div id="qw-shell" class="qw-shell" hidden>
+      <header id="qw-topbar" class="qw-topbar" aria-label="任务筛选与视图控制">
+        <div class="qw-tabs-bar">
+          <div id="qw-layers" class="view-tabs qw-view-tabs" role="tablist" aria-label="任务大类">
+            {bootQuestTabs.map((label, i) => (
+              <button type="button" aria-pressed={i === 0 ? 'true' : 'false'}>{label}</button>
+            ))}
+          </div>
+          <div class="qw-tabs-actions">
+            <span class="qw-hit-summary">共 <strong id="qw-hit-count">{quests.count.toLocaleString('zh-CN')}</strong> 条</span>
+            <button id="qw-filter-toggle" type="button" class="qw-filter-toggle" aria-expanded="true" aria-controls="qw-filter-panel" title="收起或展开筛选面板">
+              <svg class="qw-filter-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                <path d="M2 4h12M4.5 8h7M6.5 12h3"/>
+              </svg>
+              <span id="qw-filter-toggle-label">收起筛选</span>
+              <span id="qw-filter-badge" class="qw-filter-badge" hidden>0</span>
+              <svg class="qw-filter-chevron" viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3.5 5.25 7 8.75l3.5-3.5"/>
+              </svg>
+            </button>
+            <div class="layout-switch qw-layout-switch" role="tablist" aria-label="视图模式">
+              <button id="qw-mode-atlas" type="button" role="tab" aria-selected="true" aria-pressed="true" class="is-active" data-mode="atlas" title="任务星图">
+                <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <circle cx="9" cy="3.5" r="2"/><circle cx="4.5" cy="9" r="2"/><circle cx="13.5" cy="9" r="2"/><circle cx="9" cy="14.5" r="2"/>
+                  <path d="M7.6 5L5.6 7.3M10.4 5L12.4 7.3M5.6 10.7L7.6 13M12.4 10.7L10.4 13"/>
+                </svg>
+                <span>星图</span>
+              </button>
+              <button id="qw-mode-table" type="button" role="tab" aria-selected="false" aria-pressed="false" data-mode="table" title="任务列表">
+                <svg viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                  <path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13"/>
+                </svg>
+                <span>列表</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="qw-filter-panel" class="qw-filter-panel">
+          <div class="qw-filters-grid">
+            <label class="qw-field qw-field-search">
+              <span>名称或 ID</span>
+              <div class="qw-search-block">
+                <div class="qw-search-field">
+                  <input id="qw-search" type="search" placeholder="筛选任务或副本名称 / ID" autocomplete="off" aria-controls="qw-search-results"/>
+                  <kbd aria-hidden="true">/</kbd>
+                </div>
+                <div id="qw-search-results" class="qw-search-results" role="listbox" aria-label="快速定位建议" hidden></div>
+              </div>
+            </label>
+
+            <label class="qw-field">
+              <span>章节 / 系列</span>
+              <select id="qw-cat"><option value="">不限</option></select>
+            </label>
+
+            <label class="qw-field">
+              <span>地点</span>
+              <select id="qw-place"><option value="">不限</option></select>
+            </label>
+
+            <div class="qw-field qw-field-level">
+              <span>等级</span>
+              <div class="qw-level-range">
+                <input id="qw-lvl-min" type="number" min="1" max="100" placeholder="最低" aria-label="最低等级"/>
+                <span aria-hidden="true">–</span>
+                <input id="qw-lvl-max" type="number" min="1" max="100" placeholder="最高" aria-label="最高等级"/>
+              </div>
+            </div>
+
+            <div class="qw-field-actions">
+              <button id="qw-reset-filters" type="button" class="qw-reset-btn" hidden>重置筛选</button>
+            </div>
+          </div>
+
+          <div class="qw-exp-band">
+            <span class="qw-exp-label">资料片</span>
+            <div id="qw-exp-chips" class="qw-exp-chips" role="group" aria-label="资料片筛选">
+              {bootExpansions.map(([prefix, label], i) => (
+                <button type="button" class="qw-exp-chip" aria-pressed={i === 0 ? 'true' : 'false'}>
+                  {prefix && <small>{prefix}</small>}<span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Full-Width Main Stage: Left Main Pane (Atlas OR Table) + Docked Right Inspector -->
+      <div class="qw-stage">
+        <div id="qw-main-pane" class="qw-main-pane">
+          <!-- Interactive Quest Atlas -->
+          <section id="qw-atlas-view" class="qw-atlas-view" aria-label="任务星图">
+            <canvas
+              id="qw-canvas"
+              class="qw-canvas"
+              tabindex="0"
+              role="application"
+              aria-label="全任务分叉汇合关系图。拖动平移，滚轮缩放，点击节点在右侧检视详情。"
+            ></canvas>
+
+            <!-- Bottom-Left Floating Legend & Display Overlay -->
+            <div id="qw-legend" class="qw-legend-overlay" aria-label="星图图例与显示选项">
+              <div class="qw-legend-head">
+                <span>图例与显示</span>
+                <button id="qw-legend-toggle" type="button" class="qw-legend-toggle" aria-expanded="true" title="折叠 / 展开图例">−</button>
+              </div>
+              <div id="qw-legend-body" class="qw-legend-body">
+                <div class="qw-legend-toggles">
+                  <label class="qw-check">
+                    <input id="qw-show-series" type="checkbox" checked/>
+                    <span class="qw-line-key qw-line-key-series" aria-hidden="true"></span>
+                    <span>剧情轨道</span>
+                  </label>
+                  <label class="qw-check">
+                    <input id="qw-show-cross" type="checkbox" checked/>
+                    <span class="qw-line-key qw-line-key-cross" aria-hidden="true"></span>
+                    <span>跨系列前置</span>
+                  </label>
+                  <label class="qw-check">
+                    <input id="qw-show-labels" type="checkbox" checked/>
+                    <span>任务名称</span>
+                  </label>
+                  <label class="qw-check">
+                    <input id="qw-show-duties" type="checkbox" checked/>
+                    <span class="qw-duty-key" aria-hidden="true"></span>
+                    <span>关联副本</span>
+                  </label>
+                </div>
+                <div class="qw-legend-keys" aria-hidden="true">
+                  <span><i class="qw-key-solid"></i>AND 顺序</span>
+                  <span><i class="qw-key-dashed"></i>OR 任选</span>
+                  <span><i class="qw-legend-split"></i>分叉</span>
+                  <span><i class="qw-legend-and"></i>AND 汇合</span>
+                  <span><i class="qw-legend-or"></i>OR 汇合</span>
+                  <span><i class="qw-legend-duty"></i>副本节点</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="qw-bottom-dock">
+              <div id="qw-filter-stepper" class="qw-filter-stepper" hidden>
+                <span id="qw-filter-match-label">命中 0 项</span>
+                <button id="qw-match-prev" type="button" title="上一个命中任务">‹</button>
+                <button id="qw-match-next" type="button" title="下一个命中任务">›</button>
+                <button id="qw-match-fit" type="button" title="框选全部命中任务">聚焦</button>
+              </div>
+              <span id="qw-atlas-status" class="qw-dock-pill" role="status">正在绘制任务星图…</span>
+              <span class="qw-dock-sep qw-dock-coord-sep" aria-hidden="true"></span>
+              <span id="qw-coordinates" class="qw-coordinates">X — · Y —</span>
+              <div class="qw-zoom-controls" aria-label="缩放控制">
+                <button id="qw-zoom-out" type="button" aria-label="缩小" title="缩小">−</button>
+                <span id="qw-scale" aria-live="off">100%</span>
+                <button id="qw-zoom-in" type="button" aria-label="放大" title="放大">+</button>
+                <button id="qw-fit" type="button" class="qw-fit-button" title="显示全图">全图</button>
+              </div>
+            </div>
+
+            <div class="qw-minimap-wrap" aria-label="全图导航">
+              <canvas id="qw-minimap" width="136" height="196"></canvas>
+              <div class="qw-minimap-foot">
+                <span>全图导航</span>
+                <button id="qw-reset-view" type="button" title="回到起始视角">归位</button>
+              </div>
+            </div>
+            <div id="qw-tooltip" class="qw-tooltip" hidden></div>
+          </section>
+
+          <!-- Master-Detail Table Selector -->
+          <section id="qw-table-view" class="qw-table-view" aria-label="任务列表" hidden>
+            <div class="qw-table-toolbar">
+              <div class="qw-table-toolbar-left">
+                <span id="qw-table-status" class="qw-table-status" role="status">正在加载任务…</span>
+                <span class="qw-table-hint">点击行在右侧检视详情 · ↑ / ↓ 切换</span>
+              </div>
+              <div class="qw-table-toolbar-right">
+                <label class="qw-sort-label">
+                  <span>排序</span>
+                  <select id="qw-sort">
+                    <option value="story">剧情顺序</option>
+                    <option value="level">等级从低到高</option>
+                    <option value="-level">等级从高到低</option>
+                    <option value="name">名称</option>
+                    <option value="id">编号</option>
+                  </select>
+                </label>
+                <div id="qw-table-pager-top" class="qw-pager"></div>
+              </div>
+            </div>
+
+            <div id="qw-table-scroll" class="qw-table-scroll" tabindex="0">
+              <table class="qw-table">
+                <thead>
+                  <tr>
+                    <th scope="col" class="col-id">编号</th>
+                    <th scope="col" class="col-name">任务名称</th>
+                    <th scope="col" class="col-cat">章节 / 系列</th>
+                    <th scope="col" class="col-lv">等级</th>
+                    <th scope="col" class="col-place">地点</th>
+                    <th scope="col" class="col-rew">奖励</th>
+                    <th scope="col" class="col-act"><span class="sr-only">操作</span></th>
+                  </tr>
+                </thead>
+                <tbody id="qw-table-body"></tbody>
+              </table>
+            </div>
+
+            <div class="qw-table-footer">
+              <div id="qw-table-pager-bottom" class="qw-pager"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Shared Right Game-Engine Inspector -->
+        <aside id="qw-inspector" class="qw-inspector" aria-label="任务检视面板" aria-live="polite" hidden>
+          <div class="qw-inspector-head">
+            <div class="qw-inspector-head-left">
+              <div class="qw-inspector-nav" role="group" aria-label="选择历史导航">
+                <button id="qwi-nav-back" type="button" class="qw-nav-btn" aria-label="返回上一个选中项" title="无上一条记录" disabled>‹</button>
+                <button id="qwi-nav-forward" type="button" class="qw-nav-btn" aria-label="前进到下一个选中项" title="无下一条记录" disabled>›</button>
+              </div>
+              <span id="qwi-section" class="qw-inspector-section">主线</span>
+            </div>
+            <div class="qw-inspector-head-actions">
+              <a id="qwi-permalink" class="qw-permalink-btn" href={detailBase} title="打开独立详情页">独立页 ↗</a>
+              <button id="qwi-close" type="button" class="qw-icon-btn" aria-label="关闭检视面板">×</button>
+            </div>
+          </div>
+
+          <div class="qw-inspector-title-block">
+            <h2 id="qwi-title">任务名称</h2>
+            <p id="qwi-meta" class="qw-inspector-meta"></p>
+            <div id="qwi-badges" class="qw-inspector-badges"></div>
+            <div id="qwi-banner-wrap" class="qw-inspector-banner" hidden>
+              <img id="qwi-banner" alt=""/>
+            </div>
+          </div>
+
+          <div id="qwi-tabs" class="qw-inspector-tabs" role="tablist" aria-label="详情分页">
+            <button id="qwi-tab-overview" type="button" role="tab" aria-selected="true" class="qw-tab-btn is-active" data-tab="overview">概览与奖励</button>
+            <button id="qwi-tab-steps" type="button" role="tab" aria-selected="false" class="qw-tab-btn" data-tab="steps">任务流程 <span id="qwi-steps-count" class="qw-tab-count"></span></button>
+            <button id="qwi-tab-dialogue" type="button" role="tab" aria-selected="false" class="qw-tab-btn" data-tab="dialogue">对话剧本 <span id="qwi-dialogue-count" class="qw-tab-count"></span></button>
+          </div>
+
+          <div id="qwi-quest-body" class="qw-inspector-body">
+            <div id="qwi-pane-overview" class="qw-tab-pane">
+              <div id="qwi-facts" class="qw-facts"></div>
+
+              <section id="qwi-todos-wrap" class="qw-detail-section" hidden>
+                <h3>完成目标</h3>
+                <ol id="qwi-todos" class="qw-todo-list"></ol>
+              </section>
+
+              <section id="qwi-duties-wrap" class="qw-detail-section" hidden>
+                <h3>关联副本</h3>
+                <div id="qwi-duties" class="qw-duty-chips"></div>
+              </section>
+
+              <section id="qwi-turnins-wrap" class="qw-detail-section" hidden>
+                <h3>交纳物品</h3>
+                <div id="qwi-turnins" class="qw-reward-list"></div>
+              </section>
+
+              <section id="qwi-rewards-wrap" class="qw-detail-section">
+                <h3>解锁与奖励</h3>
+                <div id="qwi-rewards" class="qw-rewards-body">
+                  <p class="qw-loading-note">正在读取目标、奖励与 NPC 详情…</p>
+                </div>
+              </section>
+
+              <section id="qwi-series-wrap" class="qw-detail-section">
+                <div id="qwi-series"></div>
+              </section>
+
+              <div class="qw-relations-grid">
+                <section>
+                  <h3>前置</h3>
+                  <div id="qwi-prev" class="qw-related-list"></div>
+                </section>
+                <section>
+                  <h3>后续</h3>
+                  <div id="qwi-next" class="qw-related-list"></div>
+                </section>
+              </div>
+            </div>
+
+            <div id="qwi-pane-steps" class="qw-tab-pane" hidden>
+              <div id="qwi-steps" class="qw-steps-body">
+                <p class="qw-loading-note">正在读取任务流程…</p>
+              </div>
+            </div>
+
+            <div id="qwi-pane-dialogue" class="qw-tab-pane" hidden>
+              <div id="qwi-dialogue" class="qw-dialogue-body">
+                <p class="qw-loading-note">正在读取对话剧本…</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="qwi-duty-body" class="qw-inspector-body" hidden></div>
+
+          <div class="qw-inspector-foot">
+            <button id="qwi-locate-atlas" type="button" class="qw-btn-primary">在星图中定位</button>
+            <a id="qwi-series-link" class="qw-btn-secondary" hidden>完整系列</a>
+            <a id="qwi-detail-link" class="qw-btn-secondary" href={detailBase}>独立详情</a>
+          </div>
+        </aside>
+      </div>
+
+      <div id="qw-error" class="qw-error" hidden>
+        <strong>暂时无法加载任务工作台</strong>
+        <p>任务数据加载失败，请刷新重试。</p>
+      </div>
+      <p id="qw-live" class="sr-only" aria-live="polite"></p>
+    </div>
+  </main>
+
+  <script>
+    import '../../client/quest-workspace.js';
+  </script>
+</Site>

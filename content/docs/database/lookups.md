@@ -36,8 +36,20 @@ CREATE TABLE lookups (
 | `places` | `PlaceName.csv` | `"格里达尼亚新街"` | 地名字符串 |
 | `npcs` | `ENpcResident.csv` | `"缪恩"` | NPC 名称字符串 |
 | `expansions` | `ExVersion.csv` | `"重生之境"` | 资料片名称字符串 |
-| `beast_tribes` | `BeastTribe.csv` | `"地灵族"` | 友好部族名称字符串 |
+| `beast_tribes` | `BeastTribe.csv` | `"蜥蜴人族：灰党"` | 友好部族名称字符串（国服 `Name` 实际右移 1 列至第 12 列） |
 | `festivals` | `Festival.csv` | `"红莲节"` | 季节活动名称字符串 |
+| `class_jobs` | `ClassJob.csv` | `"园艺工"` | 被任务要求或解锁引用的单个职业名称 |
+| `grand_companies` | `GrandCompany.csv` | `"双蛇党"` | 被任务引用的大国防联军名称 |
+| `gc_ranks` | `GCRank*MaleText.csv` | `"正牙士"` | 大国防联军军衔称号（按 `"{gc_id}:{rank_id}"` 索引） |
+| `beast_ranks` | `BeastReputationRank.csv` | `"友好"` | 被任务引用的友好部族声望等级名称 |
+| `mounts` | `Mount.csv` | `"魔导装甲"` | 被任务前置条件引用的坐骑名称 |
+| `quest_reward_others` | `QuestRewardOther.csv` | `{"name": "风脉泉", "icon": 60033}` | 任务特殊解锁奖励名称与图标（已过滤占位词条） |
+| `emotes` | `Emote.csv` | `"惊讶"` | 被任务奖励引用的情感动作名称 |
+| `actions` | `Action.csv` | `"采伐"` | 被任务奖励引用的技能名称 |
+| `general_actions` | `GeneralAction.csv` | `"魔晶石镶嵌"` | 被任务奖励引用的共通技能名称 |
+| `instances` | `ContentFinderCondition.csv` | `"巴哈姆特大迷宫 真源之章4"` | 被任务前置或解锁引用的副本名称（`ContentLinkType = 1`，按 `Content` ID 索引） |
+| `quest_redo_chapters` | `QuestChapter.csv` + `QuestRedoChapterUI.csv` | `"重生之境1"` | 官方昔日重现章节名称（按章节 ID 索引） |
+| `quest_scenario_tree` | `ScenarioTree.csv` | `{"type": 2, "chapter": 1, "order": 10}` | 官方主线任务树元数据（按任务 ID 索引，含三主城开场任务及 `0=C/1=L/2=G/3=U` 路线类型） |
 
 ## 常见查询
 

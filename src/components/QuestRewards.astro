@@ -6,23 +6,46 @@ import type { Quest, QuestItemEntry } from '../lib/data';
 interface Props {
   rewards: Quest['rewards'];
   turnIns?: QuestItemEntry[];
+  unlocks?: Quest['unlocks'];
 }
-const { rewards: r, turnIns = [] } = Astro.props;
+const { rewards: r, turnIns = [], unlocks: u } = Astro.props;
+const dutyUnlocks = u ? (u.dutyUnlocks.length ? u.dutyUnlocks : (u.instanceUnlock ? [u.instanceUnlock] : [])) : [];
+const unlockEntries: [string, string][] = u ? [
+  ...(u.other ? [['特殊解锁', u.other] as [string, string]] : []),
+  ...(u.classJobUnlock ? [['解锁职业', u.classJobUnlock] as [string, string]] : []),
+  ...dutyUnlocks.map(name => ['解锁副本', name] as [string, string]),
+  ...(u.mountSpeedZones.length ? [['坐骑提速', u.mountSpeedZones.join('、')] as [string, string]] : []),
+  ...u.shopUnlocks.map(name => ['解锁商店', name] as [string, string]),
+  ...(u.action ? [['解锁技能', u.action] as [string, string]] : []),
+  ...u.generalActions.map(name => ['共通技能', name] as [string, string]),
+  ...(u.emote ? [['情感动作', u.emote] as [string, string]] : []),
+  ...(u.reputation > 0 ? [['友好度', `+${u.reputation}`] as [string, string]] : []),
+] : [];
 const groups: [string, QuestItemEntry[]][] = [
+  ['货币与神典石', r.currencies],
   ['固定奖励', r.fixed],
   ['可选奖励', r.optional],
   ['职业奖励', r.classJob],
   ['声望分档奖励', r.beastRank],
+  ['水晶奖励', r.catalyst],
 ];
-const hasRewards = r.gil !== '0' || r.exp !== '0' || groups.some(([, list]) => list.length > 0);
+const hasExp = r.expValue > 0 || r.exp !== '0';
+const hasRewards = unlockEntries.length > 0 || r.gil !== '0' || hasExp || groups.some(([, list]) => list.length > 0);
 ---
 <section class="quest-rewards-section">
-  <h2 id="任务奖励">任务奖励</h2>
+  <h2 id="任务奖励">解锁与奖励</h2>
   {!hasRewards
     ? <p class="muted">无奖励记录。</p>
     : <div class="quest-rewards">
-      {r.gil !== '0' && <p><strong>金币</strong> {r.gil}</p>}
-      {r.exp !== '0' && <p><strong>经验系数</strong> ×{r.exp}</p>}
+      {unlockEntries.map(([label, value]) => <p><strong>{label}</strong> {value}</p>)}
+      {r.gil !== '0' && <p><strong>金币</strong> {Number(r.gil).toLocaleString('zh-CN')} G</p>}
+      {hasExp && (
+        r.expValue > 0
+          ? <p><strong>经验</strong> {r.expMaxValue > r.expValue
+              ? `${r.expValue.toLocaleString('zh-CN')} ~ ${r.expMaxValue.toLocaleString('zh-CN')} EXP`
+              : `${r.expValue.toLocaleString('zh-CN')} EXP`} {r.exp !== '0' && <small class="muted">（系数 ×{r.exp}）</small>}</p>
+          : <p><strong>经验系数</strong> ×{r.exp}</p>
+      )}
       {groups.map(([label, list]) => list.length > 0 && <>
         <p><strong>{label}</strong></p>
         <div class="quest-reward-list">{list.map(entry => (

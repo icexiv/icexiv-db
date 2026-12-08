@@ -12,7 +12,7 @@ class Element {
   setAttribute(name, value) { (this.attributes ??= {})[name] = value; }
   getAttribute(name) { return this.attributes?.[name] ?? null; }
   addEventListener(name, callback) { this.events[name] = callback; }
-  replaceChildren(fragment) { this.children = fragment.tag === 'fragment' ? fragment.children : [fragment]; }
+  replaceChildren(...nodes) { this.children = nodes.flatMap(n => n.tag === 'fragment' ? n.children : [n]); }
 }
 
 for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html', '../../', false],
@@ -95,14 +95,17 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       .replace('if (root) start();', 'globalThis.completion = start();');
     vm.runInContext(code, context);
     await context.completion;
-    const grid = status.following;
+    const grid = status.following.following;
     assert.equal(grid.hidden, false);
     assert.equal(grid.children.length, gear ? 1 : 2);
     const link = grid.children[0].children[0].children[0];
     const icon = link.children[0];
     assert.equal(icon.src, gear ? 'https://cdn.example/objects/sha256/ab/cd' : 'https://example.test/db/generated/hash/icons/12.png');
     assert.equal(link.children[1].children[2].textContent, '甲<script>');
-    const [cards, list] = status.preceding.children.find(n => n.className === 'layout-switch').children;
+    const form = status.preceding.preceding;
+    const tabsBar = form.children.find(n => n.className === 'catalog-tabs-bar');
+    const tabsActions = tabsBar.children.find(n => n.className === 'catalog-tabs-actions');
+    const [cards, list] = tabsActions.children.find(n => n.className?.includes('layout-switch')).children;
     list.events.click();
     assert.equal(new URL(location.href).searchParams.get('layout'), 'list');
     assert.equal(grid.hidden, true);

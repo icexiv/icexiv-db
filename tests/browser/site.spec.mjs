@@ -73,17 +73,18 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-05.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-05');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-09.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-09');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-05.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 5 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-05');
+    await expect(page).toHaveURL(new URL('updates/2026-12-09.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 9 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-09');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(11);
+    await expect(sidebarList.locator('a')).toHaveCount(12);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('改进');
-    await expect(page.locator('.update-detail article')).toContainText('同步最新国服物品与任务数据');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('新增');
+    await expect(page.locator('.update-detail article')).toContainText('任务星图');
+    await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
 });
@@ -96,12 +97,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(11);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-05');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('同步最新国服物品与任务数据');
-  await expect(entries.first().locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.nth(3).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-05.html', baseURL).pathname);
+  await expect(entries).toHaveCount(12);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-09');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('任务星图');
+  await expect(entries.nth(1).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.first().locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-09.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -111,7 +112,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-05.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-09.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -174,6 +175,135 @@ test('quest graph, SSR recipes, paginated uses API and redirects resolve cleanly
   const missing = await page.goto('items/99999999.html');
   expect(missing.status()).toBe(404);
   await expect(page.locator('#not-found')).toBeVisible();
+});
+
+test('the experimental quest atlas loads every quest and searches across series', async ({ page, baseURL }) => {
+  await page.goto('/labs/quest-atlas');
+  await expect(page).toHaveURL(new URL('labs/quest-atlas.html', baseURL).href);
+  await expect(page.locator('#quest-atlas')).toHaveAttribute('data-ready', 'true');
+  const total = await page.locator('.atlas-stats strong').first().textContent();
+  await expect(page.locator('#atlas-status')).toContainText(total);
+  await expect(page.locator('#atlas-canvas')).toBeVisible();
+  await expect(page.locator('#atlas-show-series')).toBeChecked();
+  await expect(page.locator('#atlas-show-cross-links')).toBeVisible();
+  await expect(page.locator('#atlas-version-summary')).toHaveText('6 个版本 · 自上而下');
+  expect(Number((await page.locator('#atlas-link-count').textContent()).replaceAll(',', ''))).toBeGreaterThan(0);
+
+  await page.locator('#atlas-search').fill('招募冒险者');
+  await expect(page.locator('.atlas-search-result')).toHaveCount(1);
+  await page.locator('.atlas-search-result').click();
+  await expect(page.locator('#inspector-title')).toHaveText('招募冒险者');
+  await expect(page.locator('#inspector-detail')).toHaveAttribute('href', new URL('quests/65537.html', baseURL).href);
+  await expect(page.locator('.atlas-series-stepper button').last()).toContainText('孢子变异');
+  await expect(page.locator('#inspector-series-link')).toHaveText('查看完整系列');
+
+  await page.locator('#atlas-search').fill('壮丽的皇都');
+  await page.locator('.atlas-search-result').click();
+  await expect(page.locator('#inspector-title')).toHaveText('壮丽的皇都');
+  await expect(page.locator('.atlas-series-stepper button').first()).toContainText('前往伊修加德');
+  await page.locator('.atlas-series-stepper button').last().click();
+  await expect(page.locator('#inspector-title')).toHaveText('云雾缭绕');
+  await expect(page.locator('#inspector-badges')).toContainText('分叉 · 2 条分支');
+
+  await page.locator('#atlas-search').fill('挑战沙斯塔夏之人');
+  await page.locator('.atlas-search-result').first().click();
+  await expect(page.locator('#inspector-title')).toHaveText('挑战沙斯塔夏之人');
+  await expect(page.locator('#inspector-badges')).toContainText('任选其一汇合 (OR · 2)');
+
+  const mainCount = await page.locator('.atlas-layer').filter({ hasText: '主线' }).locator('.atlas-layer-count').textContent();
+  await page.locator('#atlas-main-only').click();
+  await expect(page.locator('#atlas-visible-count')).toHaveText(`${mainCount} / ${total}`);
+  await page.locator('#atlas-all-layers').click();
+  await expect(page.locator('#atlas-visible-count')).toHaveText(`${total} / ${total}`);
+  await page.locator('#atlas-inspector-close').click();
+  await expect(page.locator('#atlas-inspector')).toBeHidden();
+});
+
+test('unified quests workspace defaults to atlas, shares filters with master-detail table, and loads full inspector details', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto('quests/index.html');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('#qw-atlas-view')).toBeVisible();
+  await expect(page.locator('#qw-table-view')).toBeHidden();
+
+  // Search and select a quest with known rewards, todos & coordinates (67140 搜寻伊塞勒)
+  await page.locator('#qw-search').fill('搜寻伊塞勒');
+  await expect(page.locator('.qw-search-result').first()).toBeVisible();
+  await page.locator('.qw-search-result').first().click();
+  await expect(page.locator('#qw-inspector')).toBeVisible();
+  await expect(page.locator('#qwi-title')).toHaveText('搜寻伊塞勒');
+  await expect(page.locator('#qwi-rewards')).toContainText('753 G');
+  await expect(page.locator('#qwi-rewards')).toContainText('47,580 EXP');
+  await expect(page.locator('#qwi-todos-wrap')).toBeVisible();
+  await expect(page.locator('#qwi-todos')).toContainText('讨伐戈尔加涅牧场的魔物');
+  await expect(page.locator('#qwi-todos')).toContainText('福尔唐伯爵府 (6.1, 6.1)');
+  await expect(page.locator('#qwi-todos')).toContainText('×2');
+  await expect(page.locator('#qwi-facts')).toContainText('(13.4, 11.1)');
+  await expect(page.locator('#qwi-facts')).toContainText('昔日重现');
+  await page.locator('#qwi-tab-steps').click();
+  await expect(page.locator('#qwi-steps li').first()).toBeVisible();
+  await page.locator('#qwi-tab-dialogue').click();
+  await expect(page.locator('#qwi-dialogue .qw-dialogue-line').first()).toBeVisible();
+  await page.locator('#qwi-tab-overview').click();
+
+  // Search a quest with script turn-in item (65540 带上笑容 -> 枫树树汁)
+  await page.locator('#qw-search').fill('带上笑容');
+  await expect(page.locator('.qw-search-result').first()).toBeVisible();
+  await page.locator('.qw-search-result').first().click();
+  await expect(page.locator('#qwi-title')).toHaveText('带上笑容');
+  await expect(page.locator('#qwi-turnins-wrap')).toBeVisible();
+  await expect(page.locator('#qwi-turnins')).toContainText('枫树树汁');
+  await expect(page.locator('#qwi-facts')).toContainText('园艺工');
+
+  // Search a duty by name (天然要害沙斯塔夏溶洞) -> opens Duty Inspector with linked quests & toggle works
+  await page.locator('#qw-search').fill('沙斯塔夏溶洞');
+  await expect(page.locator('.qw-search-result').first()).toContainText('副本');
+  await page.locator('.qw-search-result').first().click();
+  await expect(page.locator('#qwi-title')).toHaveText('天然要害沙斯塔夏溶洞');
+  await expect(page.locator('#qwi-duty-body')).toContainText('挑战沙斯塔夏之人');
+  await page.locator('#qwi-duty-body .qw-related-link').first().click();
+  await expect(page.locator('#qwi-title')).toHaveText('挑战沙斯塔夏之人');
+  await expect(page.locator('#qwi-duties')).toContainText('天然要害沙斯塔夏溶洞');
+
+  // Inspector ‹ / › history buttons and browser Back/Forward stay in sync across quests & duties
+  await expect(page.locator('#qwi-nav-back')).toBeEnabled();
+  await expect(page.locator('#qwi-nav-forward')).toBeDisabled();
+  await page.locator('#qwi-nav-back').click();
+  await expect(page.locator('#qwi-title')).toHaveText('天然要害沙斯塔夏溶洞');
+  await expect(page.locator('#qwi-nav-forward')).toBeEnabled();
+  await page.goBack();
+  await expect(page.locator('#qwi-title')).toHaveText('带上笑容');
+  await page.goForward();
+  await expect(page.locator('#qwi-title')).toHaveText('天然要害沙斯塔夏溶洞');
+  await page.locator('#qwi-nav-forward').click();
+  await expect(page.locator('#qwi-title')).toHaveText('挑战沙斯塔夏之人');
+
+  await expect(page.locator('#qw-show-duties')).toBeChecked();
+  await page.locator('#qw-show-duties').uncheck();
+  await expect(page.locator('#qw-show-duties')).not.toBeChecked();
+  await page.locator('#qw-show-duties').check();
+
+  // Apply unified expansion chip (5.0 暗影) + 主线 tab and switch to Table without losing state
+  await page.locator('#qw-search').fill('');
+  await page.locator('#qw-exp-chips button[data-exp="3"]').click();
+  await page.locator('#qw-main-only').click();
+  await page.locator('#qw-mode-table').click();
+  await expect(page.locator('#qw-table-view')).toBeVisible();
+  await expect(page.locator('#qw-table-status')).toContainText('157 个任务');
+
+  // Clicking a table row selects into docked right Inspector without navigating away
+  const row = page.locator('#qw-table-body tr').filter({ hasText: '奔走在诺弗兰特的人们' }).first();
+  await row.click();
+  await expect(page).toHaveURL(/\/quests\/index\.html/);
+  await expect(page.locator('#qwi-title')).toHaveText('奔走在诺弗兰特的人们');
+  await expect(page.locator('#qwi-badges')).toContainText('分叉 · 2 条分支');
+  await expect(page.locator('#qwi-permalink')).toHaveAttribute('href', new URL('quests/68817.html', baseURL).href);
+
+  // Clicking "在星图中定位" jumps straight back to Atlas mode with Inspector intact
+  await page.locator('#qwi-locate-atlas').click();
+  await expect(page.locator('#qw-atlas-view')).toBeVisible();
+  await expect(page.locator('#qw-table-view')).toBeHidden();
+  await expect(page.locator('#qwi-title')).toHaveText('奔走在诺弗兰特的人们');
 });
 
 test('renderer book links its chapters and loads the item routing table', async ({ page, baseURL }) => {
@@ -248,7 +378,7 @@ test('the routing Sankey accounts for every published item and preview kind', as
   expect(csv.trim().split('\n')).toContain(`Items,未命中 · 无 3D 配方,${expected.get('未命中 · 无 3D 配方')}`);
 });
 
-test('site lookup works from a detail page and uses the active catalog', async ({ page, baseURL }) => {
+test('site lookup works from a detail page and searches across items, quests, and duties', async ({ page, baseURL }) => {
   await page.goto('quests/65537.html');
   await page.keyboard.press('Control+k');
   const input = page.locator('#lookup-query');
@@ -257,6 +387,12 @@ test('site lookup works from a detail page and uses the active catalog', async (
   const results = page.locator('#lookup-results');
   await expect(results).toBeVisible();
   await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/65537.html', baseURL).href);
+
+  // From the exact same quest page, Ctrl+K also finds items and duties site-wide
+  await input.fill('过期草布僧袍');
+  await expect(results.locator('a').first()).toHaveAttribute('href', new URL('items/708.html', baseURL).href);
+  await input.fill('天然要害沙斯塔夏溶洞');
+  await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/index.html?duty=4', baseURL).href);
 });
 
 test('renderer v0.1 discovers and applies MSAA before opening a scene', async ({ page, baseURL }) => {

@@ -80,6 +80,48 @@ export interface Item {
 }
 
 export type QuestLink = [id: string, name: string, level?: string];
+export interface QuestTodo {
+  text: string;
+  qty: number;
+  location: string;
+}
+export interface QuestDutyEntry {
+  id: number;
+  name: string;
+  contentType: number;
+  typeName: string;
+  levelReq: number;
+  ilvlReq: number;
+  role: string;
+}
+export interface QuestRequirements {
+  jobLabel: string;
+  level2: number;
+  levelRange: string;
+  grandCompany: string;
+  beastTribe: string;
+  beastRank: string;
+  instances: string[];
+  repeatLabel: string;
+  bellLabel: string;
+  satisfaction: string;
+  mountRequired: string;
+  houseRequired: boolean;
+  deliveryQuest: QuestLink | null;
+  issuerCoord: string;
+}
+export interface QuestUnlocks {
+  action: string;
+  generalActions: string[];
+  emote: string;
+  other: string;
+  instanceUnlock: string;
+  dutyUnlocks: string[];
+  mountSpeedZones: string[];
+  shopUnlocks: string[];
+  classJobUnlock: string;
+  reputation: number;
+}
 export interface QuestItemEntry {
   id: string;
   name: string;
@@ -95,6 +137,7 @@ export interface Quest {
   id: string;
   name: string;
   level: string;
+  icon: string;
   genreName: string;
   sectionShort: string;
   categoryName: string;
@@ -103,6 +146,8 @@ export interface Quest {
   issuerName: string;
   targetName: string;
   repeatable: boolean;
+  redoChapter: string;
+  festivalName: string;
   series: { slug: string; name: string; index: number; total: number };
   seriesWindow: QuestLink[];
   prev: QuestLink[];
@@ -113,13 +158,22 @@ export interface Quest {
   graph: QuestGraphData;
   summary: string;
   steps: string[];
+  todos: QuestTodo[];
+  duties: QuestDutyEntry[];
+  dialogues: [speaker: string, text: string][];
+  requirements: QuestRequirements;
+  unlocks: QuestUnlocks;
   rewards: {
     gil: string;
     exp: string;
+    expValue: number;
+    expMaxValue: number;
+    currencies: QuestItemEntry[];
     fixed: QuestItemEntry[];
     optional: QuestItemEntry[];
     classJob: QuestItemEntry[];
     beastRank: QuestItemEntry[];
+    catalyst: QuestItemEntry[];
   };
   turnIns: QuestItemEntry[];
 }
@@ -163,6 +217,8 @@ const seriesCols = new Set(
 
 const hasItemRelations = existingTables.has('item_relations');
 const hasQuestLinks = existingTables.has('quest_links');
+const hasQuestDialogues = existingTables.has('quest_dialogues');
+const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
 const hasCatalogRank = itemCols.has('catalog_rank');
 const hasUnifiedGearMembers = gearMemberCols.has('is_member');
 const hasSeriesMembersJson = seriesCols.has('member_ids_json');
@@ -312,6 +368,22 @@ const stmts: Record<string, SqliteStatement> = {
           LEFT JOIN items i ON i.id = ir.item_id
           WHERE ir.kind = 'quest' AND ir.target_id = ?
           ORDER BY ir.direction, ir.pos
+        `),
+      }
+    : {}),
+  ...(hasQuestDialogues
+    ? {
+        questDialogue: db.prepare('SELECT lines_json FROM quest_dialogues WHERE quest_id = ?'),
+      }
+    : {}),
+  ...(hasQuestDuties
+    ? {
+        questDuties: db.prepare(`
+          SELECT d.id, d.name, d.content_type, d.type_name, d.level_req, d.ilvl_req, qd.role
+          FROM quest_duties qd
+          JOIN duties d ON d.id = qd.duty_id
+          WHERE qd.quest_id = ?
+          ORDER BY qd.pos, d.id
         `),
       }
     : {}),
@@ -543,14 +615,199 @@ export function questDetail(questId: number): Quest | null {
   const graph = buildQuestGraph({ id, name, level }, prevJoin, prevRows, nextRows, seriesWindowRows);
 
   const rawRewards = JSON.parse(String(row.rewards_json)) as {
-    gil?: number; exp?: number; items?: [number, number][]; optional?: [number, number][];
+    gil?: number;
+    exp?: number;
+    expValue?: number;
+    expMaxValue?: number;
+    emote?: number;
+    action?: number;
+    other?: number;
+    generalActions?: number[];
+    instanceUnlock?: number;
+    dutyUnlocks?: string[];
+    mountSpeedZones?: number[];
+    shopUnlocks?: string[];
+    classJobUnlock?: number;
+    reputation?: number;
+    currency?: number;
+    currencyCount?: number;
+    tomestone?: number;
+    tomestoneCount?: number;
+    items?: [number, number][];
+    optional?: [number, number][];
   };
   const steps = JSON.parse(String(row.steps_json)) as string[];
+
+  const formatCoord = (coord?: [number, number, number]): string => {
+    if (!Array.isArray(coord) || coord.length !== 3) return '';
+    const [coordPlaceId, cx, cy] = coord;
+    const coordPlace = lookup<string>('places', coordPlaceId) ?? '';
+    const coordStr = `(${Number(cx).toFixed(1)}, ${Number(cy).toFixed(1)})`;
+    return coordPlace ? `${coordPlace} ${coordStr}` : coordStr;
+  };
+
+  const todos: QuestTodo[] = row.todos_json
+    ? (JSON.parse(String(row.todos_json)) as { text?: string; qty?: number; loc?: [number, number, number] }[])
+        .filter(t => t && typeof t.text === 'string' && t.text)
+        .map(t => ({
+          text: String(t.text),
+          qty: Number(t.qty ?? 0),
+          location: formatCoord(t.loc),
+        }))
+    : [];
+
+  const dialogues: [string, string][] = hasQuestDialogues
+    ? (() => {
+        const dRow = stmts.questDialogue.get<{ lines_json: string }>(id);
+        return dRow?.lines_json ? (JSON.parse(dRow.lines_json) as [string, string][]) : [];
+      })()
+    : [];
+
+  const duties: QuestDutyEntry[] = hasQuestDuties
+    ? stmts.questDuties.all<{
+        id: number; name: string; content_type: number; type_name: string;
+        level_req: number; ilvl_req: number; role: string;
+      }>(id).map(d => ({
+        id: Number(d.id),
+        name: String(d.name),
+        contentType: Number(d.content_type),
+        typeName: String(d.type_name),
+        levelReq: Number(d.level_req),
+        ilvlReq: Number(d.ilvl_req),
+        role: String(d.role),
+      }))
+    : [];
+
+  const rawReqs = row.requirements_json
+    ? (JSON.parse(String(row.requirements_json)) as {
+        jobCategory?: number;
+        jobRequired?: number;
+        levelMax?: number;
+        grandCompany?: number;
+        grandCompanyRank?: number;
+        beastRank?: number;
+        instances?: number[];
+        repeatInterval?: number;
+        bell?: [number, number];
+        satisfactionNpc?: number;
+        satisfactionLevel?: number;
+        mountRequired?: number;
+        houseRequired?: boolean;
+        deliveryQuest?: number;
+        issuerCoord?: [number, number, number];
+      })
+    : {};
+
+  const level2Num = Number(row.level2 ?? 0);
+  const level2 = level2Num > 0 && level2Num !== level ? level2Num : 0;
+  const jobReqName = rawReqs.jobRequired ? (lookup<string>('class_jobs', rawReqs.jobRequired) ?? '') : '';
+  const jobCatLabel = rawReqs.jobCategory ? (lookup<{ label: string }>('job_categories', rawReqs.jobCategory)?.label ?? '') : '';
+  const jobLabel = jobReqName || (jobCatLabel && jobCatLabel !== '所有职业' ? jobCatLabel : '');
+  const levelMax = Number(rawReqs.levelMax ?? 0);
+  const levelRange = levelMax > level ? `Lv.${level}–${levelMax}` : '';
+  const gcName = rawReqs.grandCompany ? (lookup<string>('grand_companies', rawReqs.grandCompany) ?? '') : '';
+  const gcRankName = rawReqs.grandCompanyRank
+    ? (rawReqs.grandCompany
+        ? (lookup<string>('gc_ranks', `${rawReqs.grandCompany}:${rawReqs.grandCompanyRank}`) ?? `军衔 ${rawReqs.grandCompanyRank}`)
+        : ([1, 2, 3]
+            .map(gid => lookup<string>('gc_ranks', `${gid}:${rawReqs.grandCompanyRank}`))
+            .filter(Boolean)
+            .join(' / ') || `军衔 ${rawReqs.grandCompanyRank}`))
+    : '';
+  const grandCompany = [gcName, gcRankName].filter(Boolean).join(' · ');
+  const beastId = Number(row.beast ?? 0);
+  const beastTribe = beastId > 0 ? (lookup<string>('beast_tribes', beastId) ?? '') : '';
+  const beastRank = rawReqs.beastRank ? (lookup<string>('beast_ranks', rawReqs.beastRank) ?? '') : '';
+  const reqInstances = (rawReqs.instances ?? [])
+    .map(cid => lookup<string>('instances', cid))
+    .filter((v): v is string => Boolean(v));
+  const repeatInterval = Number(rawReqs.repeatInterval ?? 0);
+  const repeatLabel = repeatInterval === 1
+    ? '每日可重复'
+    : repeatInterval === 2
+      ? '每周可重复'
+      : Boolean(row.repeatable)
+        ? '可重复'
+        : '';
+  const formatBell = (v: number) => `${String(Math.floor(v / 100)).padStart(2, '0')}:${String(v % 100).padStart(2, '0')}`;
+  const bellLabel = Array.isArray(rawReqs.bell) && rawReqs.bell.length === 2 && (rawReqs.bell[0] > 0 || rawReqs.bell[1] > 0)
+    ? `ET ${formatBell(Number(rawReqs.bell[0]))}–${formatBell(Number(rawReqs.bell[1]))}`
+    : '';
+  const satNpcName = rawReqs.satisfactionNpc ? (lookup<string>('npcs', rawReqs.satisfactionNpc) ?? '') : '';
+  const satisfaction = satNpcName
+    ? (rawReqs.satisfactionLevel ? `${satNpcName} · 信赖等级 ${rawReqs.satisfactionLevel}` : satNpcName)
+    : '';
+  const mountRequired = rawReqs.mountRequired ? (lookup<string>('mounts', rawReqs.mountRequired) ?? '') : '';
+  const houseRequired = Boolean(rawReqs.houseRequired);
+  let deliveryQuest: QuestLink | null = null;
+  if (rawReqs.deliveryQuest) {
+    const dq = fetchQuestNodes([Number(rawReqs.deliveryQuest)]).get(Number(rawReqs.deliveryQuest));
+    if (dq) deliveryQuest = [String(dq.id), dq.name, String(dq.level)];
+  }
+  const issuerCoord = formatCoord(rawReqs.issuerCoord);
+
+  const requirements: QuestRequirements = {
+    jobLabel,
+    level2,
+    levelRange,
+    grandCompany,
+    beastTribe,
+    beastRank,
+    instances: reqInstances,
+    repeatLabel,
+    bellLabel,
+    satisfaction,
+    mountRequired,
+    houseRequired,
+    deliveryQuest,
+    issuerCoord,
+  };
+
+  const otherEntry = rawRewards.other
+    ? lookup<{ name: string; icon?: number }>('quest_reward_others', rawRewards.other)
+    : undefined;
+  const instanceUnlock = rawRewards.instanceUnlock ? (lookup<string>('instances', rawRewards.instanceUnlock) ?? '') : '';
+  const dutyUnlocks = [...new Set([
+    ...(instanceUnlock ? [instanceUnlock] : []),
+    ...(rawRewards.dutyUnlocks ?? []),
+  ])];
+  const mountSpeedZones = (rawRewards.mountSpeedZones ?? [])
+    .map(pid => lookup<string>('places', pid))
+    .filter((v): v is string => Boolean(v));
+  const unlocks: QuestUnlocks = {
+    action: rawRewards.action ? (lookup<string>('actions', rawRewards.action) ?? '') : '',
+    generalActions: (rawRewards.generalActions ?? [])
+      .map(gid => lookup<string>('general_actions', gid))
+      .filter((v): v is string => Boolean(v)),
+    emote: rawRewards.emote ? (lookup<string>('emotes', rawRewards.emote) ?? '') : '',
+    other: otherEntry?.name ?? '',
+    instanceUnlock,
+    dutyUnlocks,
+    mountSpeedZones,
+    shopUnlocks: rawRewards.shopUnlocks ?? [],
+    classJobUnlock: rawRewards.classJobUnlock ? (lookup<string>('class_jobs', rawRewards.classJobUnlock) ?? '') : '',
+    reputation: Number(rawRewards.reputation ?? 0),
+  };
+
+  const redoChapterId = Number(row.redo_chapter ?? 0);
+  const redoChapter = redoChapterId > 0 ? (lookup<string>('quest_redo_chapters', redoChapterId) ?? '') : '';
+  const festivalId = Number(row.festival ?? 0);
+  const festivalName = festivalId > 0 ? (lookup<string>('festivals', festivalId) ?? '') : '';
+
+  const currencyPairs: [number, number][] = [];
+  if (rawRewards.currency && rawRewards.currencyCount) {
+    currencyPairs.push([Number(rawRewards.currency), Number(rawRewards.currencyCount)]);
+  }
+  if (rawRewards.tomestone && rawRewards.tomestoneCount) {
+    currencyPairs.push([Number(rawRewards.tomestone), Number(rawRewards.tomestoneCount)]);
+  }
+  const currencies = fetchLegacyRewardItems(currencyPairs, 'fixed');
 
   const fixed: QuestItemEntry[] = [];
   const optional: QuestItemEntry[] = [];
   const classJob: QuestItemEntry[] = [];
-  const beastRank: QuestItemEntry[] = [];
+  const beastRankItems: QuestItemEntry[] = [];
+  const catalyst: QuestItemEntry[] = [];
   const turnIns: QuestItemEntry[] = [];
 
   if (hasItemRelations) {
@@ -581,7 +838,9 @@ export function questDetail(questId: number): Quest | null {
       } else if (r.role === 'class_job') {
         classJob.push(entry);
       } else if (r.role === 'beast_rank') {
-        beastRank.push(entry);
+        beastRankItems.push(entry);
+      } else if (r.role === 'catalyst') {
+        catalyst.push(entry);
       } else {
         fixed.push(entry);
       }
@@ -595,6 +854,7 @@ export function questDetail(questId: number): Quest | null {
     id: String(id),
     name,
     level: String(level),
+    icon: String(Number(row.icon ?? 0)),
     genreName: genre?.name ?? '未分类',
     sectionShort: SECTION_SHORT[section] ?? '未',
     categoryName: category?.name ?? '未分类',
@@ -603,6 +863,8 @@ export function questDetail(questId: number): Quest | null {
     issuerName: lookup<string>('npcs', Number(row.issuer)) ?? '',
     targetName: lookup<string>('npcs', Number(row.target)) ?? '',
     repeatable: Boolean(row.repeatable),
+    redoChapter,
+    festivalName,
     series: {
       slug: seriesSlug,
       name: genre?.name ?? '未分类',
@@ -618,13 +880,22 @@ export function questDetail(questId: number): Quest | null {
     graph,
     summary: steps[0] ?? '',
     steps: steps.slice(1),
+    todos,
+    duties,
+    dialogues,
+    requirements,
+    unlocks,
     rewards: {
       gil: String(rawRewards.gil ?? 0),
       exp: String(rawRewards.exp ?? 0),
+      expValue: Number(rawRewards.expValue ?? 0),
+      expMaxValue: Number(rawRewards.expMaxValue ?? 0),
+      currencies,
       fixed,
       optional,
       classJob,
-      beastRank,
+      beastRank: beastRankItems,
+      catalyst,
     },
     turnIns,
   };

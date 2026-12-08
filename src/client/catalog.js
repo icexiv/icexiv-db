@@ -232,7 +232,10 @@ async function start() {
       tabs.append(button);
       return [view, button];
     });
-    form.append(tabs);
+    const tabsBar = element('div', null, 'catalog-tabs-bar');
+    const tabsActions = element('div', null, 'catalog-tabs-actions');
+    tabsBar.append(tabs, tabsActions);
+    form.append(tabsBar);
     const filterBox = element('section', null, 'filter-box');
     filterBox.setAttribute('aria-label','筛选条件');
     const filterHeading = element('div', null, 'filter-heading');
@@ -393,24 +396,45 @@ async function start() {
     filterBox.append(gearSection);
     const grid = document.createElement('ul');
     grid.className = 'item-grid';
-    status.after(grid);
     let layout = 'cards';
     restoreDisplay();
     panel.addEventListener('toggle', saveDisplay);
+
+    // Filter collapse toggle inside .catalog-tabs-actions (isomorphic with 任务图鉴 #qw-filter-toggle)
+    let filterExpanded = true;
+    const filterToggle = element('button', null, 'catalog-filter-toggle');
+    filterToggle.type = 'button';
+    filterToggle.title = '收起或展开筛选面板';
+    filterToggle.setAttribute('aria-expanded', 'true');
+    const filterToggleLabel = element('span', '收起筛选');
+    const filterBadge = element('span', '0', 'catalog-filter-badge');
+    filterBadge.hidden = true;
+    filterToggle.innerHTML = '<svg class="catalog-filter-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M4.5 8h7M6.5 12h3"/></svg>';
+    const filterChevron = document.createElement('span');
+    filterChevron.className = 'catalog-filter-chevron';
+    filterChevron.innerHTML = '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.25 7 8.75l3.5-3.5"/></svg>';
+    filterToggle.append(filterToggleLabel, filterBadge, filterChevron);
+    filterToggle.addEventListener('click', () => {
+      filterExpanded = !filterExpanded;
+      filterBox.hidden = !filterExpanded;
+      filterToggle.setAttribute('aria-expanded', String(filterExpanded));
+      filterToggleLabel.textContent = filterExpanded ? '收起筛选' : '筛选';
+    });
+
     const toolbar = element('div', null, 'results-toolbar');
     toolbar.tabIndex = -1;
-    const switcher = element('div', null, 'layout-switch');
+    const switcher = element('div', null, 'layout-switch catalog-layout-switch');
     switcher.setAttribute('role', 'group');
     switcher.setAttribute('aria-label', '结果显示方式');
     const layoutButtons = [
-      ['cards', '卡片视图', 'M3 3h5v5H3z M12 3h5v5h-5z M3 12h5v5H3z M12 12h5v5h-5z'],
-      ['list', '列表视图', 'M3 4h1m4 0h9 M3 10h1m4 0h9 M3 16h1m4 0h9'],
-    ].map(([mode, label, path]) => {
+      ['cards', '卡片视图', '卡片', 'M3 3h5v5H3z M12 3h5v5h-5z M3 12h5v5H3z M12 12h5v5h-5z'],
+      ['list', '列表视图', '列表', 'M3 4h1m4 0h9 M3 10h1m4 0h9 M3 16h1m4 0h9'],
+    ].map(([mode, label, shortLabel, path]) => {
       const button = element('button');
       button.type = 'button';
       button.title = label;
       button.setAttribute('aria-label', label);
-      button.innerHTML = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+      button.innerHTML = `<svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg><span>${shortLabel}</span>`;
       button.addEventListener('click', () => {
         if (layout === mode) return;
         layout = mode;
@@ -420,7 +444,12 @@ async function start() {
       switcher.append(button);
       return [mode, button];
     });
+    const emptyNotice = element('p', '没有符合条件的物品。可以清除筛选，或换一个关键词。', 'catalog-empty-notice');
+    emptyNotice.hidden = true;
     status.before(toolbar);
+    status.after(emptyNotice);
+    emptyNotice.after(grid);
+    tabsActions.append(status, filterToggle, switcher);
     const groupButtons = [['bySet','按照套装分组'],['byPatch','按照版本分组']].map(([key,title]) => {
       const button = element('button',title);
       button.type = 'button';
@@ -437,7 +466,7 @@ async function start() {
     }
     sorting.addEventListener('change', () => {state.sort = sorting.value; navigate(state.query,1);});
     sortLabel.append(sorting);
-    toolbar.append(sortLabel, switcher, status);
+    toolbar.append(sortLabel);
     function band(title) {
       const row = document.createElement('div');
       row.className = 'gear-band';
@@ -697,7 +726,10 @@ async function start() {
         field.value = state[key];
         field.disabled = fashion && key.startsWith('equip');
       }
-      reset.hidden = !state.query && !editable.some(k => state[k]);
+      const activeCount = (state.query ? 1 : 0) + editable.filter(k => state[k]).length;
+      reset.hidden = activeCount === 0;
+      filterBadge.hidden = activeCount === 0;
+      filterBadge.textContent = String(activeCount);
       const results = index.filter(([id, name, cat, , level, ilvl, slot, job, patch, tradable, craftable]) =>
         (!state.tradable || tradable === Number(state.tradable)) &&
         (!state.craftable || craftable === Number(state.craftable)) &&
@@ -799,9 +831,12 @@ async function start() {
         if (!remaining) break;
       }
       (cards ? grid : rows).replaceChildren(fragment);
-      status.textContent = results.length
-        ? `共 ${results.length.toLocaleString('zh-CN')} 件物品${state.query ? `，搜索“${state.query}”` : ''}`
-        : '没有符合条件的物品。可以清除筛选，或换一个关键词。';
+      status.replaceChildren(
+        document.createTextNode('共 '),
+        element('strong', results.length.toLocaleString('zh-CN')),
+        document.createTextNode(' 件'),
+      );
+      emptyNotice.hidden = results.length > 0;
       const links = document.createDocumentFragment();
       for (const n of pageNumbers(state.page,pages)) {
         if (n === null) {links.append(element('span','…')); continue;}

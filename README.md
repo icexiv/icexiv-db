@@ -17,6 +17,10 @@ bun run dev
 
 也可以直接使用 `package.json` 中固定的 Bun 版本、Python 3 和锁定的 Notist CLI。`nix build .#notist --out-link result-notist` 可单独安装文档编译器，也可以用 `NOTIST=/path/to/notist` 指定可执行文件。使用本地客户端资源时，另开 `just serve-cdn`，以 `GAME_ASSETS_SOURCE=local bun run dev` 启动站点。
 
+### 本地实验：任务星图
+
+`bun run dev` 后访问 `/labs/quest-atlas.html`，或从本地任务目录底部进入。实验页以二维矩阵组织全部任务：纵向按资料片版本自上而下分区，横向按系列任务类型分列（主线剧情、编年史、职业与职能、支线故事、友好部族、活动与其他），并基于真实前置关系将主线与多任务剧情家族排布为分叉—平行轨道—汇合图，保留 AND / OR 汇合与互斥语义。图形数据由 `scripts/quest_data.py` 从权威 SQLite 快照派生到 `static/generated/quests-*/graph.json`；国内构建不在任务目录展示该入口。
+
 ## 构建和部署
 
 | 目标 | 入口 | 输出 |

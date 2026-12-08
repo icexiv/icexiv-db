@@ -113,14 +113,22 @@ CREATE TABLE quests (
   target INTEGER NOT NULL DEFAULT 0,
   beast INTEGER NOT NULL DEFAULT 0,
   festival INTEGER NOT NULL DEFAULT 0,
+  redo_chapter INTEGER NOT NULL DEFAULT 0,
   prev_join INTEGER NOT NULL DEFAULT 0,
   series_slug TEXT NOT NULL,
   series_index INTEGER NOT NULL DEFAULT 0,
   series_total INTEGER NOT NULL DEFAULT 1,
   rewards_json TEXT NOT NULL,
-  steps_json TEXT NOT NULL
+  steps_json TEXT NOT NULL,
+  todos_json TEXT NOT NULL DEFAULT '[]',
+  requirements_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX idx_quests_series ON quests(series_slug, series_index);
+
+CREATE TABLE quest_dialogues (
+  quest_id INTEGER PRIMARY KEY,
+  lines_json TEXT NOT NULL
+);
 
 CREATE TABLE quest_links (
   quest_id INTEGER NOT NULL,
@@ -137,6 +145,30 @@ CREATE TABLE quest_series (
   section TEXT NOT NULL,
   total INTEGER NOT NULL
 ) WITHOUT ROWID;
+
+CREATE TABLE duties (
+  id INTEGER PRIMARY KEY,
+  content_id INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL,
+  content_type INTEGER NOT NULL DEFAULT 0,
+  type_name TEXT NOT NULL DEFAULT '',
+  expansion INTEGER NOT NULL DEFAULT 0,
+  level_req INTEGER NOT NULL DEFAULT 0,
+  level_sync INTEGER NOT NULL DEFAULT 0,
+  ilvl_req INTEGER NOT NULL DEFAULT 0,
+  ilvl_sync INTEGER NOT NULL DEFAULT 0,
+  image INTEGER NOT NULL DEFAULT 0,
+  req_duty_id INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE quest_duties (
+  quest_id INTEGER NOT NULL,
+  duty_id INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  pos INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (quest_id, duty_id, role)
+) WITHOUT ROWID;
+CREATE INDEX idx_quest_duties_duty ON quest_duties(duty_id, role, quest_id);
 
 CREATE TABLE item_routes (
   item_id INTEGER PRIMARY KEY,
@@ -354,6 +386,22 @@ class IcexivDbWriter:
         self.write_lookup("expansions", quests_doc.get("expansions", {}))
         self.write_lookup("beast_tribes", quests_doc.get("beastTribes", {}))
         self.write_lookup("festivals", quests_doc.get("festivals", {}))
+        for doc_key, lookup_kind in (
+            ("classJobs", "class_jobs"),
+            ("grandCompanies", "grand_companies"),
+            ("gcRanks", "gc_ranks"),
+            ("beastRanks", "beast_ranks"),
+            ("mounts", "mounts"),
+            ("rewardOthers", "quest_reward_others"),
+            ("emotes", "emotes"),
+            ("actions", "actions"),
+            ("generalActions", "general_actions"),
+            ("instances", "instances"),
+            ("redoChapters", "quest_redo_chapters"),
+            ("scenarioTree", "quest_scenario_tree"),
+        ):
+            if quests_doc.get(doc_key):
+                self.write_lookup(lookup_kind, quests_doc[doc_key])
         self.set_meta("quest_source_json", compact_json(quests_doc.get("source", {})))
 
         by_id = {q["id"]: q for q in quests}
@@ -367,6 +415,7 @@ class IcexivDbWriter:
             cat = categories.get(str(cat_id)) if genre else categories.get(str(q.get("category") or 0))
             sec = section_of(cat)
             prev_valid = [pid for pid in q.get("prev", []) if pid in by_id]
+            add_prev_valid = [pid for pid in q.get("addPrev", []) if pid in by_id and pid not in prev_valid]
             lock_valid = [lid for lid in q.get("lock", []) if lid in by_id]
             series_slug = f"g{genre_id}" if (genre_id and str(genre_id) in genres) else f"c{cat_id}"
             item = {
@@ -376,6 +425,7 @@ class IcexivDbWriter:
                 "_genre_name": genre["name"] if genre else "未分类",
                 "_section": sec,
                 "_prev": prev_valid,
+                "_add_prev": add_prev_valid,
                 "_lock": lock_valid,
                 "_series_slug": series_slug,
             }
@@ -404,15 +454,15 @@ class IcexivDbWriter:
             INSERT INTO quests (
               id, story_rank, name, level, level2, expansion, section,
               category, genre, place, sort, event_icon, icon, repeatable,
-              issuer, target, beast, festival, prev_join,
+              issuer, target, beast, festival, redo_chapter, prev_join,
               series_slug, series_index, series_total,
-              rewards_json, steps_json
+              rewards_json, steps_json, todos_json, requirements_json
             ) VALUES (
               ?, ?, ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?, ?, ?,
-              ?, ?, ?, ?, ?,
+              ?, ?, ?, ?, ?, ?,
               ?, ?, ?,
-              ?, ?
+              ?, ?, ?, ?
             )
             """,
             (
@@ -435,16 +485,30 @@ class IcexivDbWriter:
                     int(r.get("target") or 0),
                     int(r.get("beast") or 0),
                     int(r.get("festival") or 0),
+                    int(r.get("redoChapter") or 0),
                     int(r.get("prevJoin") or 0),
                     r["_series_slug"],
                     int(r["_series_index"]),
                     int(r["_series_total"]),
                     compact_json(r.get("rewards", {})),
                     compact_json(r.get("steps", [])),
+                    compact_json(r.get("todos", [])),
+                    compact_json(r.get("requirements", {})),
                 )
                 for r in enriched
             ),
         )
+
+        dialogue_rows = [
+            (int(r["id"]), compact_json(r["dialogues"]))
+            for r in enriched
+            if r.get("dialogues")
+        ]
+        if dialogue_rows:
+            self._conn.executemany(
+                "INSERT INTO quest_dialogues (quest_id, lines_json) VALUES (?, ?)",
+                dialogue_rows,
+            )
 
         link_rows: list[tuple[int, str, int, int]] = []
         relation_rows: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]] = []
@@ -452,6 +516,8 @@ class IcexivDbWriter:
             qid = int(r["id"])
             for pos, pid in enumerate(r["_prev"]):
                 link_rows.append((qid, "prev", pos, int(pid)))
+            for pos, aid in enumerate(r["_add_prev"]):
+                link_rows.append((qid, "add_prev", pos, int(aid)))
             for pos, lid in enumerate(r["_lock"]):
                 link_rows.append((qid, "lock", pos, int(lid)))
             for pos, rew in enumerate(r.get("itemRewards", [])):
@@ -489,6 +555,41 @@ class IcexivDbWriter:
             "INSERT INTO quest_series (slug, name, section, total) VALUES (?, ?, ?, ?)",
             series_rows,
         )
+
+        duty_rows = quests_doc.get("duties", [])
+        if duty_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO duties (
+                  id, content_id, name, content_type, type_name,
+                  expansion, level_req, level_sync, ilvl_req, ilvl_sync, image, req_duty_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(d["id"]),
+                        int(d.get("contentId") or 0),
+                        d["name"],
+                        int(d.get("contentType") or 0),
+                        d.get("typeName") or "",
+                        int(d.get("expansion") or 0),
+                        int(d.get("levelReq") or 0),
+                        int(d.get("levelSync") or 0),
+                        int(d.get("ilvlReq") or 0),
+                        int(d.get("ilvlSync") or 0),
+                        int(d.get("image") or 0),
+                        int(d.get("reqDutyId") or 0),
+                    )
+                    for d in duty_rows
+                ),
+            )
+
+        quest_duty_rows = quests_doc.get("questDuties", [])
+        if quest_duty_rows:
+            self._conn.executemany(
+                "INSERT INTO quest_duties (quest_id, duty_id, role, pos) VALUES (?, ?, ?, ?)",
+                quest_duty_rows,
+            )
 
     def commit(self) -> Path:
         self._conn.commit()

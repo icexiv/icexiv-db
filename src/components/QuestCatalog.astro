@@ -1,8 +1,10 @@
 ---
 import Catalog from './Catalog.astro';
+import { siteUrl } from '../lib/urls';
 import '../styles/quest.css';
 interface Props { page?: number }
 ---
 <Catalog section="quests" {...Astro.props}>
+  {!__DOMESTIC__ && <p class="quest-lab-link"><a href={siteUrl('labs/quest-atlas.html')}>任务星图 · 本地实验</a></p>}
   <script>import '../client/quest-catalog.js';</script>
 </Catalog>

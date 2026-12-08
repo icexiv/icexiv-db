@@ -24,6 +24,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
       locals.rewritten = true;
       return context.rewrite('/quests');
     }
+    if (pathname === '/labs/quest-atlas.html') {
+      locals.rewritten = true;
+      return context.rewrite('/labs/quest-atlas');
+    }
 
     // Redirect clean / suffixless paths to their canonical .html URLs (preserving query string).
     if (pathname === '/items' || pathname === '/items/' || pathname === '/items/page/1' || pathname === '/items/page/1.html') {
@@ -34,6 +38,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
     if ((pathname === '/updates' || pathname === '/updates/') && latestChangelog) {
       return context.redirect(latestChangelog.url + search, 301);
+    }
+    if (pathname === '/labs/quest-atlas' || pathname === '/labs/quest-atlas/') {
+      return context.redirect('/labs/quest-atlas.html' + search, 301);
     }
 
     let match: RegExpMatchArray | null;

@@ -97,8 +97,10 @@ const QUEST_ROLE_LABEL: Record<string, string> = {
   optional: '可选奖励',
   class_job: '职业奖励',
   beast_rank: '声望分档',
+  catalyst: '水晶奖励',
   turn_in: '任务交纳',
   class_job_required: '职业交纳',
+  script_turn_in: '任务交纳',
 };
 
 export function formatQuestItemMeta(

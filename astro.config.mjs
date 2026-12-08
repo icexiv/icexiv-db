@@ -41,7 +41,9 @@ export default defineConfig({
   outDir: `./dist/${target}`,
   build: { format: 'preserve', inlineStylesheets: 'never' },
   vite: {
-    ssr: { noExternal: true },
+    // Vite 8's module runner cannot evaluate every CommonJS dependency when
+    // noExternal is forced. Let Node load SSR dependencies instead.
+    ssr: { noExternal: [] },
     server: {
       watch: {
         ignored: ['cdn/assets', 'target', 'dist', 'notist-output', 'content/.data', 'static/generated']

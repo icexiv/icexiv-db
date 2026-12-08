@@ -268,3 +268,189 @@ class DbDataTests(unittest.TestCase):
                 self.assertEqual(links, [(67749, "prev", 65810)])
             finally:
                 conn.close()
+
+    def test_quest_todos_script_turnins_coords_requirements_and_unlocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_dir = Path(tmp)
+            out = csv_dir / "data"
+            _write_csv(csv_dir / "Item.csv", ["#", "Name", "ItemUICategory"], [
+                [4, "风之碎晶", 59],
+                [21, "双蛇党军票", 61],
+                [28, "亚拉戈诗学神典石", 61],
+                [5498, "枫树树汁", 45],
+            ])
+            _write_csv(csv_dir / "JournalCategory.csv", ["#", "Name", "", "", "DataType"], [[1, "职业", 0, 0, 6]])
+            _write_csv(csv_dir / "JournalGenre.csv", ["#", "Icon", "JournalCategory", "", "Name"], [[1, 10, 1, 0, "园艺工任务"]])
+            _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [[53, "格里达尼亚旧街"]])
+            _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular"], [[1000815, "西塞莉"]])
+            # Simulate CN shifted BeastTribe.csv (col 11 is DisplayOrder digit, col 12 is Name)
+            _write_csv(csv_dir / "BeastTribe.csv",
+                       ["#", "", "", "", "", "", "", "", "", "", "", "Name", "Adjective"],
+                       [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "1", "蜥蜴人族：灰党"]])
+            _write_csv(csv_dir / "Festival.csv", ["#", "Name"], [[0, ""]])
+            _write_csv(csv_dir / "ClassJob.csv", ["#", "Name"], [[17, "园艺工"], [5, "弓箭手"]])
+            _write_csv(csv_dir / "GrandCompany.csv", ["#", "Name"], [[2, "双蛇党"]])
+            _write_csv(csv_dir / "GCRankGridaniaMaleText.csv", ["#", "Singular"], [[4, "牙兵长"]])
+            _write_csv(csv_dir / "BeastReputationRank.csv", ["#", "RequiredReputation", "Name"], [[3, 510, "友好"]])
+            _write_csv(csv_dir / "QuestRewardOther.csv", ["#", "Icon", "Name"], [[2, 60033, "风脉泉"], [9, 26113, "？？？？"]])
+            _write_csv(csv_dir / "Emote.csv", ["#", "Name"], [[1, "惊讶"]])
+            _write_csv(csv_dir / "Action.csv", ["#", "Name"], [[215, "采伐"]])
+            _write_csv(csv_dir / "GeneralAction.csv", ["#", "Name"], [[12, "魔晶石镶嵌"]])
+            _write_csv(csv_dir / "ContentFinderCondition.csv",
+                       ["#", "ShortCode", "TerritoryType", "ContentLinkType", "Content", *([""] * 10), "UnlockQuest", *([""] * 28), "Name"],
+                       [
+                           [4, "sastasha", 1, 1, 4, *([0] * 10), 0, *([0] * 28), "天然要害沙斯塔夏溶洞"],
+                           [99, "palace", 2, 2, 10, *([0] * 10), 65540, *([0] * 28), "死者宫殿"],
+                       ])
+            _write_csv(csv_dir / "ParamGrow.csv",
+                       ["#", "", "", "", "ScaledQuestXP", "", "", "", "QuestExpModifier"],
+                       [[1, 0, 0, 0, 50, 0, 0, 0, 2], [59, 0, 0, 0, 345, 0, 0, 0, 39]])
+            _write_csv(csv_dir / "MountSpeed.csv", ["#", "Quest"], [[1, 65540]])
+            _write_csv(csv_dir / "TerritoryType.csv",
+                       ["#", *([""] * 4), "PlaceName", *([""] * 28), "MountSpeed"],
+                       [[1, *([0] * 4), 53, *([0] * 28), 1]])
+            _write_csv(csv_dir / "GilShop.csv", ["#", "Name", "", "Quest"], [[1, "幻化专用商店", 0, 65540]])
+            _write_csv(csv_dir / "SatisfactionNpc.csv", ["#", "Npc"], [[1, 1000815]])
+            _write_csv(csv_dir / "Mount.csv", ["#", "Singular"], [[6, "魔导装甲"]])
+            _write_csv(csv_dir / "TomestonesItem.csv", ["#", "Item", "", "Tomestones"], [[3, 28, 6, 1]])
+            _write_csv(csv_dir / "Map.csv",
+                       ["#", "", "", "", "", "", "", "", "SizeFactor", "Offset{X}", "Offset{Y}", "", "PlaceName"],
+                       [[3, 0, 0, 0, 0, 0, 0, 0, 200, 0, 0, 0, 53]])
+            _write_csv(csv_dir / "Level.csv",
+                       ["#", "X", "Y", "Z", "", "", "", "", "Map"],
+                       [[100, -234.0, 0.0, -175.0, 0, 0, 0, 0, 3]])
+
+            q_text_dir = csv_dir / "quest" / "000"
+            q_text_dir.mkdir(parents=True)
+            _write_csv(q_text_dir / "ClsBot004_00004.csv", ["#", "key", "value"], [
+                [0, "TEXT_CLSBOT004_00004_SEQ_00", "园艺工行会的西塞莉正在为某事发愁。"],
+                [1, "TEXT_CLSBOT004_00004_SEQ_01", "空"],
+                [2, "TEXT_CLSBOT004_00004_SEQ_02", "空栏"],
+                [3, "TEXT_CLSBOT004_00004_TODO_00", "采伐<Sheet(Item,5498,0)/>"],
+                [4, "TEXT_CLSBOT004_00004_TODO_01", "将<Sheet(Item,5498,0)/>交给西塞莉"],
+                [5, "TEXT_CLSBOT004_00004_TODO_02", "空"],
+                [6, "TEXT_CLSBOT004_00004_TODO_03", "空栏"],
+                [7, "TEXT_CLSBOT004_00004_CECILY_100_000", "欢迎光临，<If(PlayerParameter(4))>小姐<Else/>先生</If>！"],
+                [8, "TEXT_CLSBOT004_00004_CECILY_100_001", "(CUT)"],
+            ])
+
+            q_cols = [
+                "#", "Name", "Expansion", "ClassJobCategory[0]", "ClassJobLevel[0]", "ClassJobLevel[1]",
+                "PreviousQuestJoin", "QuestLockJoin", "ClassJob{Unlock}", "GrandCompany", "GrandCompanyRank",
+                "Bell{Start}", "Bell{End}", "SatisfactionNpc", "SatisfactionLevel", "Mount{Required}", "IsHouseRequired",
+                "Issuer{Start}", "Issuer{Location}", "Target{End}",
+                "IsRepeatable", "RepeatIntervalType", "Type", "Festival", "FestivalBegin", "FestivalEnd",
+                "BeastTribe", "BeastReputationRank", "QuestClassJobSupply",
+                "Level{Max}", "ClassJob{Required}", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
+                "CurrencyReward", "CurrencyRewardCount",
+                "ItemRewardType", "Emote{Reward}", "Action{Reward}", "Other{Reward}",
+                "InstanceContent{Unlock}", "ReputationReward", "Tomestone{Reward}", "TomestoneCount{Reward}",
+                "PlaceName", "JournalGenre", "Icon", "EventIconType", "SortKey", "HideOfferIcon",
+                *(f"PreviousQuest[{i}]" for i in range(4)),
+                *(f"QuestLock[{i}]" for i in range(2)),
+                *(f"InstanceContent[{i}]" for i in range(3)),
+                *(f"Item{{Reward}}[{i}]" for i in range(7)),
+                *(f"ItemCount{{Reward}}[{i}]" for i in range(7)),
+                *(f"Item{{Catalyst}}[{i}]" for i in range(3)),
+                *(f"ItemCount{{Catalyst}}[{i}]" for i in range(3)),
+                *(f"OptionalItem{{Reward}}[{i}]" for i in range(5)),
+                *(f"OptionalItemCount{{Reward}}[{i}]" for i in range(5)),
+                *(f"OptionalItemIsHQ{{Reward}}[{i}]" for i in range(5)),
+                *(f"GeneralAction{{Reward}}[{i}]" for i in range(2)),
+                "Script{Instruction}[0]", "Script{Arg}[0]",
+                "ToDoQty[0]", "ToDoQty[1]",
+                "ToDoLocation[0][0]", "ToDoLocation[1][0]",
+            ]
+            vals = {c: 0 for c in q_cols}
+            vals.update({
+                "#": 65540, "Name": "带上笑容", "ClassJobCategory[0]": 18, "ClassJobLevel[0]": 1,
+                "ClassJob{Unlock}": 5, "GrandCompany": 2, "GrandCompanyRank": 4,
+                "Bell{Start}": 1800, "Bell{End}": 600,
+                "SatisfactionNpc": 1, "SatisfactionLevel": 4, "Mount{Required}": 6, "IsHouseRequired": "True",
+                "Issuer{Start}": 1000815, "Issuer{Location}": 100, "Target{End}": 1000815,
+                "IsRepeatable": "True", "RepeatIntervalType": 1,
+                "BeastTribe": 1, "BeastReputationRank": 3,
+                "Level{Max}": 59, "ClassJob{Required}": 17, "ExpFactor": 400,
+                "CurrencyReward": 21, "CurrencyRewardCount": 300,
+                "ItemRewardType": 1, "Item{Catalyst}[0]": 4, "ItemCount{Catalyst}[0]": 10,
+                "Emote{Reward}": 1, "Action{Reward}": 215, "Other{Reward}": 2,
+                "GeneralAction{Reward}[0]": 12, "InstanceContent{Unlock}": 4,
+                "ReputationReward": 60, "Tomestone{Reward}": 1, "TomestoneCount{Reward}": 15,
+                "InstanceContent[0]": 4,
+                "PlaceName": 53, "JournalGenre": 1, "HideOfferIcon": "False",
+                **{f"OptionalItemIsHQ{{Reward}}[{i}]": "False" for i in range(5)},
+                "Script{Instruction}[0]": "RITEM0", "Script{Arg}[0]": 5498,
+                "ToDoQty[0]": 10, "ToDoQty[1]": 1,
+                "ToDoLocation[0][0]": 100, "ToDoLocation[1][0]": 0,
+            })
+            _write_csv(csv_dir / "Quest.csv", q_cols, [[vals[c] for c in q_cols]])
+
+            db_data.build(csv_dir, out)
+            conn = sqlite3.connect(out / "icexiv.sqlite")
+            try:
+                row = conn.execute(
+                    "SELECT rewards_json, todos_json, requirements_json FROM quests WHERE id = 65540"
+                ).fetchone()
+                rewards = json.loads(row[0])
+                todos = json.loads(row[1])
+                reqs = json.loads(row[2])
+
+                self.assertEqual(todos[0]["text"], "采伐「枫树树汁」")
+                self.assertEqual(todos[0]["qty"], 10)
+                self.assertEqual(todos[0]["loc"][0], 53)
+                self.assertEqual(todos[1], {"text": "将「枫树树汁」交给西塞莉", "qty": 1})
+                self.assertEqual(reqs["jobCategory"], 18)
+                self.assertEqual(reqs["jobRequired"], 17)
+                self.assertEqual(reqs["levelMax"], 59)
+                self.assertEqual(reqs["grandCompany"], 2)
+                self.assertEqual(reqs["grandCompanyRank"], 4)
+                self.assertEqual(reqs["beastRank"], 3)
+                self.assertEqual(reqs["instances"], [4])
+                self.assertEqual(reqs["repeatInterval"], 1)
+                self.assertEqual(reqs["bell"], [1800, 600])
+                self.assertEqual(reqs["satisfactionNpc"], 1000815)
+                self.assertEqual(reqs["satisfactionLevel"], 4)
+                self.assertEqual(reqs["mountRequired"], 6)
+                self.assertTrue(reqs["houseRequired"])
+                self.assertEqual(reqs["issuerCoord"][0], 53)
+
+                self.assertEqual(rewards["expValue"], 400)
+                self.assertEqual(rewards["expMaxValue"], 53820)
+                self.assertEqual(rewards["dutyUnlocks"], ["死者宫殿"])
+                self.assertEqual(rewards["mountSpeedZones"], [53])
+                self.assertEqual(rewards["shopUnlocks"], ["幻化专用商店"])
+                self.assertEqual(rewards["emote"], 1)
+                self.assertEqual(rewards["action"], 215)
+                self.assertEqual(rewards["other"], 2)
+                self.assertEqual(rewards["generalActions"], [12])
+                self.assertEqual(rewards["instanceUnlock"], 4)
+                self.assertEqual(rewards["classJobUnlock"], 5)
+                self.assertEqual(rewards["reputation"], 60)
+                self.assertEqual(rewards["currency"], 21)
+                self.assertEqual(rewards["currencyCount"], 300)
+                self.assertEqual(rewards["tomestone"], 28)
+                self.assertEqual(rewards["tomestoneCount"], 15)
+
+                dlg = json.loads(conn.execute("SELECT lines_json FROM quest_dialogues WHERE quest_id = 65540").fetchone()[0])
+                self.assertEqual(dlg, [["CECILY", "欢迎光临，小姐/先生！"]])
+                gc_rank = json.loads(conn.execute("SELECT value_json FROM lookups WHERE kind = 'gc_ranks' AND id = '2:4'").fetchone()[0])
+                self.assertEqual(gc_rank, "牙兵长")
+
+                duties = conn.execute("SELECT id, name FROM duties ORDER BY id").fetchall()
+                self.assertIn((4, "天然要害沙斯塔夏溶洞"), duties)
+                self.assertIn((99, "死者宫殿"), duties)
+                q_duties = conn.execute("SELECT quest_id, duty_id, role FROM quest_duties ORDER BY duty_id, role").fetchall()
+                self.assertIn((65540, 4, "unlock"), q_duties)
+                self.assertIn((65540, 4, "require_clear"), q_duties)
+                self.assertIn((65540, 99, "unlock"), q_duties)
+
+                rels = conn.execute(
+                    "SELECT direction, role, item_id, qty FROM item_relations WHERE kind = 'quest' AND target_id = 65540"
+                ).fetchall()
+                self.assertIn(("source", "catalyst", 4, 10), rels)
+                self.assertIn(("use", "script_turn_in", 5498, 0), rels)
+
+                tribe = json.loads(conn.execute("SELECT value_json FROM lookups WHERE kind = 'beast_tribes' AND id = '1'").fetchone()[0])
+                self.assertEqual(tribe, "蜥蜴人族：灰党")
+            finally:
+                conn.close()

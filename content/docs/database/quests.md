@@ -26,12 +26,15 @@ CREATE TABLE quests (
   target INTEGER NOT NULL DEFAULT 0,
   beast INTEGER NOT NULL DEFAULT 0,
   festival INTEGER NOT NULL DEFAULT 0,
+  redo_chapter INTEGER NOT NULL DEFAULT 0,
   prev_join INTEGER NOT NULL DEFAULT 0,
   series_slug TEXT NOT NULL,
   series_index INTEGER NOT NULL DEFAULT 0,
   series_total INTEGER NOT NULL DEFAULT 1,
   rewards_json TEXT NOT NULL,
-  steps_json TEXT NOT NULL
+  steps_json TEXT NOT NULL,
+  todos_json TEXT NOT NULL DEFAULT '[]',
+  requirements_json TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE INDEX idx_quests_series ON quests(series_slug, series_index);
@@ -55,11 +58,14 @@ CREATE INDEX idx_quests_series ON quests(series_slug, series_index);
 | `repeatable` | `INTEGER` | `Quest.IsRepeatable` | 是否可重复（`0`/`1`） |
 | `issuer` / `target` | `INTEGER` | `lookups(kind='npcs')` | 起始 NPC 与目标 NPC ID |
 | `beast` / `festival` | `INTEGER` | `lookups(kind='beast_tribes' / 'festivals')` | 关联友好部族与季节活动 ID |
+| `redo_chapter` | `INTEGER` | `lookups(kind='quest_redo_chapters')` | 所属官方昔日重现章节 ID（`QuestChapter.csv` + `QuestRedoChapterUI.csv`） |
 | `prev_join` | `INTEGER` | `Quest.PreviousQuestJoin` | 多前置任务逻辑（`2` 表示任一满足 `or`，否则需全部满足 `and`） |
 | `series_slug` | `TEXT` | 关联 [`quest_series.slug`](quest_series.md) | 所属系列标识（如 `g1`、`c0`） |
 | `series_index` / `series_total` | `INTEGER` | 派生 | 在所属系列中的 0 基位次与总任务数 |
-| `rewards_json` | `TEXT` | JSON 对象 | 非物品奖励：`{"gil":753,"exp":...,"emote":0,"action":0,"other":0}`（物品奖励与交纳见 [`item_relations`](item_relations.md)） |
-| `steps_json` | `TEXT` | JSON 数组 `[str, ...]` | 任务摘要（索引 `0`）与分步流程日志（索引 `1..`） |
+| `rewards_json` | `TEXT` | JSON 对象 | 非物品/解锁奖励：`gil`、`exp`（原始系数）、`expValue` / `expMaxValue`（结合 `ParamGrow.csv` 按 `floor(ExpFactor * ScaledQuestXP * QuestExpModifier / 100)` 换算的真实经验值及动态等级同步上限）、`emote`、`action`、`other`（`QuestRewardOther` ID，已过滤占位项），以及按需写入的 `generalActions`、`instanceUnlock`、`dutyUnlocks`（`ContentFinderCondition.UnlockQuest` 反向归集）、`mountSpeedZones`（`MountSpeed.csv` + `TerritoryType.csv` 坐骑提速地区）、`shopUnlocks`（`GilShop.Quest` 解锁商店）、`classJobUnlock`、`reputation`、`currency`/`currencyCount`、`tomestone`/`tomestoneCount`（由 `TomestonesItem.csv` 映射到物品 ID）；装备/道具/碎晶奖励与交纳见 [`item_relations`](item_relations.md) |
+| `steps_json` | `TEXT` | JSON 数组 `[str, ...]` | `quest/*/*.csv` 中的 `SEQ_00..23` 任务摘要（索引 `0`）与分步流程日志（索引 `1..`）；已解析 `<Sheet(Item/ItemHQ/ItemMP/EventItem/EObj/BNpcName,...)/>` 与 `<If(...)>` 引用，并过滤 `"无"` / `"空"` / `"空栏"` 等占位项 |
+| `todos_json` | `TEXT` | JSON 数组 `[{"text": str, "qty": int, "loc"?: [placeId, x, y]}, ...]` | `quest/*/*.csv` 中的 `TODO_00..23` 完成目标清单（同样已解析文本引用并过滤占位项），按索引配对国服 `Quest.csv` 偏移 `+128` 后的 `ToDoQty[0..23]` 数量与 `ToDoLocation[0..23][0]` 地图坐标 |
+| `requirements_json` | `TEXT` | JSON 对象 | 结构化接取条件与坐标（仅写入非默认值）：`jobCategory`（`ClassJobCategory[0] > 1`）、`jobRequired`、`levelMax`、`grandCompany`、`grandCompanyRank`、`beastRank`、`instances`（前置副本 ID 列表）、`repeatInterval`（`1` 每日/`2` 每周）、`bell`（`[start, end]` 艾欧泽亚时间）、`satisfactionNpc` / `satisfactionLevel`（老主顾 NPC 与信赖等级）、`mountRequired`（前置坐骑 ID）、`houseRequired`（需拥有房屋）、`deliveryQuest`（莫古力邮差前置任务 ID）、`issuerCoord`（`[placeId, x, y]`，由 `Issuer{Location}` 经 `Level.csv` 与 `Map.csv` 换算） |
 
 ## 常见查询
 

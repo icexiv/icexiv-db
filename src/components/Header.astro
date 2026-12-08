@@ -2,18 +2,29 @@
 import { items, quests } from '../lib/data';
 import ChangelogDialog from './ChangelogDialog.astro';
 import { catalogUrl, siteRoot, siteUrl, type SiteSection } from '../lib/urls';
-interface Props { section?: SiteSection }
-const { section } = Astro.props;
+interface Props { section?: SiteSection; path?: string }
+const { section, path = '' } = Astro.props;
 const isQuest = section === 'quests';
-const noun = isQuest ? '任务' : '物品';
+const isDocs = path.startsWith('docs/');
+const sectionLabel = section === 'items'
+  ? '物品图鉴'
+  : isQuest
+    ? '任务图鉴'
+    : section === 'updates'
+      ? '更新日志'
+      : isDocs
+        ? '技术文档'
+        : '';
 const revision = __REVISION__;
 ---
 <a class="skip-link" href="#page-content">跳到正文</a>
+
+<!-- Full-Width 52px App Top Bar (spans full viewport above left rail, preserving IceXIV | DB brand lockup) -->
 <header class="site-header">
   <div class="header-inner">
     <div class="header-brands">
       <a class="network-brand" href="https://icexiv.github.io/" aria-label="IceXIV 首页">
-        <svg width="26" height="28" viewBox="0 0 30 32" aria-hidden="true">
+        <svg width="24" height="26" viewBox="0 0 30 32" aria-hidden="true">
           <path d="M15 1 27.5 8.2 15 15.4 2.5 8.2Z" fill="#9dc8ea"/>
           <path d="m2.5 10.7 11 6.35v13L2.5 23.7Z" fill="#4a85bb"/>
           <path d="m16.5 17.05 11-6.35v13l-11 6.35Z" fill="#76acd5"/>
@@ -21,21 +32,32 @@ const revision = __REVISION__;
         </svg><span>IceXIV</span>
       </a>
       <span class="brand-divider" aria-hidden="true"></span>
-      <a class="brand" href={siteUrl('index.html')} aria-label="IceXIV DB 首页"><img src={siteUrl('logo.png')} width="32" height="32" alt=""/>DB</a>
+      <a class="brand" href={siteUrl('index.html')} aria-label="IceXIV DB 首页">
+        <img src={siteUrl('logo.png')} width="28" height="28" alt=""/>
+        <span>DB</span>
+      </a>
+      {sectionLabel && (
+        <>
+          <span class="brand-slash" aria-hidden="true">/</span>
+          <span class="header-section-label">{sectionLabel}</span>
+        </>
+      )}
     </div>
-    <nav class="primary-nav" aria-label="主导航">
-      <a href={catalogUrl('items')} aria-current={section === 'items' ? 'location' : undefined}>物品</a>
-      <a href={catalogUrl('quests')} aria-current={isQuest ? 'location' : undefined}>任务</a>
-    </nav>
     <form id="item-lookup" role="search" action={catalogUrl(isQuest ? 'quests' : 'items')}
-      data-kind={isQuest ? 'quest' : 'item'} data-assets={siteRoot} data-index={siteUrl(`${(isQuest ? quests : items).assetPath}/index.json`)}>
+      data-section={section || 'items'}
+      data-assets={siteRoot}
+      data-items-url={catalogUrl('items')}
+      data-quests-url={catalogUrl('quests')}
+      data-items-index={siteUrl(`${items.assetPath}/index.json`)}
+      data-quests-index={siteUrl(`${quests.assetPath}/index.json`)}
+      data-quests-graph={siteUrl(`${quests.assetPath}/graph.json`)}>
       <label class="lookup-entry">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
         <input type="search" id="lookup-query" name="q" autocomplete="off" aria-keyshortcuts="Control+k Meta+k"
-          aria-label={`搜索全部${noun}`} placeholder={`搜索${noun}名称或 ID`}/>
+          aria-label="搜索全站物品、任务或副本" placeholder="搜索全站物品、任务或副本"/>
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>
-      <div id="lookup-results" aria-label="搜索建议" hidden></div>
+      <div id="lookup-results" aria-label="全站搜索建议" hidden></div>
     </form>
     <div class="header-actions">
       <ChangelogDialog/>
@@ -52,4 +74,27 @@ const revision = __REVISION__;
     </div>
   </div>
 </header>
+
+<!-- Fixed 64px Left App Rail below Top Bar (desktop) / Compact Nav Strip (mobile) -->
+<aside class="site-rail" aria-label="站点导航栏">
+  <nav class="primary-nav" aria-label="主导航">
+    <a href={catalogUrl('items')} aria-current={section === 'items' ? 'location' : undefined} title="物品图鉴">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/>
+        <path d="M4 7.5 12 12l8-4.5M12 12v9"/>
+      </svg>
+      <span>物品</span>
+    </a>
+    <a href={catalogUrl('quests')} aria-current={isQuest ? 'location' : undefined} title="任务星图与目录">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="5" r="2.2"/>
+        <circle cx="5.5" cy="12" r="2.2"/>
+        <circle cx="18.5" cy="12" r="2.2"/>
+        <circle cx="12" cy="19" r="2.2"/>
+        <path d="M10.4 6.6 7.1 10.4M13.6 6.6l3.3 3.8M7.1 13.6l3.3 3.8M16.9 13.6l-3.3 3.8"/>
+      </svg>
+      <span>任务</span>
+    </a>
+  </nav>
+</aside>
 <script>import '../client/lookup.js';</script>

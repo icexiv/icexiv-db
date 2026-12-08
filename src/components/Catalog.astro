@@ -12,14 +12,65 @@ if (!data) throw new Error(`Invalid catalog page ${section}/${page}`);
 const title = isItem ? '物品图鉴' : '任务图鉴';
 const prefix = isItem ? 'catalog' : 'quest-catalog';
 const path = home ? 'index.html' : `${section}/${page === 1 ? 'index' : `page/${page}`}.html`;
+const indexUrl = siteUrl(`${info.assetPath}/index.json`);
+const filtersUrl = siteUrl(`${info.assetPath}/filters.json`);
+const bootTabs = ['全部物品', '装备', '素材', '食药', '家具/庭具', '解锁'];
+const bootCards = Array.from({ length: 35 });
 ---
 <Site {title} {section} {path} description={home ? '浏览最终幻想 XIV 国服物品，按类型、职业和部位检索装备与素材。' : undefined}>
+  <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>
+  <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>
   <div class="catalog-intro"><div><h1>{title}</h1><p class="source-note">{isItem
     ? `国服物品目录 · ${info.count} 件收录`
     : `国服任务目录 · ${info.count} 条 · ${quests.source.textCount} 条含任务流程`}</p></div></div>
-  <main id={`${prefix}-page`} data-asset-root={siteRoot} data-index-url={siteUrl(`${info.assetPath}/index.json`)}
-    data-filters-url={siteUrl(`${info.assetPath}/filters.json`)} data-detail-base={siteUrl(`${section}/`)}
+  <main id={`${prefix}-page`} data-asset-root={siteRoot} data-index-url={indexUrl}
+    data-filters-url={filtersUrl} data-detail-base={siteUrl(`${section}/`)}
     data-catalog-url={catalogUrl(section)} data-page-size={info.pageSize}>
+    {isItem && (
+      <div class="catalog-boot-chrome" aria-hidden="true">
+        <div class="catalog-tabs-bar">
+          <div class="view-tabs">
+            {bootTabs.map((label, i) => (
+              <span class={i === 0 ? 'boot-tab is-active' : 'boot-tab'}>{label}</span>
+            ))}
+          </div>
+          <div class="catalog-tabs-actions">
+            <span class="boot-count">共 <strong>{info.count.toLocaleString('zh-CN')}</strong> 件</span>
+            <span class="catalog-filter-toggle" aria-expanded="true"><span>收起筛选</span></span>
+            <div class="layout-switch catalog-layout-switch">
+              <span class="boot-mode is-active">卡片</span>
+              <span class="boot-mode">列表</span>
+            </div>
+          </div>
+        </div>
+        <div class="filter-box">
+          <div class="filters">
+            <span class="boot-field"><span>名称或 ID</span><span class="boot-control">筛选当前结果</span></span>
+            <span class="boot-field"><span>物品类型</span><span class="boot-control">不限</span></span>
+            <span class="boot-field"><span>首次收录版本</span><span class="boot-control">不限</span></span>
+            <span class="boot-switch">可交易</span>
+            <span class="boot-switch">可合成</span>
+          </div>
+        </div>
+        <div class="results-toolbar">
+          <span class="boot-pill">按照套装分组</span>
+          <span class="boot-pill">按照版本分组</span>
+          <span class="boot-sort">排序 <span class="boot-pill">版本 · 从新到旧</span></span>
+        </div>
+        <ul class="item-grid catalog-boot-grid">
+          {bootCards.map(() => (
+            <li class="catalog-boot-card">
+              <span class="catalog-boot-icon"></span>
+              <span class="catalog-boot-lines">
+                <i style="width:42%"></i>
+                <i style="width:74%"></i>
+                <i style="width:55%"></i>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
     <div id={prefix}>
       <p id={`${prefix}-status`}>每页 {info.pageSize} {isItem ? '件' : '个任务'} · {data.label}</p>
       <div class="table-scroll"><table>
