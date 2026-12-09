@@ -525,3 +525,37 @@ test('icexiv-viewport exposes roll, sceneEnvironment, camerachange, and screensh
     globalThis.CustomEvent = prevEvent;
   }
 });
+
+test('extractFatalWebGpuErrors flags ShaderModule and RenderPipeline uncapturedErrors and stays silent when healthy', async () => {
+  const {extractFatalWebGpuErrors} = await import('../src/client/preview-debug.js');
+
+  assert.equal(extractFatalWebGpuErrors(null).fatal, false);
+  assert.equal(extractFatalWebGpuErrors({gpu: {uncapturedErrors: []}}).fatal, false);
+  assert.equal(extractFatalWebGpuErrors({gpu: {uncapturedErrors: ['non-fatal texture warning']}}).fatal, false);
+
+  const shaderDiag = extractFatalWebGpuErrors({
+    gpu: {
+      uncapturedErrors: [
+        'Error while parsing WGSL: derivative builtin fwidth must only be called from uniform control flow\n - While validating [ShaderModuleDescriptor]',
+        '[Invalid RenderPipeline] is invalid.',
+      ],
+    },
+  });
+  assert.equal(shaderDiag.fatal, true);
+  assert.equal(shaderDiag.kind, 'shader');
+  assert.equal(shaderDiag.errors.length, 2);
+  assert.match(shaderDiag.headline, /着色器/);
+  assert.match(shaderDiag.detail, /WGSL/);
+
+  const pipelineDiag = extractFatalWebGpuErrors({
+    gpu: {
+      uncapturedErrors: [
+        '[Invalid RenderPipeline "pbr_main"] is invalid while encoding RenderPassEncoder.',
+      ],
+    },
+  });
+  assert.equal(pipelineDiag.fatal, true);
+  assert.equal(pipelineDiag.kind, 'pipeline');
+  assert.equal(pipelineDiag.errors.length, 1);
+  assert.match(pipelineDiag.headline, /渲染管线/);
+});

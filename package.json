@@ -13,11 +13,12 @@
     "preview": "bun ./node_modules/.bin/astro preview",
     "check": "bun ./node_modules/.bin/astro check",
     "test:unit": "bun test tests/*.test.cjs",
-    "test:browser": "bun ./node_modules/.bin/playwright test"
+    "test:browser": "bun ./node_modules/.bin/playwright test",
+    "test:webgpu": "TEST_WEBGPU=1 bun ./node_modules/.bin/playwright test"
   },
   "dependencies": {
     "@astrojs/node": "^11.1.15",
-    "@icexiv/renderer": "https://github.com/icexiv/icexiv-renderer/releases/download/v0.2.0/icexiv-renderer-web.tgz",
+    "@icexiv/renderer": "https://github.com/icexiv/icexiv-renderer/releases/download/v0.2.1/icexiv-renderer-web.tgz",
     "astro": "7.4.13"
   },
   "devDependencies": {

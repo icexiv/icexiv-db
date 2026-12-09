@@ -901,3 +901,41 @@ export async function submitIssueReport(submission, {
   }
   return body;
 }
+
+const FATAL_WEBGPU_ERROR_RE = /shadermodule|renderpipeline|computepipeline|createshadermodule|createrenderpipeline|wgsl|shader\s+compil|pipeline\s+is\s+invalid|invalid\s+(?:shader|render\s*pipeline|pipeline)/i;
+const SHADER_ERROR_RE = /shadermodule|createshadermodule|wgsl|shader\s+compil|invalid\s+shader/i;
+
+export function extractFatalWebGpuErrors(diagnostics) {
+  const rawErrors = Array.isArray(diagnostics?.gpu?.uncapturedErrors)
+    ? diagnostics.gpu.uncapturedErrors.map(e => String(e ?? '').trim()).filter(Boolean)
+    : [];
+  const errors = rawErrors.filter(msg => FATAL_WEBGPU_ERROR_RE.test(msg));
+  if (!errors.length) {
+    return {
+      fatal: false,
+      kind: null,
+      errors: [],
+      allUncapturedCount: rawErrors.length,
+      headline: '',
+      detail: '',
+      signature: '',
+    };
+  }
+  const hasShader = errors.some(msg => SHADER_ERROR_RE.test(msg));
+  const kind = hasShader ? 'shader' : 'pipeline';
+  const headline = hasShader
+    ? 'WebGPU 着色器编译异常，3D 模型可能无法正常显示。'
+    : 'WebGPU 渲染管线校验失败，3D 模型可能无法正常显示。';
+  const firstLine = errors[0].split(/\r?\n/, 1)[0].trim();
+  const detail = firstLine.length > 140 ? `${firstLine.slice(0, 139)}…` : firstLine;
+  const signature = `${errors.length}:${errors[0]}`;
+  return {
+    fatal: true,
+    kind,
+    errors,
+    allUncapturedCount: rawErrors.length,
+    headline,
+    detail,
+    signature,
+  };
+}

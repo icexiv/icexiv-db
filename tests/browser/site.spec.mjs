@@ -416,7 +416,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.0', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.1', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
@@ -427,6 +427,78 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
     after: 1,
     eventDetail: {id: 'msaa', value: 1},
   });
+});
+
+test('preview shell surfaces fatal WebGPU ShaderModule/RenderPipeline errors and stays silent when healthy', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!navigator.gpu) Object.defineProperty(navigator, 'gpu', { value: {} });
+  });
+  await page.route('https://cdn.icexiv.top/assets/**', route => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/model-sdk/icexiv-viewport.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `
+      if (!customElements.get('icexiv-viewport')) {
+        customElements.define('icexiv-viewport', class extends HTMLElement {
+          async getRenderCapabilities() { return { version: 1, settings: [] }; }
+          async getRenderSetting() { return null; }
+          async setRenderSetting() {}
+          getCamera() { return { yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0] }; }
+          getSceneEnvironment() { return { background: { mode: 'studio', color: '#252c31' }, lighting: { yaw: 0, key: 1, ambient: 1 } }; }
+          async loadScene() {
+            const detail = { selected: {}, warnings: [] };
+            this.dispatchEvent(new CustomEvent('scenechange', { detail }));
+            return detail;
+          }
+          async getDiagnostics() {
+            return {
+              loaded: true,
+              workerActive: true,
+              deviceLoss: null,
+              gpu: { uncapturedErrors: window.__mockGpuErrors ?? [] },
+              logs: [{ t: 12.3, level: 'error', source: 'worker', message: 'WGSL ShaderModule validation failed' }],
+            };
+          }
+        });
+      }
+      export {};
+    `,
+  }));
+  await page.route('**/model-sdk/icexiv-controls.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `if (!customElements.get('icexiv-controls')) customElements.define('icexiv-controls', class extends HTMLElement {}); export {};`,
+  }));
+
+  await page.goto('items/708.html');
+  const launch = page.getByRole('button', { name: '查看 3D 模型' });
+  await expect(launch).toBeVisible();
+
+  // Case 1: healthy WebGPU (uncapturedErrors = []) -> banner stays hidden
+  await page.evaluate(() => { window.__mockGpuErrors = []; });
+  await launch.click();
+  const shell = page.locator('icexiv-preview-shell');
+  await expect(shell).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(shell.locator('.gpu-error-banner')).toBeHidden();
+
+  // Case 2: ShaderModule/RenderPipeline uncaptured error -> explicit non-blocking banner appears
+  await page.evaluate(() => {
+    window.__mockGpuErrors = [
+      'Error while parsing WGSL: [ShaderModule] fwidth in non-uniform control flow',
+      '[Invalid RenderPipeline] is invalid',
+    ];
+    const vp = document.querySelector('icexiv-preview-shell').shadowRoot.querySelector('icexiv-viewport');
+    vp.dispatchEvent(new CustomEvent('rendersettingchange', { detail: { id: 'msaa', value: 4 } }));
+  });
+  const banner = shell.locator('.gpu-error-banner');
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText('WebGPU 渲染异常');
+  await expect(banner).toContainText('着色器编译异常');
+  await expect(banner.getByRole('button', { name: '复制诊断信息' })).toBeVisible();
+  await banner.getByRole('button', { name: '查看渲染日志' }).click();
+  await expect(shell.locator('.debug-panel')).toBeVisible();
+  await expect(shell.locator('[data-dbg-tab="logs"]')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('an installed renderer is loaded from the deployment base, only on activation', async ({ page, baseURL }) => {

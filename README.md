@@ -13,7 +13,7 @@ bun run dev
 
 `bun run site:prepare` 会先确保本地 `cdn/data/` 完整（缺失时从 `https://cdn.icexiv.top/data/` 拉取并校验 SHA-256），再生成视图投影；想强制拉取线上最新数据时运行 `just fetch-data`。`bun run dev` 复用已有生成产物，开发服务器运行时会监听 `cdn/data/` 和手写文档的变动并刷新产物。首次启动、清理产物后，或服务器停止期间更新了快照或文档时，先运行 `bun run site:prepare`（也可用 `just prepare`）。
 
-3D 预览依赖锁定在 `bun.lock` 的 [`@icexiv/renderer v0.2.0` Release 包](https://github.com/icexiv/icexiv-renderer/releases/tag/v0.2.0)，本地与 CI 都通过 `bun run renderer:sync` 将已安装包的 `pkg/` 同步到同源 `static/model-sdk/`；`site:prepare` 已包含这一步。渲染设置面板直接读取 SDK 的 `getRenderCapabilities()` schema，并通过 `setRenderSetting()` 应用，不在 DB 中重复维护选项或默认值。
+3D 预览依赖锁定在 `bun.lock` 的 [`@icexiv/renderer v0.2.1` Release 包](https://github.com/icexiv/icexiv-renderer/releases/tag/v0.2.1)，本地与 CI 都通过 `bun run renderer:sync` 将已安装包的 `pkg/` 同步到同源 `static/model-sdk/`；`site:prepare` 已包含这一步。渲染设置面板直接读取 SDK 的 `getRenderCapabilities()` schema，并通过 `setRenderSetting()` 应用，不在 DB 中重复维护选项或默认值。
 
 也可以直接使用 `package.json` 中固定的 Bun 版本、Python 3 和锁定的 Notist CLI。`nix build .#notist --out-link result-notist` 可单独安装文档编译器，也可以用 `NOTIST=/path/to/notist` 指定可执行文件。使用本地客户端资源时，另开 `just serve-cdn`，以 `GAME_ASSETS_SOURCE=local bun run dev` 启动站点。
 
@@ -61,16 +61,32 @@ bun run dev
 
 当前无需 Notist Vite 插件。将来可以让显式的 `.md?notist` 导入返回同一份构建侧片段；对 `.not` 库则明确导出的函数、props 和 slots。插件应把 `.not` 导入、`read_json`、组件 JS/CSS 和图片登记为传递依赖，由 Vite 处理监听、重编译和资源 URL。组件注册只在浏览器运行，无交互内容直接输出 HTML。这样可以替换文档适配器，同时保留游戏数据的 loader、公开 URL 和无 JS 正文。
 
-## 验证
+## 验证与发布前测试规范
 
-```sh
-python3 -m unittest discover -s tests
-bun run test:unit
-bun run check
-bun run build:domestic
-python3 scripts/check_site.py dist/domestic --domestic
-bun --bun playwright install chromium
-bun run test:browser
-```
+完整发布与渲染器升级检查清单见 [`docs/release-checklist.md`](docs/release-checklist.md)。每次升级渲染器或推送部署前必须按顺序通过以下门禁：
+
+1. **Python 与 Bun 单测**
+   ```sh
+   python3 -m unittest discover -s tests -p "test_*.py"
+   bun run test:unit
+   ```
+2. **类型检查、生产构建与产物校验**
+   ```sh
+   bun run check
+   GAME_ASSETS_SOURCE=prod bun run build:domestic
+   python3 scripts/check_site.py dist/domestic --domestic
+   ```
+3. **Playwright 浏览器测试（含桌面与移动端零溢出 / 任务星图手势 `site.spec.mjs`）**
+   ```sh
+   bun --bun playwright install chromium
+   bun run test:browser
+   ```
+4. **真实 WebGPU 浏览器测试（强制门禁，`renderer-webgpu.spec.mjs`）**
+   ```sh
+   PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:webgpu
+   ```
+   使用真实 GPU / Vulkan Chromium 加载 `#30690`、`#47470`、`#708`、`#6003` 等代表性物品页，强制校验 `gpu.uncapturedErrors.length === 0`、0 条控制台/页面报错、无错误横幅且 3D canvas 核心区域渲染出真实非背景像素（**无头浏览器 mock `navigator.gpu` 无法替代本项检查**）。
+5. **部署后线上抽检（`https://db.icexiv.top`）**
+   确认 GitHub Actions 部署工作流绿灯后，核对线上 `/model-sdk/*` 文件 SHA-256 与本次 Release 逐字节一致，并用真实 WebGPU Chromium 抽检代表性物品的真实渲染像素与 0 报错，同时抽检移动端视口零横向溢出。
 
 已有 Chromium 的环境可设置 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`。`check_site.py` 与 Playwright 浏览器测试都会实际拉起独立的 Bun SSR 服务进行端到端校验。`GAME_ASSETS_DIR` 可把 VFS 集成测试指向本地真实资产库。

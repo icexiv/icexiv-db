@@ -23,12 +23,13 @@ import {
   collectBrowserEnvironment,
   createPreviewDebugTracker,
   describeModelSpec,
+  extractFatalWebGpuErrors,
   formatBytes,
   prepareReportImage,
   submitIssueReport,
 } from './preview-debug.js';
 
-export const RENDERER_RELEASE = 'v0.2.0';
+export const RENDERER_RELEASE = 'v0.2.1';
 
 const PHASES = {
   prepare: '准备场景配置',
@@ -363,6 +364,106 @@ button:focus-visible, select:focus-visible {
 .notice .notice-report:hover {
   background: rgba(253, 230, 138, .26);
   color: #fff;
+}
+
+.gpu-error-banner {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  max-width: min(40rem, calc(100% - 24px));
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(248, 113, 113, .45);
+  background: rgba(69, 10, 10, .94);
+  backdrop-filter: blur(8px);
+  color: #fee2e2;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .36);
+}
+.gpu-error-main {
+  flex: 1 1 15rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gpu-error-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gpu-error-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, .28);
+  border: 1px solid rgba(252, 165, 165, .36);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.gpu-error-headline {
+  font-weight: 500;
+  color: #fff5f5;
+}
+.gpu-error-detail {
+  color: rgba(254, 202, 202, .85);
+  font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gpu-error-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+.gpu-error-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(254, 202, 202, .35);
+  background: rgba(254, 202, 202, .12);
+  color: #fff5f5;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms, border-color 120ms;
+}
+.gpu-error-btn:hover {
+  background: rgba(254, 202, 202, .24);
+  border-color: rgba(254, 202, 202, .55);
+}
+.gpu-error-close {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(254, 202, 202, .75);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.gpu-error-close:hover {
+  background: rgba(255, 255, 255, .1);
+  color: #ffffff;
 }
 
 .cam-hud {
@@ -1495,6 +1596,20 @@ class IcexivPreviewShell extends HTMLElement {
               <div class="load-bar" data-indeterminate><div class="load-bar-fill"></div></div>
             </div>
             <div class="notice" role="status" hidden><span class="notice-text"></span><button type="button" class="notice-report" title="提交渲染问题报告">上报</button><button type="button" class="notice-close" aria-label="关闭提示">×</button></div>
+            <div class="gpu-error-banner" role="alert" hidden>
+              <div class="gpu-error-main">
+                <div class="gpu-error-head">
+                  <span class="gpu-error-badge">WebGPU 渲染异常</span>
+                  <span class="gpu-error-headline"></span>
+                </div>
+                <span class="gpu-error-detail" hidden></span>
+              </div>
+              <div class="gpu-error-actions">
+                <button type="button" class="gpu-error-btn gpu-error-copy">复制诊断信息</button>
+                <button type="button" class="gpu-error-btn gpu-error-debug">查看渲染日志</button>
+                <button type="button" class="gpu-error-close" aria-label="关闭异常提示">×</button>
+              </div>
+            </div>
             <div class="cam-hud" role="group" aria-label="镜头控制">
               <button type="button" data-preset="full" aria-pressed="true" hidden>全身</button>
               <button type="button" data-preset="upper" aria-pressed="false" hidden>半身</button>
@@ -1607,6 +1722,12 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const noticeText = sr.querySelector('.notice-text');
     const noticeReportBtn = sr.querySelector('.notice-report');
     const noticeClose = sr.querySelector('.notice-close') ?? noticeEl.querySelector('button');
+    const gpuErrorBanner = sr.querySelector('.gpu-error-banner');
+    const gpuErrorHeadline = sr.querySelector('.gpu-error-headline');
+    const gpuErrorDetail = sr.querySelector('.gpu-error-detail');
+    const gpuErrorCopyBtn = sr.querySelector('.gpu-error-copy');
+    const gpuErrorDebugBtn = sr.querySelector('.gpu-error-debug');
+    const gpuErrorCloseBtn = sr.querySelector('.gpu-error-close');
     const presetBtns = [...sr.querySelectorAll('.cam-hud [data-preset]')];
     const camDivider = sr.querySelector('.cam-divider');
     const camReset = sr.querySelector('.cam-reset');
@@ -1650,6 +1771,9 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     let activeDebugTab = 'files';
     let activeFileFilter = 'all';
     let fileSearchQuery = '';
+    let dismissedGpuErrorSig = '';
+    let lastGpuErrorSig = '';
+    const gpuHealthTimers = new Set();
 
     const debugCtx = {
       vp: null,
@@ -2038,6 +2162,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     async function renderDebugLogsPane() {
       const renderer = await (debugCtx.vp?.getDiagnostics?.().catch(() => null) ?? Promise.resolve(null));
       if (signal.aborted) return;
+      if (renderer) syncGpuErrorBanner(extractFatalWebGpuErrors(renderer));
 
       const gpu = renderer?.gpu;
       const adapterRows = [];
@@ -2541,6 +2666,81 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       noticeText.textContent = msg || '';
       noticeEl.hidden = !msg;
     };
+
+    function clearGpuHealthTimers() {
+      for (const id of gpuHealthTimers) clearTimeout(id);
+      gpuHealthTimers.clear();
+    }
+    signal.addEventListener?.('abort', clearGpuHealthTimers, {once: true});
+
+    function syncGpuErrorBanner(info) {
+      if (signal.aborted || !gpuErrorBanner) return;
+      if (!info?.fatal) {
+        gpuErrorBanner.hidden = true;
+        delete gpuErrorBanner.dataset.gpuErrorCount;
+        return;
+      }
+      lastGpuErrorSig = info.signature;
+      if (dismissedGpuErrorSig === info.signature) return;
+      gpuErrorHeadline.textContent = info.headline;
+      if (info.detail) {
+        gpuErrorDetail.textContent = info.errors.length > 1
+          ? `${info.detail}（共 ${info.errors.length} 条错误）`
+          : info.detail;
+        gpuErrorDetail.title = info.errors[0];
+        gpuErrorDetail.hidden = false;
+      } else {
+        gpuErrorDetail.textContent = '';
+        gpuErrorDetail.hidden = true;
+      }
+      gpuErrorBanner.dataset.gpuErrorCount = String(info.errors.length);
+      gpuErrorBanner.hidden = false;
+    }
+
+    async function checkWebGpuHealth() {
+      if (signal.aborted || !debugCtx.vp?.getDiagnostics) return;
+      const diag = await debugCtx.vp.getDiagnostics({timeoutMs: 1200}).catch(() => null);
+      if (signal.aborted || !diag) return;
+      const info = extractFatalWebGpuErrors(diag);
+      syncGpuErrorBanner(info);
+      if (info.fatal && debugOpen && activeDebugTab === 'logs') {
+        renderDebugLogsPane();
+      }
+    }
+
+    function scheduleWebGpuHealthCheck() {
+      if (signal.aborted) return;
+      clearGpuHealthTimers();
+      for (const delay of [120, 900]) {
+        const id = setTimeout(() => {
+          gpuHealthTimers.delete(id);
+          checkWebGpuHealth();
+        }, delay);
+        gpuHealthTimers.add(id);
+      }
+    }
+
+    if (gpuErrorCopyBtn) {
+      gpuErrorCopyBtn.onclick = async () => {
+        const report = await collectFullReport();
+        await copyText(JSON.stringify(report, null, 2), gpuErrorCopyBtn, '已复制 ✓');
+      };
+    }
+    if (gpuErrorDebugBtn) {
+      gpuErrorDebugBtn.onclick = () => {
+        debugOpen = true;
+        activeDebugTab = 'logs';
+        syncDebugUi();
+        debugPanelEl?.scrollIntoView?.({behavior: 'smooth', block: 'nearest'});
+      };
+    }
+    if (gpuErrorCloseBtn) {
+      gpuErrorCloseBtn.onclick = () => {
+        dismissedGpuErrorSig = lastGpuErrorSig;
+        gpuErrorBanner.hidden = true;
+      };
+    }
+
     const failInitial = err => {
       if (signal.aborted) return;
       if (err?.name === 'NotFoundError') {
@@ -2585,8 +2785,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         debugCtx.error = msg;
         setLoading(null);
         showNotice(msg);
+        scheduleWebGpuHealthCheck();
         if (debugOpen) refreshDebugViews();
       });
+      vp.addEventListener('rendersettingchange', () => scheduleWebGpuHealthCheck());
       vp.addEventListener('emptied', () => setLoading(null));
 
       // Fetch item metadata & shared actor/stain tables in parallel
@@ -3418,6 +3620,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         setLoading(null);
         transport.hidden = !detail.timeline && !detail.playback && !detail.resident;
         renderInspector();
+        scheduleWebGpuHealthCheck();
         if (debugOpen) refreshDebugViews();
       });
 
@@ -3458,6 +3661,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           setLoading(null);
           console.log(`[icexiv-preview] commitScene total (${spec.kind}/${state.mode}): ${(performance.now() - tCommit0).toFixed(1)}ms`);
           if (result.warnings?.length) showNotice(result.warnings.join('；'));
+          scheduleWebGpuHealthCheck();
           if (debugOpen) refreshDebugViews();
         } catch (err) {
           if (sig.aborted) return;
