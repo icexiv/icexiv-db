@@ -41,9 +41,6 @@ export default defineConfig({
   outDir: `./dist/${target}`,
   build: { format: 'preserve', inlineStylesheets: 'never' },
   vite: {
-    // Vite 8's module runner cannot evaluate every CommonJS dependency when
-    // noExternal is forced. Let Node load SSR dependencies instead.
-    ssr: { noExternal: [] },
     server: {
       watch: {
         ignored: ['cdn/assets', 'target', 'dist', 'notist-output', 'content/.data', 'static/generated']
@@ -61,6 +58,17 @@ export default defineConfig({
   },
   integrations: [
     watchSiteInputs(),
+    {
+      name: 'self-contained-ssr-build',
+      hooks: {
+        'astro:config:setup': ({ command, updateConfig }) => {
+          // Vite 8's dev module runner cannot evaluate every CommonJS dependency
+          // when noExternal is forced, so only bundle SSR deps for production builds
+          // where the deployed tarball ships without node_modules.
+          updateConfig({ vite: { ssr: { noExternal: command === 'build' ? true : [] } } });
+        },
+      },
+    },
     {
       name: 'bundle-site-data',
       hooks: {
