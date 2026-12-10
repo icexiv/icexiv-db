@@ -50,7 +50,7 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:browser
 PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:webgpu
 ```
 
-本门禁会使用真实 Vulkan Chromium 加载代表性物品页（`#30690` 防具、`#47470` 武器、`#708` 连体防具、`#6003` 宠物），并强制断言：
+本门禁会使用真实 Vulkan Chromium 加载代表性物品页（`#30690` 防具、`#47470` 武器、`#708` 连体防具、`#6003` 与 `#10074` 宠物），并强制断言：
 
 1. **0 条 `pageerror`、0 条 `console.error`**；
 2. **渲染器诊断 `gpu.uncapturedErrors.length === 0`** 且无 `panics` / `deviceLoss`；
@@ -63,5 +63,5 @@ PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:webgpu
 
 1. **服务与页面健康**：确认 `/healthz` 与当日更新日志 `/updates/YYYY-MM-DD.html` 返回 HTTP 200；
 2. **SDK 产物一致性**：拉取线上 `/model-sdk/icexiv-viewport.js` 与 `/model-sdk/icexiv_renderer_bg.wasm`，核对其 SHA-256 与本地已验证的 `static/model-sdk/` 产物逐字节一致；
-3. **真实 WebGPU 渲染抽检**：使用具备真实 GPU/Vulkan 的 Chromium 访问线上 `#30690`、`#47470`、`#708`、`#6003`，确认 0 条 `gpu.uncapturedErrors`、无异常提示横幅，且 3D 画布核心区域存在真实模型像素并留存抽检截图；
+3. **真实 WebGPU 渲染抽检**：使用具备真实 GPU/Vulkan 的 Chromium 访问线上 `#30690`、`#47470`、`#708`、`#6003`、`#10074`，确认 0 条 `gpu.uncapturedErrors`、无异常提示横幅，且 3D 画布核心区域存在真实模型像素并留存抽检截图；
 4. **移动端真机视口抽检**：在 `390×844` 移动端视口抽检首页与任务星图页，确认 0 横向溢出且顶栏与手势交互正常。

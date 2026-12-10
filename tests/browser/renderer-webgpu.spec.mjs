@@ -12,6 +12,7 @@ const WEBGPU_CASES = [
   { id: 47470, label: '兽牧手斧（武器）', minNonBgRatio: 0.015 },
   { id: 708, label: '过期草布僧袍（连体防具）', minNonBgRatio: 0.03 },
   { id: 6003, label: '宠物（companion）', minNonBgRatio: 0.02 },
+  { id: 10074, label: '迷你阿尔菲诺（宠物）', minNonBgRatio: 0.02 },
 ];
 
 async function analyzeViewportCanvasPng(page, pngBuffer) {
@@ -143,7 +144,7 @@ test.describe('real WebGPU rendering gate', () => {
       });
       expect(diag, 'viewport diagnostics available').not.toBeNull();
       expect(diag.deviceLoss ?? null, 'no WebGPU device loss').toBeNull();
-      expect(diag.gpu?.uncapturedErrors ?? [], `uncaptured WebGPU errors for #${item.id}`).toEqual([]);
+      expect(diag.gpu?.uncapturedErrors, `uncaptured WebGPU errors for #${item.id}`).toEqual([]);
       expect(diag.gpu?.panics ?? [], `WASM panics for #${item.id}`).toEqual([]);
 
       const canvas = shell.locator('icexiv-viewport canvas');

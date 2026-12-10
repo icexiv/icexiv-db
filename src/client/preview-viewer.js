@@ -29,7 +29,7 @@ import {
   submitIssueReport,
 } from './preview-debug.js';
 
-export const RENDERER_RELEASE = 'v0.2.1';
+export const RENDERER_RELEASE = 'v0.2.2';
 
 const PHASES = {
   prepare: '准备场景配置',

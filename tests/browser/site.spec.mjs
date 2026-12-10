@@ -73,17 +73,17 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-09.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-09');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-10.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-10');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-09.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 9 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-09');
+    await expect(page).toHaveURL(new URL('updates/2026-12-10.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 10 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-10');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(12);
+    await expect(sidebarList.locator('a')).toHaveCount(13);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('新增');
-    await expect(page.locator('.update-detail article')).toContainText('任务星图');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('改进');
+    await expect(page.locator('.update-detail article')).toContainText('玻璃');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -97,12 +97,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(12);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-09');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('任务星图');
-  await expect(entries.nth(1).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries).toHaveCount(13);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-10');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('玻璃');
+  await expect(entries.nth(2).locator('a[href$="/issues/2"]')).toHaveText('#2');
   await expect(entries.first().locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-09.html', baseURL).pathname);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-10.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -112,7 +112,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-09.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-10.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -416,7 +416,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.1', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.2', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
