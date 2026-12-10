@@ -226,7 +226,35 @@ pub fn collect_icon_ids(items: &ItemsDoc, quests: &QuestsDoc) -> BTreeSet<u32> {
             ids.insert(id);
         }
     }
+    // Always include Aetheryte, Aethernet, Map Flag, and 8 Crafter ClassJob icons.
+    ids.insert(60453);
+    ids.insert(60430);
+    ids.insert(60561);
+    for craft_icon in 62108..=62115 {
+        ids.insert(craft_icon);
+    }
     ids
+}
+
+pub fn load_map_tex_ids(data_dir: &Path) -> Result<BTreeSet<String>> {
+    let conn = open_db(data_dir)?;
+    let has_maps: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'maps')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_maps {
+        return Ok(BTreeSet::new());
+    }
+    let mut stmt = conn.prepare("SELECT DISTINCT tex_id FROM maps WHERE tex_id != '' ORDER BY tex_id")?;
+    let mut out = BTreeSet::new();
+    for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        let tex_id = row?;
+        if !tex_id.is_empty() && tex_id != "default/00" {
+            out.insert(tex_id);
+        }
+    }
+    Ok(out)
 }
 
 pub fn collect_portrait_ids(items: &ItemsDoc) -> BTreeSet<u32> {
@@ -359,7 +387,10 @@ mod tests {
 
         assert_eq!(
             collect_icon_ids(&items, &quests),
-            BTreeSet::from([61412, 65002, 71001])
+            BTreeSet::from([
+                60430, 60453, 60561, 61412, 62108, 62109, 62110, 62111, 62112, 62113, 62114,
+                62115, 65002, 71001,
+            ])
         );
         assert_eq!(collect_portrait_ids(&items), BTreeSet::from([190301]));
         assert_eq!(
@@ -376,18 +407,25 @@ mod tests {
             "CREATE TABLE lookups (kind TEXT, id TEXT, value_json TEXT);
              CREATE TABLE items (id INTEGER PRIMARY KEY, icon INTEGER, portrait_json TEXT, orchestrion TEXT, preview_json TEXT);
              CREATE TABLE quests (id INTEGER PRIMARY KEY, icon INTEGER);
+             CREATE TABLE maps (id INTEGER PRIMARY KEY, tex_id TEXT);
              INSERT INTO lookups VALUES ('quest_genres', '1', '{\"name\":\"主线\",\"category\":1,\"icon\":61412}');
              INSERT INTO items VALUES (1, 65002, '{\"肖像\":[[\"背景\",\"骑士\",190301]]}', 'music/ffxiv/Orchestrion/BGM_ORCH_001.scd', '{\"kind\":\"weapon\",\"slot\":1,\"modelMain\":\"17179934921\"}');
-             INSERT INTO quests VALUES (65537, 71001);",
+             INSERT INTO quests VALUES (65537, 71001);
+             INSERT INTO maps VALUES (2, 'f1t1/00'), (3, 'default/00'), (4, '');",
         )
         .unwrap();
         drop(db);
 
         let items = load_items(dir.path()).unwrap();
         let quests = load_quests(dir.path()).unwrap();
+        let maps = load_map_tex_ids(dir.path()).unwrap();
+        assert_eq!(maps, BTreeSet::from(["f1t1/00".to_string()]));
         assert_eq!(
             collect_icon_ids(&items, &quests),
-            BTreeSet::from([61412, 65002, 71001])
+            BTreeSet::from([
+                60430, 60453, 60561, 61412, 62108, 62109, 62110, 62111, 62112, 62113, 62114,
+                62115, 65002, 71001,
+            ])
         );
         assert_eq!(collect_portrait_ids(&items), BTreeSet::from([190301]));
         assert_eq!(

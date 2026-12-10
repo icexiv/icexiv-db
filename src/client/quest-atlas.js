@@ -139,7 +139,7 @@ function start() {
         genre: lookups.genres.get(String(row[4])) || '未分类',
         expansion: lookups.expansions.get(String(row[6])) || '未分类',
         place: lookups.places.get(String(row[7])) || '',
-        href: new URL(`${id}.html`, detailBase).href,
+        href: new URL(`index.html?quest=${id}`, detailBase).href,
         seriesHref: group.slug ? new URL(`${group.slug}.html`, seriesBase).href : '',
       };
     });

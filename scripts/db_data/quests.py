@@ -662,7 +662,7 @@ def _load_level_coords(csv_dir: Path) -> dict[int, list]:
         mx = round((41.0 / c) * (((lx + ox) * c + 1024.0) / 2048.0) + 1.0, 1)
         my = round((41.0 / c) * (((lz + oy) * c + 1024.0) / 2048.0) + 1.0, 1)
         if 1.0 <= mx <= 45.0 and 1.0 <= my <= 45.0:
-            coords[lid] = [pid, mx, my]
+            coords[lid] = [pid, mx, my, mid]
     return coords
 
 

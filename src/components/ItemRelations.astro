@@ -1,5 +1,7 @@
 ---
-import ItemCard from './ItemCard.astro';
+import MapCoordButton, { type MapPinItem } from './MapCoordButton.astro';
+import RelationPager from './RelationPager.astro';
+import SectionAnchor from './SectionAnchor.astro';
 import type {
   BookRecipeEntry,
   GenericRelationEntry,
@@ -7,8 +9,12 @@ import type {
   QuestRelationEntry,
   RelationDirection,
   RelationGroup,
+  ShopNpcInfo,
+  ShopSourceEntry,
+  ShopUseEntry,
   UseProductEntry,
 } from '../lib/item-relations';
+import { iconUrl } from '../lib/media';
 import { detailUrl } from '../lib/urls';
 
 interface Props {
@@ -22,16 +28,46 @@ const isSource = direction === 'source';
 const sectionId = isSource ? 'item-sources' : 'item-uses';
 const heading = isSource ? '获取方式' : '用途';
 const headingId = isSource ? '获取方式' : '用途';
+const NPC_PREVIEW_LIMIT = 3;
+const CRAFTER_JOBS = [
+  { name: '刻木匠', icon: '62108' },
+  { name: '锻铁匠', icon: '62109' },
+  { name: '铸甲匠', icon: '62110' },
+  { name: '雕金匠', icon: '62111' },
+  { name: '制革匠', icon: '62112' },
+  { name: '裁衣匠', icon: '62113' },
+  { name: '炼金术士', icon: '62114' },
+  { name: '烹调师', icon: '62115' },
+] as const;
+
+const formatNpcLoc = (npc: ShopNpcInfo) => [npc.place, npc.coord].filter(Boolean).join(' ');
+
+function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPinItem[]; activeIndex: number } {
+  if (!target.mapId) return { activeIndex: 0 };
+  const sameMap = npcs.filter(n => n.mapId === target.mapId && n.mapX !== undefined && n.mapY !== undefined);
+  if (sameMap.length <= 1) return { activeIndex: 0 };
+  const activeIndex = Math.max(0, sameMap.indexOf(target));
+  return {
+    pins: sameMap.map(n => ({
+      label: n.name,
+      x: n.mapX!,
+      y: n.mapY!,
+      place: n.place,
+      note: n.tabName && n.tabName !== n.name ? n.tabName : undefined,
+    })),
+    activeIndex,
+  };
+}
 ---
 <section id={sectionId} class={`item-relations item-relations-${direction}`}>
   <div class="relations-head">
-    <h2 id={headingId}>{heading}</h2>
+    <h2 id={headingId} class="anchored-heading">{heading}<SectionAnchor id={headingId} label={heading}/></h2>
     {groups.length > 0 && (
       <nav class="relations-summary" aria-label={`${heading}分类`}>
         {groups.map(group => (
           <a href={`#${direction}-${group.kind}`} class="relation-pill">
             <span>{group.label}</span>
-            <strong>{group.total}</strong>
+            <strong>{group.pillCount ?? group.total}</strong>
           </a>
         ))}
       </nav>
@@ -46,44 +82,101 @@ const headingId = isSource ? '获取方式' : '用途';
         id={`${direction}-${group.kind}`}
         class={`relation-group${direction === 'source' && group.kind === 'recipe' ? ' crafting-recipes' : ''}${direction === 'use' && group.kind === 'recipe' ? ' crafting-uses' : ''}`}
       >
-        <h3 class="relation-group-title">
-          {group.label}
-          <span class="craft-count"> · {group.total} {group.countUnit}</span>
+        <h3 class="relation-group-title anchored-heading">
+          <span>{group.label}</span>
+          <span class="craft-count">· {group.countText ?? `${group.total} ${group.countUnit}`}</span>
+          <SectionAnchor id={`${direction}-${group.kind}`} label={`${heading} · ${group.label}`}/>
         </h3>
 
-        {direction === 'source' && group.kind === 'recipe' ? (
-          <div class="recipe-list" data-mode="ingredients">
-            {(group.entries as IngredientRecipe[]).map(recipe => (
-              <section id={`recipe-${recipe.id}`}>
-                <h4>{recipe.craft} · 配方 #{recipe.id}</h4>
-                <p>每次制成 {recipe.yieldCount} 件 · 所需材料</p>
-                <ul class="item-grid">
-                  {recipe.materials.map(({ item: mat, qty }) => (
-                    <li><ItemCard item={mat} detail={`所需数量 ×${qty}`}/></li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
-        ) : direction === 'use' && group.kind === 'recipe_book' ? (
+        {direction === 'source' && group.kind === 'recipe' ? (() => {
+          const recipes = group.entries as IngredientRecipe[];
+          const craftCounts = new Map<string, number>();
+          for (const r of recipes) craftCounts.set(r.craft, (craftCounts.get(r.craft) ?? 0) + 1);
+          const defaultCraft = CRAFTER_JOBS.find(j => craftCounts.has(j.name))?.name ?? recipes[0]?.craft ?? '';
+          return (
+            <db-recipe-tabs class="relation-rows recipe-list" data-mode="ingredients">
+              <div class="recipe-tabs-bar">
+                <div class="recipe-craft-tabs" role="tablist" aria-label="生产职业">
+                  {CRAFTER_JOBS.map(job => {
+                    const count = craftCounts.get(job.name) ?? 0;
+                    const enabled = count > 0;
+                    const selected = enabled && job.name === defaultCraft;
+                    return (
+                      <button
+                        type="button"
+                        role="tab"
+                        class="recipe-craft-tab"
+                        data-craft={job.name}
+                        disabled={!enabled}
+                        aria-selected={enabled ? selected : undefined}
+                        tabindex={selected ? 0 : -1}
+                        title={enabled ? (count > 1 ? `${job.name}（${count} 条配方）` : job.name) : `${job.name}（无配方）`}
+                        aria-label={enabled ? job.name : `${job.name}（无配方）`}
+                      >
+                        <img src={iconUrl(job.icon)} alt="" width="24" height="24" decoding="async"/>
+                        {count > 1 && <span class="recipe-craft-count">{count}</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span class="recipe-active-craft" data-active-craft>{defaultCraft}</span>
+              </div>
+              {recipes.map(recipe => (
+                <section id={`recipe-${recipe.id}`} class="recipe-entry" data-craft={recipe.craft} hidden={recipe.craft !== defaultCraft}>
+                  <div class="recipe-entry-head">
+                    <h4 class="anchored-heading">
+                      <span>{recipe.craft}</span>
+                      <span class="recipe-id-num">配方 #{recipe.id}</span>
+                      <SectionAnchor id={`recipe-${recipe.id}`} label={`${recipe.craft} 配方 #${recipe.id}`}/>
+                    </h4>
+                    <div class="relation-meta">
+                      <span class="relation-badge">每次制成 {recipe.yieldCount} 件</span>
+                    </div>
+                  </div>
+                  <ul class="item-grid recipe-materials">
+                    {recipe.materials.map(({ item: mat, qty }) => (
+                      <li class="recipe-mat-item">
+                        <a href={detailUrl('items', mat.id)} class="recipe-mat-link">
+                          <img src={iconUrl(mat.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                          <span class="recipe-mat-name">{mat.name}</span>
+                          <span class="recipe-mat-qty">×{qty}</span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </db-recipe-tabs>
+          );
+        })() : direction === 'use' && group.kind === 'recipe_book' ? (
           <db-relation-panel
             data-direction="use"
             data-kind="recipe_book"
             data-id={itemId}
             data-total={group.total}
-            data-shown={group.entries.length}
+            data-page="1"
             data-page-size={group.pageSize}
           >
-            <ul class="item-grid" data-relation-list>
+            <ul class="relation-rows relation-grid-2 recipe-book-list" data-relation-list>
               {(group.entries as BookRecipeEntry[]).map(entry => (
-                <li><ItemCard item={entry.product} detail={`配方 #${entry.recipe} · 每次产量 ${entry.qty}`}/></li>
+                <li class="recipe-use-row">
+                  <div class="recipe-use-main">
+                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link">
+                      <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                      <span>{entry.product.name}</span>
+                    </a>
+                    {entry.product.kind && <span class="relation-sub">{entry.product.kind}</span>}
+                  </div>
+                  <div class="recipe-use-meta">
+                    <a href={`${detailUrl('items', entry.product.id)}#recipe-${entry.recipe}`} class="recipe-use-pill">
+                      <span>配方 #{entry.recipe}</span>
+                      {entry.qty > 1 && <span class="relation-qty">×{entry.qty}</span>}
+                    </a>
+                  </div>
+                </li>
               ))}
             </ul>
-            {group.total > group.entries.length && (
-              <button type="button" class="relation-more" data-relation-more>
-                显示更多（{group.entries.length}/{group.total}）
-              </button>
-            )}
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
           </db-relation-panel>
         ) : direction === 'use' && group.kind === 'recipe' ? (
           <db-relation-panel
@@ -91,24 +184,295 @@ const headingId = isSource ? '获取方式' : '用途';
             data-kind="recipe"
             data-id={itemId}
             data-total={group.total}
-            data-shown={group.entries.length}
+            data-page="1"
             data-page-size={group.pageSize}
           >
-            <div class="item-grid recipe-products" data-relation-list>
+            <div class="relation-rows relation-grid-2 recipe-products" data-relation-list>
               {(group.entries as UseProductEntry[]).map(entry => (
-                <div>
-                  <ItemCard item={entry.product}/>
-                  {entry.recipes.map(r => (
-                    <p><a href={`${detailUrl('items', entry.product.id)}#recipe-${r.recipe}`}>{r.craft} · 配方 #{r.recipe}</a> · 消耗 ×{r.qty}</p>
-                  ))}
+                <div class="recipe-use-row">
+                  <div class="recipe-use-main">
+                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link">
+                      <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                      <span>{entry.product.name}</span>
+                    </a>
+                    {entry.product.kind && <span class="relation-sub">{entry.product.kind}</span>}
+                  </div>
+                  <div class="recipe-use-meta">
+                    {entry.recipes.map(r => (
+                      <a href={`${detailUrl('items', entry.product.id)}#recipe-${r.recipe}`} class="recipe-use-pill" title={`配方 #${r.recipe}`}>
+                        <span>{r.craft}</span>
+                        <span class="relation-qty">×{r.qty}</span>
+                      </a>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
-            {group.total > group.entries.length && (
-              <button type="button" class="relation-more" data-relation-more>
-                显示更多（{group.entries.length}/{group.total}）
-              </button>
-            )}
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && (group.kind === 'shop_gil' || group.kind === 'shop_exchange') ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind={group.kind}
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows shop-offers" data-relation-list>
+              {(group.entries as ShopSourceEntry[]).map(entry => {
+                const showReceives = entry.receives.length > 1 || entry.receives.some(r => r.qty > 1 || r.qtyLabel.includes('~') || r.hq);
+                const headNpcs = entry.npcs.slice(0, NPC_PREVIEW_LIMIT);
+                const restNpcs = entry.npcs.slice(NPC_PREVIEW_LIMIT);
+                return (
+                  <li class="shop-offer">
+                    <div class="shop-offer-head">
+                      <div class="shop-trade-expr">
+                        <div class="shop-atoms">
+                          {entry.free ? (
+                            <span class="shop-free-badge">免费领取</span>
+                          ) : (
+                            entry.costs.map((cost, idx) => (
+                              <>
+                                {idx > 0 && <span class="shop-plus">+</span>}
+                                <span class="shop-atom">
+                                  {cost.item ? (
+                                    <a href={detailUrl('items', cost.item.id)} class="shop-item-link">
+                                      <img src={iconUrl(cost.item.icon)} alt="" width="20" height="20" loading="lazy" decoding="async" class="shop-item-icon"/>
+                                      <span>{cost.item.name}</span>
+                                    </a>
+                                  ) : (
+                                    <span class="shop-currency-name">{cost.currencyLabel ?? '货币'}</span>
+                                  )}
+                                  {cost.hq && <span class="relation-tag">HQ</span>}
+                                  {cost.qtyLabel && <span class="relation-qty">{cost.qtyLabel}</span>}
+                                  {cost.collectabilityLabel && <span class="relation-tag">{cost.collectabilityLabel}</span>}
+                                </span>
+                              </>
+                            ))
+                          )}
+                        </div>
+                        {showReceives && (
+                          <>
+                            <span class="shop-arrow" aria-hidden="true">→</span>
+                            <div class="shop-atoms">
+                              {entry.receives.map((rec, idx) => (
+                                <>
+                                  {idx > 0 && <span class="shop-plus">+</span>}
+                                  <span class="shop-atom">
+                                    {rec.item && (
+                                      <a href={detailUrl('items', rec.item.id)} class="shop-item-link">
+                                        <img src={iconUrl(rec.item.icon)} alt="" width="20" height="20" loading="lazy" decoding="async" class="shop-item-icon"/>
+                                        <span>{rec.item.name}</span>
+                                      </a>
+                                    )}
+                                    {rec.hq && <span class="relation-tag">HQ</span>}
+                                    {rec.qtyLabel && <span class="relation-qty">{rec.qtyLabel}</span>}
+                                  </span>
+                                </>
+                              ))}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                      <div class="relation-meta">
+                        {group.kind === 'shop_exchange' && <span class="relation-badge">{entry.kindLabel}</span>}
+                        {entry.requirements.map(req => req.questId ? (
+                          <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                        ) : (
+                          <span class="relation-tag">{req.label}</span>
+                        ))}
+                      </div>
+                    </div>
+                    {entry.npcs.length > 0 && (
+                      <div class="shop-npcs">
+                        <ul class="shop-npc-list">
+                          {headNpcs.map(npc => {
+                            const loc = formatNpcLoc(npc);
+                            const pinGroup = buildNpcPins(entry.npcs, npc);
+                            const hasMeta = Boolean(loc || npc.unlockQuest);
+                            return (
+                              <li class="shop-npc">
+                                <div class="shop-npc-head">
+                                  <span class="shop-npc-name">{npc.name}</span>
+                                  {npc.tabName && npc.tabName !== npc.name && <span class="shop-npc-tab">{npc.tabName}</span>}
+                                </div>
+                                {hasMeta && (
+                                  <div class="shop-npc-meta">
+                                    {loc && (npc.mapId && npc.mapX !== undefined && npc.mapY !== undefined ? (
+                                      <MapCoordButton
+                                        mapId={npc.mapId}
+                                        x={npc.mapX}
+                                        y={npc.mapY}
+                                        text={loc}
+                                        place={npc.place}
+                                        label={npc.name}
+                                        note={npc.tabName && npc.tabName !== npc.name ? npc.tabName : undefined}
+                                        pins={pinGroup.pins}
+                                        activeIndex={pinGroup.activeIndex}
+                                        class="shop-npc-loc"
+                                      />
+                                    ) : (
+                                      <span class="shop-npc-loc">{loc}</span>
+                                    ))}
+                                    {npc.unlockQuest && (
+                                      <a href={detailUrl('quests', npc.unlockQuest.id)} class="relation-tag relation-tag-link">
+                                        解锁：{npc.unlockQuest.name}
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {restNpcs.length > 0 && (
+                          <details class="shop-npc-more">
+                            <summary>展开其余 {restNpcs.length} 个出售点（共 {entry.npcs.length} 个）</summary>
+                            <ul class="shop-npc-list">
+                              {restNpcs.map(npc => {
+                                const loc = formatNpcLoc(npc);
+                                const pinGroup = buildNpcPins(entry.npcs, npc);
+                                const hasMeta = Boolean(loc || npc.unlockQuest);
+                                return (
+                                  <li class="shop-npc">
+                                    <div class="shop-npc-head">
+                                      <span class="shop-npc-name">{npc.name}</span>
+                                      {npc.tabName && npc.tabName !== npc.name && <span class="shop-npc-tab">{npc.tabName}</span>}
+                                    </div>
+                                    {hasMeta && (
+                                      <div class="shop-npc-meta">
+                                        {loc && (npc.mapId && npc.mapX !== undefined && npc.mapY !== undefined ? (
+                                          <MapCoordButton
+                                            mapId={npc.mapId}
+                                            x={npc.mapX}
+                                            y={npc.mapY}
+                                            text={loc}
+                                            place={npc.place}
+                                            label={npc.name}
+                                            note={npc.tabName && npc.tabName !== npc.name ? npc.tabName : undefined}
+                                            pins={pinGroup.pins}
+                                            activeIndex={pinGroup.activeIndex}
+                                            class="shop-npc-loc"
+                                          />
+                                        ) : (
+                                          <span class="shop-npc-loc">{loc}</span>
+                                        ))}
+                                        {npc.unlockQuest && (
+                                          <a href={detailUrl('quests', npc.unlockQuest.id)} class="relation-tag relation-tag-link">
+                                            解锁：{npc.unlockQuest.name}
+                                          </a>
+                                        )}
+                                      </div>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </details>
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'use' && (group.kind === 'shop_gil' || group.kind === 'shop_exchange') ? (
+          <db-relation-panel
+            data-direction="use"
+            data-kind={group.kind}
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows shop-uses" data-relation-list>
+              {(group.entries as ShopUseEntry[]).map(entry => {
+                const firstNpc = entry.npcs[0];
+                const firstLoc = firstNpc ? formatNpcLoc(firstNpc) : '';
+                const canMapFirst = Boolean(firstNpc && firstLoc && firstNpc.mapId && firstNpc.mapX !== undefined && firstNpc.mapY !== undefined);
+                const firstPinGroup = canMapFirst ? buildNpcPins(entry.npcs, firstNpc) : { activeIndex: 0 };
+                return (
+                <li class="relation-row shop-use-row">
+                  <div class="relation-main shop-use-main">
+                    {entry.product ? (
+                      <span class="shop-atom">
+                        <a href={detailUrl('items', entry.product.id)} class="shop-item-link shop-item-link-lg">
+                          <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                          <span>{entry.product.name}</span>
+                        </a>
+                        {entry.productHq && <span class="relation-tag">HQ</span>}
+                        {entry.productQtyLabel && entry.productQtyLabel !== '×1' && <span class="relation-qty">{entry.productQtyLabel}</span>}
+                      </span>
+                    ) : (
+                      <span class="shop-lottery-title">{entry.kindLabel}</span>
+                    )}
+                    {entry.extraReceives.map(rec => rec.item && (
+                      <span class="shop-atom">
+                        <span class="shop-plus">+</span>
+                        <a href={detailUrl('items', rec.item.id)} class="shop-item-link">
+                          <img src={iconUrl(rec.item.icon)} alt="" width="20" height="20" loading="lazy" decoding="async" class="shop-item-icon"/>
+                          <span>{rec.item.name}</span>
+                        </a>
+                        {rec.qtyLabel && <span class="relation-qty">{rec.qtyLabel}</span>}
+                      </span>
+                    ))}
+                    {canMapFirst && firstNpc ? (
+                      <span class="shop-use-npc">
+                        <span>{firstNpc.name}</span>
+                        <MapCoordButton
+                          mapId={firstNpc.mapId!}
+                          x={firstNpc.mapX!}
+                          y={firstNpc.mapY!}
+                          text={entry.npcs.length === 1 ? firstLoc : (firstNpc.place || firstLoc)}
+                          place={firstNpc.place}
+                          label={firstNpc.name}
+                          note={firstNpc.tabName && firstNpc.tabName !== firstNpc.name ? firstNpc.tabName : undefined}
+                          pins={firstPinGroup.pins}
+                          activeIndex={firstPinGroup.activeIndex}
+                          class="shop-npc-loc"
+                        />
+                        {entry.npcs.length > 1 && <span>等 {entry.npcs.length} 处</span>}
+                      </span>
+                    ) : (
+                      entry.npcSummary && <span class="relation-sub">{entry.npcSummary}</span>
+                    )}
+                  </div>
+                  <div class="relation-meta">
+                    <div class="shop-atoms">
+                      {entry.costs.map((cost, idx) => (
+                        <>
+                          {idx > 0 && <span class="shop-plus">+</span>}
+                          <span class="shop-atom">
+                            {cost.item ? (
+                              <a href={detailUrl('items', cost.item.id)} class="shop-item-link">
+                                <img src={iconUrl(cost.item.icon)} alt="" width="18" height="18" loading="lazy" decoding="async" class="shop-item-icon"/>
+                                <span>{cost.item.name}</span>
+                              </a>
+                            ) : (
+                              <span class="shop-currency-name">{cost.currencyLabel ?? '货币'}</span>
+                            )}
+                            {cost.hq && <span class="relation-tag">HQ</span>}
+                            {cost.qtyLabel && <span class="relation-qty">{cost.qtyLabel}</span>}
+                            {cost.collectabilityLabel && <span class="relation-tag">{cost.collectabilityLabel}</span>}
+                          </span>
+                        </>
+                      ))}
+                    </div>
+                    {group.kind === 'shop_exchange' && entry.product && <span class="relation-badge">{entry.kindLabel}</span>}
+                    {entry.requirements.map(req => req.questId ? (
+                      <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                    ) : (
+                      <span class="relation-tag">{req.label}</span>
+                    ))}
+                  </div>
+                </li>
+                );
+              })}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
           </db-relation-panel>
         ) : group.kind === 'quest' ? (
           <db-relation-panel
@@ -116,7 +480,7 @@ const headingId = isSource ? '获取方式' : '用途';
             data-kind="quest"
             data-id={itemId}
             data-total={group.total}
-            data-shown={group.entries.length}
+            data-page="1"
             data-page-size={group.pageSize}
           >
             <ul class="relation-rows" data-relation-list>
@@ -136,11 +500,7 @@ const headingId = isSource ? '获取方式' : '用途';
                 </li>
               ))}
             </ul>
-            {group.total > group.entries.length && (
-              <button type="button" class="relation-more" data-relation-more>
-                显示更多（{group.entries.length}/{group.total}）
-              </button>
-            )}
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
           </db-relation-panel>
         ) : (
           <db-relation-panel
@@ -148,7 +508,7 @@ const headingId = isSource ? '获取方式' : '用途';
             data-kind={group.kind}
             data-id={itemId}
             data-total={group.total}
-            data-shown={group.entries.length}
+            data-page="1"
             data-page-size={group.pageSize}
           >
             <ul class="relation-rows" data-relation-list>
@@ -165,11 +525,7 @@ const headingId = isSource ? '获取方式' : '用途';
                 </li>
               ))}
             </ul>
-            {group.total > group.entries.length && (
-              <button type="button" class="relation-more" data-relation-more>
-                显示更多（{group.entries.length}/{group.total}）
-              </button>
-            )}
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
           </db-relation-panel>
         )}
       </div>

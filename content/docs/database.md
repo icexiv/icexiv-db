@@ -34,7 +34,9 @@ flowchart TB
 | 元数据与字典 | `lookups` | 游戏枚举与名称字典（分类、部位、职业、染料、地点、NPC 等） | [lookups](database/lookups.md) |
 | 物品 | `items` | 全部国服有名物品的基础属性、装备字段、消耗品、肖像与 3D 预览配方 | [items](database/items.md) |
 | 制作与配方 | `recipes` | 生产配方主表（成品、生产职业、产量） | [recipes](database/recipes.md) |
-| 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、任务奖励/交纳及后续来源用途） | [item_relations](database/item_relations.md) |
+| 商店与兑换 | `shops` / `shop_npcs` / `shop_trades` | 全量 NPC 商店、交互点位坐标与原子兑换规则（金币/神典石/工票/军票/收藏品/回收/鉴定等） | [shops](database/shops.md) |
+| 地图 | `maps` | 游戏地图缩放参数、底图纹理标识与以太之光/都市传送网标注 | [maps](database/maps.md) |
+| 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、商店购买、NPC 兑换、任务奖励/交纳） | [item_relations](database/item_relations.md) |
 | 关联装备 | `gear_groups` / `gear_group_members` | 同套装、幻化套装成员、同模型装备分组 | [gear_groups](database/gear_groups.md) |
 | 任务 | `quests` | 国服任务主表（完成目标与每步坐标、接取条件、昔日重现、非物品/解锁奖励、流程文本与剧情排序） | [quests](database/quests.md) |
 | 任务 | `quest_dialogues` | 按任务主键分表存储的 NPC 对话、系统提示与选项剧本 | [quest_dialogues](database/quest_dialogues.md) |

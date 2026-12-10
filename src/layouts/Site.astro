@@ -38,5 +38,8 @@ const canonical = new URL(path === 'index.html' ? '/' : `/${path}`, Astro.site);
       </footer>
     </div>
     {hasMedia && <script is:inline type="application/json" id="site-assets" set:html={JSON.stringify(media).replaceAll('<', '\\u003c')}/>}
+    <script>
+      import '../client/map-trigger.js';
+    </script>
   </body>
 </html>

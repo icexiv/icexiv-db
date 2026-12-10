@@ -8,6 +8,7 @@ pub enum Kind {
     Index,
     Icons,
     Portraits,
+    Maps,
     Orchestrion,
     Manifest,
 }
@@ -19,6 +20,7 @@ impl Kind {
             Self::Index => "index",
             Self::Icons => "icons",
             Self::Portraits => "portraits",
+            Self::Maps => "maps",
             Self::Orchestrion => "orchestrion",
             Self::Manifest => "manifest.json",
         }
@@ -34,7 +36,7 @@ pub struct Args {
     #[arg(long, default_value = "cdn/assets")]
     pub assets_dir: PathBuf,
     #[arg(long, num_args = 1.., value_enum,
-        default_values = ["blobs", "index", "icons", "portraits", "orchestrion", "manifest"],
+        default_values = ["blobs", "index", "icons", "portraits", "maps", "orchestrion", "manifest"],
         conflicts_with_all = ["put", "delete", "only"])]
     pub kinds: Vec<Kind>,
     /// Override prefixes compressed with deterministic gzip (repeatable).

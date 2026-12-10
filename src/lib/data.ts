@@ -10,6 +10,8 @@ import {
   type RelationDirection,
   type RelationGroup,
   type RelationPage,
+  type ShopSourceEntry,
+  type ShopUseEntry,
   type UseProductEntry,
 } from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
@@ -24,6 +26,8 @@ export type {
   RelationDirection,
   RelationGroup,
   RelationPage,
+  ShopSourceEntry,
+  ShopUseEntry,
   UseProductEntry,
 };
 
@@ -70,6 +74,8 @@ export interface Item {
   unique: boolean;
   untradable: boolean;
   hq: boolean;
+  priceMid: number;
+  priceLow: number;
   kitStatus: string;
   kitSections: [string, [string, string, string][]][];
   hasOrchestrion: boolean;
@@ -79,11 +85,40 @@ export interface Item {
   gearGroups: GearGroup[];
 }
 
+export interface MapPinCoord {
+  mapId: number;
+  place: string;
+  x: number;
+  y: number;
+  text: string;
+}
+
+export interface MapMarker {
+  kind: 'aetheryte' | 'aethernet';
+  name: string;
+  x: number;
+  y: number;
+  icon: number;
+}
+
+export interface MapDetail {
+  id: number;
+  texId: string;
+  placeName: string;
+  subPlaceName: string;
+  regionName: string;
+  sizeFactor: number;
+  offsetX: number;
+  offsetY: number;
+  markers: MapMarker[];
+}
+
 export type QuestLink = [id: string, name: string, level?: string];
 export interface QuestTodo {
   text: string;
   qty: number;
   location: string;
+  coord?: MapPinCoord;
 }
 export interface QuestDutyEntry {
   id: number;
@@ -109,6 +144,7 @@ export interface QuestRequirements {
   houseRequired: boolean;
   deliveryQuest: QuestLink | null;
   issuerCoord: string;
+  issuerMapCoord?: MapPinCoord;
 }
 export interface QuestUnlocks {
   action: string;
@@ -216,6 +252,10 @@ const seriesCols = new Set(
 );
 
 const hasItemRelations = existingTables.has('item_relations');
+const hasShops = existingTables.has('shops') && existingTables.has('shop_npcs') && existingTables.has('shop_trades');
+const hasShopMapIds = hasShops
+  && db.prepare('PRAGMA table_info(shop_npcs)').all<{ name: string }>().some(r => r.name === 'map_id');
+const hasMaps = existingTables.has('maps');
 const hasQuestLinks = existingTables.has('quest_links');
 const hasQuestDialogues = existingTables.has('quest_dialogues');
 const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
@@ -286,6 +326,8 @@ export const quests: QuestCatalogMeta = {
 const relationRegistry = createRelationRegistry({
   db,
   hasItemRelations,
+  hasShops,
+  hasShopMapIds,
   sectionShort: SECTION_SHORT,
   lookup,
   toItemRef,
@@ -387,11 +429,49 @@ const stmts: Record<string, SqliteStatement> = {
         `),
       }
     : {}),
+  ...(hasMaps
+    ? {
+        mapById: db.prepare(`
+          SELECT id, tex_id, place_id, sub_place_id, region_id,
+                 size_factor, offset_x, offset_y, markers_json
+          FROM maps
+          WHERE id = ?
+        `),
+      }
+    : {}),
 };
 
 export function dbHealth(): boolean {
   const row = stmts.health.get<{ ok: number }>();
   return row?.ok === 1;
+}
+
+export function mapDetail(mapId: number): MapDetail | null {
+  if (!hasMaps || !Number.isSafeInteger(mapId) || mapId <= 0) return null;
+  const row = stmts.mapById.get<{
+    id: number; tex_id: string; place_id: number; sub_place_id: number; region_id: number;
+    size_factor: number; offset_x: number; offset_y: number; markers_json: string;
+  }>(mapId);
+  if (!row) return null;
+  const rawMarkers = row.markers_json ? (JSON.parse(row.markers_json) as [string, string, number, number, number][]) : [];
+  const markers: MapMarker[] = rawMarkers.map(([kind, name, x, y, icon]) => ({
+    kind: kind === 'aethernet' ? 'aethernet' : 'aetheryte',
+    name: String(name),
+    x: Number(x),
+    y: Number(y),
+    icon: Number(icon || 0),
+  }));
+  return {
+    id: Number(row.id),
+    texId: String(row.tex_id || ''),
+    placeName: row.place_id > 0 ? (lookup<string>('places', row.place_id) ?? '') : '',
+    subPlaceName: row.sub_place_id > 0 ? (lookup<string>('places', row.sub_place_id) ?? '') : '',
+    regionName: row.region_id > 0 ? (lookup<string>('places', row.region_id) ?? '') : '',
+    sizeFactor: Number(row.size_factor || 100),
+    offsetX: Number(row.offset_x || 0),
+    offsetY: Number(row.offset_y || 0),
+    markers,
+  };
 }
 
 export function itemRelationPage(
@@ -515,6 +595,8 @@ export function itemDetail(itemId: number): Item | null {
     unique: Boolean(row.is_unique),
     untradable: Boolean(row.untradable),
     hq,
+    priceMid: Number(row.price_mid ?? 0),
+    priceLow: Number(row.price_low ?? 0),
     kitStatus,
     kitSections,
     hasOrchestrion: Boolean(row.orchestrion),
@@ -638,22 +720,29 @@ export function questDetail(questId: number): Quest | null {
   };
   const steps = JSON.parse(String(row.steps_json)) as string[];
 
-  const formatCoord = (coord?: [number, number, number]): string => {
-    if (!Array.isArray(coord) || coord.length !== 3) return '';
-    const [coordPlaceId, cx, cy] = coord;
-    const coordPlace = lookup<string>('places', coordPlaceId) ?? '';
-    const coordStr = `(${Number(cx).toFixed(1)}, ${Number(cy).toFixed(1)})`;
-    return coordPlace ? `${coordPlace} ${coordStr}` : coordStr;
+  const parseCoord = (coord?: number[]): MapPinCoord | undefined => {
+    if (!Array.isArray(coord) || coord.length < 3) return undefined;
+    const [coordPlaceId, cx, cy, mapId = 0] = coord;
+    const place = lookup<string>('places', coordPlaceId) ?? '';
+    const x = Number(cx);
+    const y = Number(cy);
+    const coordStr = `(${x.toFixed(1)}, ${y.toFixed(1)})`;
+    const text = place ? `${place} ${coordStr}` : coordStr;
+    return { mapId: Number(mapId || 0), place, x, y, text };
   };
 
   const todos: QuestTodo[] = row.todos_json
-    ? (JSON.parse(String(row.todos_json)) as { text?: string; qty?: number; loc?: [number, number, number] }[])
+    ? (JSON.parse(String(row.todos_json)) as { text?: string; qty?: number; loc?: number[] }[])
         .filter(t => t && typeof t.text === 'string' && t.text)
-        .map(t => ({
-          text: String(t.text),
-          qty: Number(t.qty ?? 0),
-          location: formatCoord(t.loc),
-        }))
+        .map(t => {
+          const parsed = parseCoord(t.loc);
+          return {
+            text: String(t.text),
+            qty: Number(t.qty ?? 0),
+            location: parsed?.text ?? '',
+            ...(parsed && parsed.mapId > 0 ? { coord: parsed } : {}),
+          };
+        })
     : [];
 
   const dialogues: [string, string][] = hasQuestDialogues
@@ -744,7 +833,8 @@ export function questDetail(questId: number): Quest | null {
     const dq = fetchQuestNodes([Number(rawReqs.deliveryQuest)]).get(Number(rawReqs.deliveryQuest));
     if (dq) deliveryQuest = [String(dq.id), dq.name, String(dq.level)];
   }
-  const issuerCoord = formatCoord(rawReqs.issuerCoord);
+  const issuerParsed = parseCoord(rawReqs.issuerCoord);
+  const issuerCoord = issuerParsed?.text ?? '';
 
   const requirements: QuestRequirements = {
     jobLabel,
@@ -761,6 +851,7 @@ export function questDetail(questId: number): Quest | null {
     houseRequired,
     deliveryQuest,
     issuerCoord,
+    ...(issuerParsed && issuerParsed.mapId > 0 ? { issuerMapCoord: issuerParsed } : {}),
   };
 
   const otherEntry = rawRewards.other

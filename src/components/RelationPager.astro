@@ -1,0 +1,45 @@
+---
+interface Props {
+  total: number;
+  pageSize: number;
+  label?: string;
+}
+
+const { total, pageSize, label = '分页导航' } = Astro.props;
+const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+function buildPageWindow(current: number, pages: number): (number | 'ellipsis')[] {
+  if (pages <= 5) return Array.from({ length: pages }, (_, i) => i + 1);
+  const out: (number | 'ellipsis')[] = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(pages - 1, current + 1);
+  if (start > 2) out.push('ellipsis');
+  for (let p = start; p <= end; p++) out.push(p);
+  if (end < pages - 1) out.push('ellipsis');
+  out.push(pages);
+  return out;
+}
+
+const items = totalPages > 1 ? buildPageWindow(1, totalPages) : [];
+---
+{totalPages > 1 && (
+  <nav class="relation-pager" aria-label={label} data-relation-pager>
+    <span class="relation-pager-info" data-page-status>第 1 / {totalPages} 页 · 共 {total.toLocaleString('zh-CN')} 项</span>
+    <div class="relation-pager-controls">
+      <button type="button" class="relation-page-btn" data-page-prev disabled>上一页</button>
+      <div class="relation-page-nums" data-page-nums>
+        {items.map(item => item === 'ellipsis' ? (
+          <span class="relation-page-ellipsis" aria-hidden="true">…</span>
+        ) : (
+          <button
+            type="button"
+            class="relation-page-num"
+            data-page={String(item)}
+            aria-current={item === 1 ? 'page' : undefined}
+          >{item}</button>
+        ))}
+      </div>
+      <button type="button" class="relation-page-btn" data-page-next>下一页</button>
+    </div>
+  </nav>
+)}

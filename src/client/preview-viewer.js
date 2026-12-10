@@ -29,21 +29,9 @@ import {
   submitIssueReport,
 } from './preview-debug.js';
 
-export const RENDERER_RELEASE = 'v0.2.2';
+import {formatPreviewLoading} from './preview-loading.js';
 
-const PHASES = {
-  prepare: '准备场景配置',
-  engine: '初始化 WebGPU 引擎',
-  'model-files': '下载模型资源',
-  'actor-files': '下载角色资源',
-  'action-files': '下载动作资源',
-  'unpack-model': '装配 3D 模型',
-  'unpack-actor': '装配角色模型',
-  'unpack-effect': '装配特效与时间轴',
-  'first-frame': '编译管线并绘制首帧',
-  materials: '加载材质',
-  geometry: '读取模型几何',
-};
+export const RENDERER_RELEASE = 'v0.2.3';
 
 export const BACKGROUND_PRESETS = [
   {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
@@ -1590,10 +1578,10 @@ class IcexivPreviewShell extends HTMLElement {
         </header>
         <div class="body" data-inspector="closed">
           <div class="stage">
-            <div class="load-pill" hidden>
+            <div class="load-pill" role="status" aria-live="polite" hidden>
               <div class="load-row"><span class="spinner" aria-hidden="true"></span><span class="load-text"></span></div>
               <span class="load-detail" hidden></span>
-              <div class="load-bar" data-indeterminate><div class="load-bar-fill"></div></div>
+              <div class="load-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-indeterminate><div class="load-bar-fill"></div></div>
             </div>
             <div class="notice" role="status" hidden><span class="notice-text"></span><button type="button" class="notice-report" title="提交渲染问题报告">上报</button><button type="button" class="notice-close" aria-label="关闭提示">×</button></div>
             <div class="gpu-error-banner" role="alert" hidden>
@@ -2622,19 +2610,23 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     let pendingLoad = null;
     const applyLoading = ({phase, done, total, detail}) => {
       if (signal.aborted) return;
-      loadPill.hidden = !phase;
-      if (!phase) return;
-      const base = PHASES[phase] ?? phase;
-      const count = total > 0 ? ` · ${done}/${total}` : done > 0 ? ` · ${done} 个文件` : '…';
-      loadText.textContent = base + count;
-      loadDetail.textContent = detail || '';
-      loadDetail.hidden = !detail;
-      if (total > 0) {
+      const view = formatPreviewLoading(phase, done, total, detail);
+      loadPill.hidden = !view.active;
+      if (!view.active) {
+        delete loadPill.dataset.phase;
+        return;
+      }
+      loadPill.dataset.phase = view.phase;
+      loadText.textContent = view.text;
+      loadDetail.textContent = view.detail;
+      loadDetail.hidden = !view.detail;
+      if (!view.indeterminate) {
         loadBar.removeAttribute('data-indeterminate');
-        const pct = Math.max(4, Math.min(100, Math.round((done / total) * 100)));
-        loadBarFill.style.width = `${pct}%`;
+        loadBar.setAttribute('aria-valuenow', String(view.percent));
+        loadBarFill.style.width = `${view.percent}%`;
       } else {
         loadBar.setAttribute('data-indeterminate', '');
+        loadBar.removeAttribute('aria-valuenow');
         loadBarFill.style.width = '';
       }
     };
@@ -2671,7 +2663,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       for (const id of gpuHealthTimers) clearTimeout(id);
       gpuHealthTimers.clear();
     }
-    signal.addEventListener?.('abort', clearGpuHealthTimers, {once: true});
+    signal.addEventListener?.('abort', () => {
+      if (loadRaf) { cancelAnimationFrame(loadRaf); loadRaf = 0; }
+      clearGpuHealthTimers();
+    }, {once: true});
 
     function syncGpuErrorBanner(info) {
       if (signal.aborted || !gpuErrorBanner) return;
@@ -2761,7 +2756,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
     try {
       if (!navigator.gpu) throw Error('浏览器不支持 WebGPU');
-      setLoading('engine');
+      setLoading('sdk');
 
       const tOpen0 = performance.now();
       const [sdk] = await Promise.all([import(/* @vite-ignore */ viewportUrl.href), import(/* @vite-ignore */ controlsUrl.href)]);
@@ -2769,6 +2764,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       debugCtx.timings.sdkImportMs = tSdk - tOpen0;
       console.log(`[icexiv-preview] import SDK: ${(tSdk - tOpen0).toFixed(1)}ms`);
       signal.throwIfAborted();
+
+      setLoading('meta');
 
       const vp = document.createElement('icexiv-viewport');
       const transport = document.createElement('icexiv-controls');
@@ -3642,6 +3639,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           sig.throwIfAborted();
           debugCtx.pendingScene = scene;
           debugCtx.error = null;
+          if (!hasRenderedOnce) setLoading('engine');
           const result = await vp.loadScene(scene, {source, signal: sig});
           sig.throwIfAborted();
           const tLoaded = performance.now();

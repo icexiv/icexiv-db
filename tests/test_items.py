@@ -92,8 +92,9 @@ class ItemTests(unittest.TestCase):
             index = json.loads((assets / "index.json").read_text())
             self.assertEqual(index[0][3], 12)
             self.assertEqual(index[1][3], 0)
-            self.assertEqual(index[1][-1], 1)  # item 2 is craftable
-            self.assertEqual(index[0][-1], 0)
+            self.assertEqual(index[1][10], 1)  # item 2 is craftable
+            self.assertEqual(index[0][10], 0)
+            self.assertEqual(index[0][11], 1)  # rarity
             self.assertEqual(len(ids), 1002)
             self.assertEqual(catalog["pageCount"], 11)
             self.assertFalse((root / "content/.data/icexiv.sqlite").exists())

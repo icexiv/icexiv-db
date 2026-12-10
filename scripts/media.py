@@ -20,16 +20,17 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = 8015
-ASSET_KINDS = ("icons", "portraits", "orchestrion", "index", "blobs", "manifest")
+ASSET_KINDS = ("icons", "portraits", "maps", "orchestrion", "index", "blobs", "manifest")
 
 CDN_ORIGIN = "https://cdn.icexiv.top"
 
 # Named asset profiles selectable via `GAME_ASSETS_SOURCE=<name>` (or pass an `https://...` URL directly).
-# Any individual kind can also be overridden via `GAME_ASSETS_{ICONS,PORTRAITS,ORCHESTRION,INDEX,BLOBS,MANIFEST}_BASE`.
+# Any individual kind can also be overridden via `GAME_ASSETS_{ICONS,PORTRAITS,MAPS,ORCHESTRION,INDEX,BLOBS,MANIFEST}_BASE`.
 PROFILES = {
     "disabled": {
         "icons": "",
         "portraits": "",
+        "maps": "",
         "orchestrion": "",
         "index": "",
         "blobs": "",
@@ -38,6 +39,7 @@ PROFILES = {
     "local": {
         "icons": f"http://127.0.0.1:{PORT}/assets/icons",
         "portraits": f"http://127.0.0.1:{PORT}/assets/portraits",
+        "maps": f"http://127.0.0.1:{PORT}/assets/maps",
         "orchestrion": f"http://127.0.0.1:{PORT}/assets/orchestrion",
         "index": f"http://127.0.0.1:{PORT}/assets/index",
         "blobs": f"http://127.0.0.1:{PORT}/assets/blobs",
@@ -46,6 +48,7 @@ PROFILES = {
     "prod": {
         "icons": f"{CDN_ORIGIN}/assets/icons",
         "portraits": f"{CDN_ORIGIN}/assets/portraits",
+        "maps": f"{CDN_ORIGIN}/assets/maps",
         "orchestrion": f"{CDN_ORIGIN}/assets/orchestrion",
         "index": f"{CDN_ORIGIN}/assets/index",
         "blobs": f"{CDN_ORIGIN}/assets/blobs",
@@ -63,7 +66,7 @@ SDK_FILES = (
 )
 EFFECT_SDK = ("effect-worker.js",)
 DISABLED_VALUES = {"disabled", "none", "off", "false", "0"}
-KEY_PATTERN = re.compile(r"(icons|portraits|orchestrion|index|blobs)/[A-Za-z0-9_./-]+")
+KEY_PATTERN = re.compile(r"(icons|portraits|maps|orchestrion|index|blobs)/[A-Za-z0-9_./-]+")
 
 
 def sync_sdk(source=None, dest=None):

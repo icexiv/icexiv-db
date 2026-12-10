@@ -3,7 +3,14 @@ import {iconUrl as resolveIconUrl, portraitUrl as resolvePortraitUrl} from './as
 
 const root = document.querySelector('#catalog');
 const flagLabels = {tradable:'可交易', craftable:'可合成'};
-const filterKeys = ['area', 'category', 'patch', ...Object.keys(flagLabels), 'job', 'slot', 'equipMin', 'equipMax', 'itemMin', 'itemMax', 'buffs'];
+const filterKeys = ['area', 'category', 'patch', ...Object.keys(flagLabels), 'job', 'slot', 'rarity', 'equipMin', 'equipMax', 'itemMin', 'itemMax', 'buffs'];
+const rarityMeta = [
+  ['1', '普通'],
+  ['2', '精良'],
+  ['3', '稀有'],
+  ['4', '史诗'],
+  ['7', '以太'],
+];
 const defaultSort = '-release';
 const sortModes = {'-release':'版本 · 从新到旧', release:'版本 · 从旧到新', id:'编号 ↑', '-id':'编号 ↓', name:'名称 ↑', '-name':'名称 ↓'};
 const effectSortModes = {'buff-desc':'效果 · 降序', 'buff-asc':'效果 · 升序'};
@@ -13,7 +20,6 @@ const gathering = ['采矿工', '园艺工', '捕鱼人'];
 const fashionCategories = new Set([34,35,36,37,38,40,41,42,43]);
 // 家具、庭具、桌台、桌上、壁挂、地毯
 const furnishingCategories = new Set([57,76,77,78,79,80]);
-const fashionSlots = new Set(['头部','身体','手部','腿部','脚部','耳部','颈部','腕部','手指']);
 const emptyFilters = () => Object.fromEntries(filterKeys.map(k => [k, '']));
 
 function readState() {
@@ -485,18 +491,17 @@ async function start() {
       return {body, row};
     }
     const chipStates = [];
-    function chip(parent, key, value, text) {
+    function chip(parent, key, value, text, extraClass = '') {
       const button = document.createElement('button');
       button.type = 'button';
+      if (extraClass) button.className = extraClass;
+      if (key === 'rarity' && value) button.setAttribute('data-rarity', value);
       button.textContent = text;
       parent.append(button);
       chipStates.push({button,key,value});
       button.addEventListener('click', () => {
-        if (key === 'slot' && value) {
-          const set = new Set(state.slot.split(',').filter(Boolean));
-          if (!set.delete(value)) set.add(value);
-          state.slot = [...set].join(',');
-        } else state[key] = value;
+        if (button.disabled) return;
+        state[key] = value;
         navigate(state.query, 1);
       });
     }
@@ -521,8 +526,12 @@ async function start() {
     const slots = band('部位');
     chip(slots.body, 'slot', '', '全部部位');
     for (const slot of new Set(Object.values(facets.slots).flat())) chip(slots.body, 'slot', slot, slot);
+    const rarities = band('稀有度');
+    chip(rarities.body, 'rarity', '', '全部稀有度');
+    for (const [code, label] of rarityMeta) chip(rarities.body, 'rarity', code, label, 'rarity-chip');
     const ranges = band('范围');
     const hasSlots = Object.keys(facets.slots).length > 0;
+    const hasRarity = index.some(row => row[11] != null);
     const fields = {};
     const rangeGroups = {};
     for (const [key, name] of [['equip','装备等级'], ['item','物品品级']]) {
@@ -583,7 +592,7 @@ async function start() {
     function options(field, entries, placeholder = '不限') {
       const fragment = document.createDocumentFragment();
       const groups = new Map();
-      for (const [value, name, group] of [['', placeholder], ...entries]) {
+      for (const [value, name, group, disabled] of [['', placeholder], ...entries]) {
         if (group && !groups.has(group)) {
           const section = document.createElement('optgroup');
           section.label = group;
@@ -593,12 +602,25 @@ async function start() {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = name;
+        if (disabled) option.disabled = true;
         (groups.get(group) || fragment).append(option);
       }
       field.replaceChildren(fragment);
     }
     const categories = [...new Set(index.map(r => r[2]))];
     const hasCrafting = index.some(row => row[10] != null);
+    const fashionAvailableSlots = new Set();
+    const fashionAvailableRarities = new Set();
+    const fashionAvailableJobs = new Set();
+    for (const [, , cat, , level, , slot, job, , , , rarity] of index) {
+      if (level !== 1 || !fashionCategories.has(cat)) continue;
+      for (const s of facets.slots[slot] || []) fashionAvailableSlots.add(s);
+      if (rarity != null) fashionAvailableRarities.add(String(rarity));
+      for (const j of facets.jobs[job] || []) fashionAvailableJobs.add(j);
+    }
+    const fashionHasJob = value => jobGroups[value]
+      ? jobGroups[value].some(j => fashionAvailableJobs.has(j))
+      : fashionAvailableJobs.has(value);
     options(fields.patch.field, [...new Set(index.map(r => r[8]).filter(Boolean))]
       .sort().reverse().map(p => [p,p,/^\d\./.test(p) ? `${p[0]}.x` : '其他记录']));
     let lastView;
@@ -684,7 +706,9 @@ async function start() {
       if (fashion) {
         state.equipMin = state.equipMax = '1';
         if (!fashionCategories.has(Number(state.category))) state.category = '';
-        state.slot = state.slot.split(',').filter(s => fashionSlots.has(s)).join(',');
+        if (state.slot && !fashionAvailableSlots.has(state.slot)) state.slot = '';
+        if (state.rarity && !fashionAvailableRarities.has(state.rarity)) state.rarity = '';
+        if (state.job && !fashionHasJob(state.job)) state.job = '';
       }
       fashionSwitch.hidden = !gear;
       fashionSwitch.setAttribute('aria-checked',String(fashion));
@@ -692,12 +716,12 @@ async function start() {
       gearSection.hidden = !gear && !furnishing && !unlock && !consumable;
       jobs.row.hidden = !gear || !names.length;
       slots.row.hidden = !gear || !hasSlots;
+      rarities.row.hidden = !gear || !hasRarity;
       ranges.row.hidden = !gear;
       const cards = layout === 'cards';
       grid.hidden = !cards;
       table.hidden = cards;
       for (const [mode, button] of layoutButtons) button.setAttribute('aria-pressed', String(mode === layout));
-      const selectedSlots = state.slot.split(',').filter(Boolean);
       const editable = filterKeys.filter(key => !(fashion && key.startsWith('equip')));
       const active = editable.filter(key => !['area','category','patch'].includes(key) && !(key in flagLabels) && state[key]).length;
       const title = unlock ? '解锁筛选' : furnishing ? '摆设筛选' : consumable ? '食药筛选' : '装备筛选';
@@ -714,14 +738,19 @@ async function start() {
       if (gear && active) selection = `已选 ${active} 项条件`;
       summary.textContent = selection ? `${title} · ${selection}` : title;
       for (const {key, value, button} of chipStates) {
-        button.hidden = fashion && key === 'slot' && !!value && !fashionSlots.has(value);
-        const selected = key === 'slot' && value ? selectedSlots.includes(value) : state[key] === value;
-        button.setAttribute('aria-pressed', String(selected));
+        const disabled = fashion && !!value && (
+          (key === 'slot' && !fashionAvailableSlots.has(value))
+          || (key === 'rarity' && !fashionAvailableRarities.has(value))
+          || (key === 'job' && !fashionHasJob(value))
+        );
+        button.hidden = false;
+        button.disabled = disabled;
+        button.setAttribute('aria-pressed', String(!disabled && state[key] === value));
       }
       const viewKey = fashion ? 'fashion' : state.view;
       if (!unlock && !furnishing && lastView !== viewKey) {
-        options(fields.category.field, categories.filter(id => inView(id, state.view) && (!fashion || fashionCategories.has(id)))
-          .sort((a,b) => a-b).map(id => [id, ...categoryOf(id)]));
+        options(fields.category.field, categories.filter(id => inView(id, state.view))
+          .sort((a,b) => a-b).map(id => [id, ...categoryOf(id), fashion && !fashionCategories.has(id)]));
         lastView = viewKey;
       }
       for (const [view, button] of buttons) button.setAttribute('aria-pressed', String(view === state.view));
@@ -735,7 +764,7 @@ async function start() {
       reset.hidden = activeCount === 0;
       filterBadge.hidden = activeCount === 0;
       filterBadge.textContent = String(activeCount);
-      const results = index.filter(([id, name, cat, , level, ilvl, slot, job, patch, tradable, craftable]) =>
+      const results = index.filter(([id, name, cat, , level, ilvl, slot, job, patch, tradable, craftable, rarity]) =>
         (!state.tradable || tradable === Number(state.tradable)) &&
         (!state.craftable || craftable === Number(state.craftable)) &&
         (!state.patch || state.patch === patch) &&
@@ -746,7 +775,8 @@ async function start() {
           && (!state.equipMax || level <= Number(state.equipMax))
           && (!state.itemMin || ilvl >= Number(state.itemMin))
           && (!state.itemMax || ilvl <= Number(state.itemMax))
-          && (!selectedSlots.length || facets.slots[slot]?.some(s => selectedSlots.includes(s)))
+          && (!state.slot || facets.slots[slot]?.includes(state.slot))
+          && (!state.rarity || String(rarity) === state.rarity)
           && (!state.job || facets.jobs[job]?.some(j => (jobGroups[state.job] || [state.job]).includes(j)))))
         && (!selectedBuffs.length || (state.view === 'consumable'
           && selectedBuffs.every(tag => facets.consumableBuffs?.[id]?.values?.[tag])))

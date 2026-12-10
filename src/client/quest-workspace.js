@@ -97,8 +97,24 @@ function start() {
   const pagerTop = document.querySelector('#qw-table-pager-top');
   const pagerBottom = document.querySelector('#qw-table-pager-bottom');
   const inspector = document.querySelector('#qw-inspector');
+  const expandBtn = document.querySelector('#qwi-expand');
+  const expandLabel = document.querySelector('#qwi-expand-label');
+  const copyLinkBtn = document.querySelector('#qwi-copy-link');
   const liveRegion = document.querySelector('#qw-live');
   if (!shell || !canvas || !mini) return;
+
+  let inspectorExpanded = false;
+  let copyLinkTimer = null;
+
+  function setInspectorExpanded(expanded) {
+    inspectorExpanded = Boolean(expanded && !inspector.hidden);
+    inspector.classList.toggle('is-expanded', inspectorExpanded);
+    if (expandBtn) {
+      expandBtn.setAttribute('aria-expanded', String(inspectorExpanded));
+      expandBtn.title = inspectorExpanded ? '缩小回到右侧' : '放大展开阅读';
+    }
+    if (expandLabel) expandLabel.textContent = inspectorExpanded ? '缩小' : '放大';
+  }
 
   const ctx = canvas.getContext('2d');
   const miniCtx = mini.getContext('2d');
@@ -437,7 +453,7 @@ function start() {
         genre: lookups.genres.get(String(row[4])) || '未分类',
         expansion: lookups.expansions.get(String(row[6])) || '未分类',
         place: lookups.places.get(String(row[7])) || '',
-        href: new URL(`${id}.html`, detailBase).href,
+        href: new URL(`index.html?quest=${id}`, detailBase).href,
         seriesHref: group.slug ? new URL(`${group.slug}.html`, seriesBase).href : '',
       };
     });
@@ -1518,8 +1534,6 @@ function start() {
     inspector.hidden = false;
     document.querySelector('#qwi-tabs').hidden = true;
     document.querySelector('#qwi-quest-body').hidden = true;
-    document.querySelector('#qwi-permalink').hidden = true;
-    document.querySelector('#qwi-detail-link').hidden = true;
     document.querySelector('#qwi-series-link').hidden = true;
 
     const secEl = document.querySelector('#qwi-section');
@@ -1602,7 +1616,10 @@ function start() {
 
     const locateBtn = document.querySelector('#qwi-locate-atlas');
     locateBtn.textContent = '在星图中定位';
-    locateBtn.onclick = () => focusDuty(duty, true);
+    locateBtn.onclick = () => {
+      if (inspectorExpanded) setInspectorExpanded(false);
+      focusDuty(duty, true);
+    };
   }
 
   function clearSelection({ sync = true } = {}) {
@@ -1610,6 +1627,7 @@ function start() {
     selected = null;
     selectedDuty = null;
     updateFocusHighlight();
+    setInspectorExpanded(false);
     inspector.hidden = true;
     if (state.mode === 'table' || state.mode === 'split') renderTable(false);
     if (state.mode === 'atlas' || state.mode === 'split') scheduleRender();
@@ -1624,15 +1642,11 @@ function start() {
     document.querySelector('#qwi-tabs').hidden = false;
     document.querySelector('#qwi-quest-body').hidden = false;
     document.querySelector('#qwi-duty-body').hidden = true;
-    document.querySelector('#qwi-permalink').hidden = false;
-    document.querySelector('#qwi-detail-link').hidden = false;
     const secEl = document.querySelector('#qwi-section');
     secEl.textContent = node.section.name;
     secEl.style.setProperty('--inspector-color', node.section.color);
     document.querySelector('#qwi-title').textContent = node.name;
     document.querySelector('#qwi-meta').textContent = `#${node.id} · Lv. ${node.level} · ${node.expansion}`;
-    document.querySelector('#qwi-permalink').href = node.href;
-    document.querySelector('#qwi-detail-link').href = node.href;
 
     const badges = document.querySelector('#qwi-badges');
     badges.replaceChildren();
@@ -1699,6 +1713,7 @@ function start() {
     if (node.seriesHref) seriesLink.href = node.seriesHref;
     updateInspectorFooterButton();
     document.querySelector('#qwi-locate-atlas').onclick = () => {
+      if (inspectorExpanded) setInspectorExpanded(false);
       if (state.mode === 'table') {
         setMode('atlas', { focusSelected: true });
       } else {
@@ -1720,14 +1735,70 @@ function start() {
     }
   }
 
-  function renderInspectorFacts(node, detail) {
+  function buildQuestMapPins(detail) {
+    const groups = new Map();
+    const add = (mapId, key, pin) => {
+      if (!groups.has(mapId)) groups.set(mapId, []);
+      groups.get(mapId).push({ key, pin });
+    };
+    const ic = detail?.requirements?.issuerMapCoord;
+    if (ic?.mapId) {
+      add(ic.mapId, 'issuer', {
+        label: detail.issuerName ? `接取 · ${detail.issuerName}` : '接取位置',
+        x: ic.x,
+        y: ic.y,
+        place: ic.place || '',
+      });
+    }
+    (detail?.todos || []).forEach((todo, idx) => {
+      const c = todo.coord;
+      if (!c?.mapId) return;
+      add(c.mapId, `todo-${idx}`, {
+        label: todo.text.length > 26 ? `${todo.text.slice(0, 26)}…` : todo.text,
+        x: c.x,
+        y: c.y,
+        place: c.place || '',
+        note: todo.qty > 1 ? `目标 ${idx + 1}（×${todo.qty}）` : `目标 ${idx + 1}`,
+      });
+    });
+    return (mapId, key) => {
+      const list = groups.get(mapId) || [];
+      return {
+        pins: list.map(entry => entry.pin),
+        activeIndex: Math.max(0, list.findIndex(entry => entry.key === key)),
+      };
+    };
+  }
+
+  function makeMapCoordBtn(coord, text, label, note, pinGroup) {
+    const btn = el('button', null, 'map-coord-btn');
+    btn.type = 'button';
+    btn.setAttribute('data-map-trigger', '');
+    btn.dataset.mapId = String(coord.mapId);
+    btn.dataset.mapX = String(coord.x);
+    btn.dataset.mapY = String(coord.y);
+    btn.dataset.mapPlace = coord.place || '';
+    btn.dataset.mapLabel = label || '';
+    if (note) btn.dataset.mapNote = note;
+    if (pinGroup?.pins?.length > 1) {
+      btn.dataset.mapPins = JSON.stringify(pinGroup.pins);
+      btn.dataset.mapActive = String(pinGroup.activeIndex);
+    }
+    btn.title = '在地图上查看位置';
+    btn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14s4.5-4.2 4.5-7.75a4.5 4.5 0 1 0-9 0C3.5 9.8 8 14 8 14Z"/><circle cx="8" cy="6.25" r="1.5"/></svg>';
+    btn.append(el('span', text));
+    return btn;
+  }
+
+  function renderInspectorFacts(node, detail, pinsFor) {
     const facts = document.querySelector('#qwi-facts');
     facts.replaceChildren();
     const req = detail?.requirements || null;
     const placeDisplay = req?.issuerCoord || detail?.placeName || node.place || '—';
+    const issuerCoord = req?.issuerMapCoord || null;
     const beastDisplay = [req?.beastTribe, req?.beastRank].filter(Boolean).join(' · ');
     const rows = [
-      [req?.issuerCoord ? '接取位置' : '地点', placeDisplay],
+      [req?.issuerCoord ? '接取位置' : '地点', placeDisplay, issuerCoord],
       ...(detail?.issuerName ? [['起始 NPC', detail.issuerName]] : []),
       ...(detail?.targetName && detail.targetName !== detail.issuerName ? [['目标 NPC', detail.targetName]] : []),
       ...(req?.jobLabel ? [['要求职业', req.jobLabel]] : []),
@@ -1747,10 +1818,22 @@ function start() {
       ['类型', detail?.genreName || node.genre],
       ...(detail ? [['重复周期', req?.repeatLabel || (detail.repeatable ? '可重复' : '不可重复')]] : []),
     ];
-    for (const [label, value] of rows) {
+    for (const [label, value, mapCoord] of rows) {
       if (!value) continue;
       const item = el('div', null, 'qw-fact');
-      item.append(el('span', label), el('strong', value));
+      const valEl = el('strong');
+      if (mapCoord?.mapId && pinsFor) {
+        valEl.append(makeMapCoordBtn(
+          mapCoord,
+          value,
+          detail?.issuerName ? `接取 · ${detail.issuerName}` : '接取位置',
+          '',
+          pinsFor(mapCoord.mapId, 'issuer'),
+        ));
+      } else {
+        valEl.textContent = value;
+      }
+      item.append(el('span', label), valEl);
       facts.append(item);
     }
   }
@@ -1776,7 +1859,8 @@ function start() {
   }
 
   function renderInspectorDetail(node, detail) {
-    renderInspectorFacts(node, detail);
+    const pinsFor = buildQuestMapPins(detail);
+    renderInspectorFacts(node, detail, pinsFor);
 
     // Official quest journal banner image (gracefully hidden if unavailable)
     const bannerWrap = document.querySelector('#qwi-banner-wrap');
@@ -1791,21 +1875,33 @@ function start() {
       bannerImg.removeAttribute('src');
     }
 
-    // Todos (concise completion checklist + per-step map coordinates)
+    // Todos (concise completion checklist + per-step clickable map coordinates)
     const todosWrap = document.querySelector('#qwi-todos-wrap');
     const todosEl = document.querySelector('#qwi-todos');
     todosEl.replaceChildren();
     if (detail.todos?.length) {
       todosWrap.hidden = false;
-      for (const todo of detail.todos) {
+      detail.todos.forEach((todo, idx) => {
         const li = el('li', null, 'qw-todo-item');
         const main = el('div', null, 'qw-todo-main');
         main.append(el('span', todo.text, 'qw-todo-text'));
-        if (todo.location) main.append(el('span', todo.location, 'qw-todo-loc'));
+        if (todo.coord?.mapId && todo.location) {
+          const btn = makeMapCoordBtn(
+            todo.coord,
+            todo.location,
+            todo.text.length > 26 ? `${todo.text.slice(0, 26)}…` : todo.text,
+            todo.qty > 1 ? `目标 ${idx + 1}（×${todo.qty}）` : `目标 ${idx + 1}`,
+            pinsFor(todo.coord.mapId, `todo-${idx}`),
+          );
+          btn.classList.add('qw-todo-loc-btn');
+          main.append(btn);
+        } else if (todo.location) {
+          main.append(el('span', todo.location, 'qw-todo-loc'));
+        }
         li.append(main);
         if (todo.qty > 1) li.append(el('span', `×${todo.qty}`, 'qw-todo-qty'));
         todosEl.append(li);
-      }
+      });
     } else {
       todosWrap.hidden = true;
     }
@@ -2054,8 +2150,11 @@ function start() {
   }
 
   function openCanvasMetrics() {
-    const openW = Math.max(220, viewport.width - 32);
-    const centerScreenX = viewport.width / 2;
+    const drawerW = (!inspector.hidden && state.mode === 'atlas' && !isSheetViewport() && !inspectorExpanded)
+      ? inspector.offsetWidth
+      : 0;
+    const openW = Math.max(220, viewport.width - drawerW - 32);
+    const centerScreenX = drawerW > 0 ? Math.max(120, (viewport.width - drawerW) / 2) : viewport.width / 2;
     const sheetH = (!inspector.hidden && isSheetViewport()) ? inspector.offsetHeight : 0;
     const openH = Math.max(140, viewport.height - sheetH);
     const centerScreenY = sheetH > 0 ? Math.max(44, openH / 2) : viewport.height / 2;
@@ -3357,6 +3456,28 @@ function start() {
     modeTableBtn.addEventListener('click', () => setMode('table'));
 
     document.querySelector('#qwi-close').addEventListener('click', clearSelection);
+    expandBtn?.addEventListener('click', () => setInspectorExpanded(!inspectorExpanded));
+    copyLinkBtn?.addEventListener('click', () => {
+      const url = new URL(location.href);
+      if (selected) {
+        url.searchParams.set('quest', String(selected.id));
+        url.searchParams.delete('duty');
+      } else if (selectedDuty) {
+        url.searchParams.set('duty', String(selectedDuty.id));
+        url.searchParams.delete('quest');
+      }
+      navigator.clipboard?.writeText(url.href).then(() => {
+        copyLinkBtn.textContent = '已复制';
+        clearTimeout(copyLinkTimer);
+        copyLinkTimer = setTimeout(() => { copyLinkBtn.textContent = '复制链接'; }, 1600);
+      }).catch(() => {});
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !inspectorExpanded) return;
+      if (document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setInspectorExpanded(false);
+    });
     document.querySelector('#qwi-tab-overview').addEventListener('click', () => setInspectorTab('overview'));
     document.querySelector('#qwi-tab-steps').addEventListener('click', () => setInspectorTab('steps'));
     document.querySelector('#qwi-tab-dialogue').addEventListener('click', () => setInspectorTab('dialogue'));
@@ -3609,7 +3730,10 @@ function start() {
       if (event.key === '+' || event.key === '=') zoomAt(1.25);
       else if (event.key === '-') zoomAt(1 / 1.25);
       else if (event.key === '0') fitToView(true);
-      else if (event.key === 'Escape') clearSelection();
+      else if (event.key === 'Escape') {
+        if (inspectorExpanded) setInspectorExpanded(false);
+        else clearSelection();
+      }
       else if (event.key === 'ArrowLeft') camera.x -= 120 / camera.scale;
       else if (event.key === 'ArrowRight') camera.x += 120 / camera.scale;
       else if (event.key === 'ArrowUp') camera.y -= 120 / camera.scale;

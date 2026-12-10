@@ -33,8 +33,10 @@ CREATE TABLE lookups (
 | `stains` | `Stain.csv` | `{"name": "素雪白", "color": "#...", "shade": 1}` | 染料名称、十六进制色值与色系分组 |
 | `quest_genres` | `JournalGenre.csv` | `{"name": "...", "category": 1, "icon": 61412}` | 任务细分类型、所属章节与图标 ID |
 | `quest_categories` | `JournalCategory.csv` | `{"name": "...", "section": "0"}` | 任务大类与板块编号 |
-| `places` | `PlaceName.csv` | `"格里达尼亚新街"` | 地名字符串 |
-| `npcs` | `ENpcResident.csv` | `"缪恩"` | NPC 名称字符串 |
+| `places` | `PlaceName.csv` | `"格里达尼亚新街"` | 地名字符串（任务与商店 NPC 共用） |
+| `npcs` | `ENpcResident.csv` | `"缪恩"` | NPC 名称字符串（任务与商店 NPC 共用） |
+| `eobjs` | `EObjName.csv` | `"熔炉"` | 商店交互物件名称字符串 |
+| `achievements` | `Achievement.csv` | `"胜利的荣光1"` | 被商店解锁条件引用的成就名称字符串 |
 | `expansions` | `ExVersion.csv` | `"重生之境"` | 资料片名称字符串 |
 | `beast_tribes` | `BeastTribe.csv` | `"蜥蜴人族：灰党"` | 友好部族名称字符串（国服 `Name` 实际右移 1 列至第 12 列） |
 | `festivals` | `Festival.csv` | `"红莲节"` | 季节活动名称字符串 |

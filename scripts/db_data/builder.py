@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import tarfile
 import tempfile
 import urllib.request
 
 from .csv_io import as_flag, as_int, file_sha256, sha256_bytes, sheet
+from .maps import build_maps
 from .quests import build_quests
 from .routes import resolve_consumable, resolve_orchestrion, resolve_preview, resolve_unlock
 from .schema import IcexivDbWriter, compact_json
-from .tables import PORTRAIT_CSVS, build_portraits, build_recipes, load_tables
+from .shops import build_shops
+from .tables import CRAFT_TYPES, PORTRAIT_CSVS, build_portraits, build_recipes, load_tables
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_VERSION = 3
@@ -21,7 +24,7 @@ DEFAULT_REPO = "thewakingsands/ffxiv-datamining-cn"
 
 USED_CSVS = (
     "Item.csv", "ItemUICategory.csv", "ClassJob.csv", "ClassJobCategory.csv",
-    "EquipSlotCategory.csv", "ItemAction.csv", "Recipe.csv", "ItemFood.csv",
+    "EquipSlotCategory.csv", "ItemAction.csv", "Recipe.csv", "RecipeLevelTable.csv", "ItemFood.csv",
     "BaseParam.csv", "Status.csv", "OrchestrionPath.csv", "Emote.csv",
     "ActionTimeline.csv", "Mount.csv", "Companion.csv", "Ornament.csv",
     "ModelChara.csv", "BuddyEquip.csv", "Glasses.csv", "HousingFurniture.csv",
@@ -30,15 +33,235 @@ USED_CSVS = (
     "Quest.csv", "QuestClassJobReward.csv", "QuestClassJobSupply.csv", "BeastRankBonus.csv",
     "QuestAcceptAdditionCondition.csv", "ScenarioTree.csv", "QuestChapter.csv", "QuestRedoChapterUI.csv",
     "ExVersion.csv", "JournalGenre.csv", "JournalCategory.csv",
-    "PlaceName.csv", "ENpcResident.csv", "BeastTribe.csv", "BeastReputationRank.csv",
+    "PlaceName.csv", "ENpcResident.csv", "ENpcBase.csv", "BeastTribe.csv", "BeastReputationRank.csv",
     "GrandCompany.csv", "QuestRewardOther.csv", "Action.csv", "GeneralAction.csv",
-    "ContentFinderCondition.csv", "ContentType.csv", "InstanceContent.csv", "TomestonesItem.csv", "Level.csv", "Map.csv", "Festival.csv",
-    "ParamGrow.csv", "GilShop.csv", "SatisfactionNpc.csv", "DeliveryQuest.csv",
+    "ContentFinderCondition.csv", "ContentType.csv", "InstanceContent.csv", "TomestonesItem.csv", "Level.csv", "Map.csv", "MapMarker.csv", "Aetheryte.csv", "Festival.csv",
+    "ParamGrow.csv", "GilShop.csv", "GilShopItem.csv", "SpecialShop.csv",
+    "GCShop.csv", "GCScripShopCategory.csv", "GCScripShopItem.csv", "FccShop.csv",
+    "DisposalShop.csv", "DisposalShopItem.csv",
+    "CollectablesShop.csv", "CollectablesShopItem.csv", "CollectablesShopItemGroup.csv",
+    "CollectablesShopRefine.csv", "CollectablesShopRewardScrip.csv", "CollectablesShopRewardItem.csv",
+    "AnimaWeapon5TradeItem.csv", "HWDGathererInspection.csv", "HWDGathererInspectionReward.csv",
+    "GatheringItem.csv", "FishParameter.csv", "LotteryExchangeShop.csv",
+    "InclusionShop.csv", "InclusionShopCategory.csv", "InclusionShopSeries.csv", "FateShop.csv",
+    "TopicSelect.csv", "PreHandler.csv", "CustomTalk.csv", "CustomTalkNestHandlers.csv", "CustomTalkSimpleNest.csv",
+    "Currency.csv", "Achievement.csv",
+    "SatisfactionNpc.csv", "DeliveryQuest.csv",
     "GCRankLimsaMaleText.csv", "GCRankGridaniaMaleText.csv", "GCRankUldahMaleText.csv",
-    "EventItem.csv", "EObjName.csv", "BNpcName.csv",
+    "EventItem.csv", "EObj.csv", "EObjName.csv", "BNpcName.csv",
     "TerritoryType.csv", "LogMessage.csv",
     *PORTRAIT_CSVS,
 )
+
+
+_CRAFT_JOB_INDEX = {name: idx for idx, name in enumerate(CRAFT_TYPES)}
+_GC_SEAL_IDS = frozenset((20, 21, 22))
+_CORE_CURRENCY_IDS = frozenset((25, 27, 28, 29, 26533, 26807))
+
+
+def build_market_profile(db_path: Path) -> dict[str, dict]:
+    """Project the browser profile for market.icexiv.top directly from canonical icexiv.sqlite.
+
+    Backward compatible with the base `{ name, icon, canBeHq? }` shape while optionally attaching:
+      - `r`: marketable crafting recipes `[id, job(0..7), level, yield, [[matId, qty], ...], stars?]`
+      - `s`: source summaries `{ g?, e?, q? }` projected from `item_relations`
+    """
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        profile: dict[str, dict] = {}
+        item_meta: dict[int, tuple[int, int, int, int]] = {}
+        marketable_ids: set[int] = set()
+
+        for iid, name, icon, hq, untradable, search_cat, category, price_mid in conn.execute(
+            """
+            SELECT id, name, icon, hq, untradable, search_category, category, price_mid
+            FROM items
+            ORDER BY id
+            """
+        ):
+            entry: dict = {"name": name, "icon": icon}
+            if hq:
+                entry["canBeHq"] = True
+            profile[str(iid)] = entry
+            item_meta[iid] = (untradable, search_cat, category, price_mid)
+            if not untradable and search_cat > 0:
+                marketable_ids.add(iid)
+
+        # 1. Recipes for marketable results, with ingredients ordered by `pos`.
+        ings_by_recipe: dict[int, list[list[int]]] = {}
+        for rid, mat_id, qty in conn.execute(
+            """
+            SELECT target_id, item_id, qty
+            FROM item_relations
+            WHERE direction = 'use' AND kind = 'recipe'
+            ORDER BY target_id, pos, id
+            """
+        ):
+            ings_by_recipe.setdefault(rid, []).append([mat_id, qty])
+
+        recipe_ingredient_ids: set[int] = set()
+        recipes_by_result: dict[int, list[list]] = {}
+        for rid, result_id, craft, yield_count, level, stars in conn.execute(
+            "SELECT id, result_item_id, craft, yield_count, level, stars FROM recipes ORDER BY id"
+        ):
+            if result_id not in marketable_ids:
+                continue
+            job = _CRAFT_JOB_INDEX.get(craft)
+            if job is None:
+                continue
+            ings = ings_by_recipe.get(rid, [])
+            for mat_id, _ in ings:
+                recipe_ingredient_ids.add(mat_id)
+            rec = [rid, job, level, yield_count, ings]
+            if stars > 0:
+                rec.append(stars)
+            recipes_by_result.setdefault(result_id, []).append(rec)
+
+        for iid, recs in recipes_by_result.items():
+            profile[str(iid)]["r"] = recs
+
+        # 2. Source summaries for marketable items and ingredients of marketable recipes.
+        source_scope = marketable_ids | recipe_ingredient_ids
+
+        # 2a. NPC Gil shops (shop_gil)
+        gil_best: dict[int, tuple[int, bool]] = {}
+        for iid, shop_unlock, req_json, costs_json in conn.execute(
+            """
+            SELECT r.item_id, s.unlock_quest, t.req_json, t.costs_json
+            FROM item_relations r
+            JOIN shop_trades t ON t.id = r.target_id
+            JOIN shops s ON s.id = t.shop_id
+            WHERE r.direction = 'source' AND r.kind = 'shop_gil'
+            """
+        ):
+            if iid not in source_scope:
+                continue
+            price = 0
+            try:
+                costs = json.loads(costs_json)
+                if costs and isinstance(costs[0], dict):
+                    price = int(costs[0].get("qty") or 0)
+            except (ValueError, TypeError):
+                price = 0
+            if price <= 0:
+                price = item_meta.get(iid, (0, 0, 0, 0))[3]
+            if price <= 0:
+                continue
+            restricted = bool(shop_unlock) or bool(req_json and req_json != "{}")
+            prev = gil_best.get(iid)
+            if prev is None:
+                gil_best[iid] = (price, restricted)
+            else:
+                # Prefer unrestricted access; within same restriction tier prefer lowest price.
+                prev_price, prev_restricted = prev
+                if prev_restricted and not restricted:
+                    gil_best[iid] = (price, False)
+                elif prev_restricted == restricted and price < prev_price:
+                    gil_best[iid] = (price, restricted)
+
+        # 2b. Single-cost NPC exchanges (shop_exchange)
+        raw_exchanges: dict[int, set[tuple[int | str, int, int]]] = {}
+        for iid, receives_json, costs_json in conn.execute(
+            """
+            SELECT r.item_id, t.receives_json, t.costs_json
+            FROM item_relations r
+            JOIN shop_trades t ON t.id = r.target_id
+            WHERE r.direction = 'source' AND r.kind = 'shop_exchange'
+            """
+        ):
+            if iid not in source_scope:
+                continue
+            try:
+                costs = json.loads(costs_json)
+                receives = json.loads(receives_json)
+            except (ValueError, TypeError):
+                continue
+            if len(costs) != 1 or not isinstance(costs[0], dict):
+                continue
+            c = costs[0]
+            cqty = int(c.get("qty") or 0)
+            if cqty <= 0:
+                continue
+            cid: int | str = int(c["itemId"]) if c.get("itemId") else str(c.get("currency") or "")
+            if not cid:
+                continue
+            rqty = 1
+            for rec in receives:
+                if isinstance(rec, dict) and int(rec.get("itemId") or 0) == iid:
+                    rqty = max(1, int(rec.get("qty") or 1))
+                    break
+            raw_exchanges.setdefault(iid, set()).add((cid, cqty, rqty))
+
+        def _exchange_sort_key(entry: tuple[int | str, int, int]) -> tuple[int, str, int, int]:
+            cid, cqty, rqty = entry
+            if cid == "gc_seal" or cid in _GC_SEAL_IDS:
+                prio = 0
+            elif cid in _CORE_CURRENCY_IDS:
+                prio = 1
+            elif cid == "fc_credits":
+                prio = 2
+            elif isinstance(cid, int):
+                untradable, _, category, _ = item_meta.get(cid, (0, 0, 0, 0))
+                if category == 100:
+                    prio = 2
+                elif untradable and category in (61, 63):
+                    prio = 3
+                else:
+                    prio = 4
+            else:
+                prio = 3
+            return (prio, f"{cid:010d}" if isinstance(cid, int) else f"z:{cid}", cqty, rqty)
+
+        exchanges_by_item: dict[int, list[list]] = {}
+        for iid, entries in raw_exchanges.items():
+            # Collapse identical all-3-faction Grand Company seal trades (20/21/22) into "gc_seal".
+            by_pair: dict[tuple[int, int], set[int]] = {}
+            for cid, cqty, rqty in entries:
+                if isinstance(cid, int) and cid in _GC_SEAL_IDS:
+                    by_pair.setdefault((cqty, rqty), set()).add(cid)
+            collapsed_pairs = {pair for pair, fids in by_pair.items() if fids == _GC_SEAL_IDS}
+
+            normalized: set[tuple[int | str, int, int]] = set()
+            for cid, cqty, rqty in entries:
+                if isinstance(cid, int) and cid in _GC_SEAL_IDS and (cqty, rqty) in collapsed_pairs:
+                    normalized.add(("gc_seal", cqty, rqty))
+                else:
+                    normalized.add((cid, cqty, rqty))
+
+            ordered = sorted(normalized, key=_exchange_sort_key)
+            exchanges_by_item[iid] = [
+                [cid, cqty] if rqty == 1 else [cid, cqty, rqty]
+                for cid, cqty, rqty in ordered
+            ]
+
+        # 2c. Quest rewards count (quest)
+        quest_counts: dict[int, int] = {}
+        for iid, cnt in conn.execute(
+            """
+            SELECT item_id, COUNT(DISTINCT target_id)
+            FROM item_relations
+            WHERE direction = 'source' AND kind = 'quest'
+            GROUP BY item_id
+            """
+        ):
+            if iid in source_scope and cnt > 0:
+                quest_counts[iid] = int(cnt)
+
+        for iid in sorted(gil_best.keys() | exchanges_by_item.keys() | quest_counts.keys()):
+            src: dict = {}
+            if iid in gil_best:
+                price, restricted = gil_best[iid]
+                src["g"] = [price, 1] if restricted else price
+            if iid in exchanges_by_item:
+                src["e"] = exchanges_by_item[iid]
+            if iid in quest_counts:
+                src["q"] = quest_counts[iid]
+            if src:
+                profile[str(iid)]["s"] = src
+
+        return profile
+    finally:
+        conn.close()
 
 
 def _same_model_peers(records: list[dict]) -> dict[int, list[int]]:
@@ -163,6 +386,20 @@ def build(
     recipes_doc = build_recipes(csv_dir, raw_by_id, tables.actions)
     item_names = {str(iid): raw_by_id[iid]["Name"] for iid in sorted_ids}
     quests_doc = build_quests(csv_dir, item_names, commit=commit)
+    shops_doc = build_shops(csv_dir, raw_by_id)
+    referenced_map_ids: set[int] = set()
+    if shops_doc is not None:
+        referenced_map_ids.update(shops_doc.get("mapIds", ()))
+    if quests_doc is not None:
+        for q in quests_doc.get("quests", []):
+            ic = q.get("requirements", {}).get("issuerCoord")
+            if isinstance(ic, list) and len(ic) >= 4 and int(ic[3]) > 0:
+                referenced_map_ids.add(int(ic[3]))
+            for td in q.get("todos", []):
+                loc = td.get("loc")
+                if isinstance(loc, list) and len(loc) >= 4 and int(loc[3]) > 0:
+                    referenced_map_ids.add(int(loc[3]))
+    maps_doc = build_maps(csv_dir, referenced_map_ids)
 
     items: list[dict] = []
     preview_count = 0
@@ -185,6 +422,8 @@ def build(
             "unique": as_flag(row, "IsUnique"),
             "untradable": as_flag(row, "IsUntradable"),
             "hq": as_flag(row, "CanBeHq"),
+            "priceMid": as_int(row, "Price{Mid}"),
+            "priceLow": as_int(row, "Price{Low}"),
         }
 
         if dye_count := as_int(row, "DyeCount"):
@@ -235,14 +474,13 @@ def build(
         db.write_gear_groups(gear_groups, gear_by_item)
         if quests_doc is not None:
             db.write_quests(quests_doc)
+        if shops_doc is not None:
+            db.write_shops(shops_doc)
+        if maps_doc is not None:
+            db.write_maps(maps_doc)
 
-    # Derive the thin browser profile for market.icexiv.top directly from the built dataset.
-    market_profile: dict[str, dict] = {}
-    for rec in items:
-        entry: dict = {"name": rec["name"], "icon": rec["icon"]}
-        if rec["hq"]:
-            entry["canBeHq"] = True
-        market_profile[str(rec["id"])] = entry
+    # Derive the browser profile for market.icexiv.top directly from canonical icexiv.sqlite.
+    market_profile = build_market_profile(db_path)
     market_path = output_dir / "profiles" / "market.json"
     market_path.parent.mkdir(parents=True, exist_ok=True)
     market_raw = (json.dumps(market_profile, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
@@ -262,6 +500,8 @@ def build(
             "items": len(items),
             "recipes": len(recipes_doc["byResult"]),
             "quests": len(quests_doc["quests"]) if quests_doc is not None else 0,
+            "shops": len(shops_doc["shops"]) if shops_doc is not None else 0,
+            "shopTrades": len(shops_doc["trades"]) if shops_doc is not None else 0,
         },
         "market": {
             "path": "profiles/market.json",
@@ -291,6 +531,7 @@ def build(
         f"db-data: wrote {len(items)} items ({preview_count} with preview specs), "
         f"{len(recipes_doc['byResult'])} craftable results"
         + (f", {len(quests_doc['quests'])} quests" if quests_doc is not None else "")
+        + (f", {len(shops_doc['shops'])} shops ({len(shops_doc['trades'])} trades)" if shops_doc is not None else "")
         + f" -> {db_path}"
     )
     return manifest

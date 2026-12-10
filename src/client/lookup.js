@@ -205,7 +205,7 @@ if (form) {
           priority: preferQuest ? 0 : 3,
           render(entry) {
             const link = document.createElement('a');
-            link.href = new URL(`quests/${entry.id}.html`, assets).href;
+            link.href = new URL(`quests/index.html?quest=${entry.id}`, assets).href;
             const mark = document.createElement('span');
             mark.className = 'lookup-quest-mark';
             const label = document.createElement('span');

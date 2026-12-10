@@ -262,6 +262,14 @@ def build_recipes(
     if not actions or not recipes_csv.is_file():
         return {"books": {}, "byResult": {}}
 
+    rlt_map: dict[int, tuple[int, int]] = {}
+    rlt_csv = csv_dir / "RecipeLevelTable.csv"
+    if rlt_csv.is_file():
+        for row in sheet(rlt_csv):
+            rid = as_int(row, "#")
+            if rid:
+                rlt_map[rid] = (as_int(row, "ClassJobLevel"), as_int(row, "Stars"))
+
     books: dict[int, int] = {}
     for iid, row in raw_by_id.items():
         act = actions.get(as_int(row, "ItemAction"))
@@ -280,6 +288,7 @@ def build_recipes(
         if result not in raw_by_id:
             raise ValueError(f"Unknown result item: {result}")
         recipe, yield_ = as_int(row, "#"), as_int(row, "Amount{Result}")
+        level, stars = rlt_map.get(as_int(row, "RecipeLevelTable"), (0, 0))
         ingredients = []
         for slot in range(8):
             amount = as_int(row, f"Amount{{Ingredient}}[{slot}]")
@@ -288,7 +297,9 @@ def build_recipes(
                 if ing not in raw_by_id:
                     raise ValueError(f"Unknown ingredient {ing} in recipe {recipe}")
                 ingredients.append([ing, amount])
-        by_result.setdefault(result, []).append([recipe, CRAFT_TYPES[as_int(row, "CraftType")], yield_, ingredients])
+        by_result.setdefault(result, []).append(
+            [recipe, CRAFT_TYPES[as_int(row, "CraftType")], yield_, ingredients, level, stars]
+        )
         if key:
             contents.setdefault(books[key], []).append([recipe, result, yield_])
 

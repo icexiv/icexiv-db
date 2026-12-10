@@ -16,6 +16,8 @@ export default class GamePreview extends HTMLElement {
     if (!assets?.index || !assets?.blobs || (!assets?.manifest && !assets?.vfsRoot)) return;
 
     const heading = document.createElement('h2');
+    heading.id = 'preview';
+    heading.className = 'anchored-heading';
     const body = document.createElement('section');
     body.id = 'item-preview';
     const titles = {
@@ -29,7 +31,15 @@ export default class GamePreview extends HTMLElement {
       indoor: '室内家具模型',
       outdoor: '庭具模型',
     };
-    heading.textContent = titles[spec.kind] ?? '3D 模型预览';
+    const titleText = titles[spec.kind] ?? '3D 模型预览';
+    heading.textContent = titleText;
+    const anchor = document.createElement('a');
+    anchor.href = '#preview';
+    anchor.className = 'heading-anchor';
+    anchor.setAttribute('aria-label', `复制「${titleText}」链接`);
+    anchor.title = '复制链接';
+    anchor.innerHTML = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 9.25a3.25 3.25 0 0 0 4.6 0l1.9-1.9a3.25 3.25 0 0 0-4.6-4.6l-1.1 1.1"/><path d="M9.25 6.75a3.25 3.25 0 0 0-4.6 0l-1.9 1.9a3.25 3.25 0 0 0 4.6 4.6l1.1-1.1"/></svg>';
+    heading.append(anchor);
     this.replaceChildren(heading, body);
 
     try {

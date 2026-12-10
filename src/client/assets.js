@@ -52,3 +52,10 @@ export function portraitUrl(image, assetRoot) {
   if (typeof image === 'string') return new URL(image.replace(/^\//, ''), root).href;
   return resolveAsset(`portraits/${image}.webp`, root);
 }
+
+export function mapUrl(texId, assetRoot) {
+  const root = assetRoot || defaultRoot();
+  if (!texId) return '';
+  const flat = String(texId).replaceAll('/', '_');
+  return resolveAsset(`maps/${flat}.webp`, root);
+}

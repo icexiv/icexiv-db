@@ -24,9 +24,7 @@ use crate::{
 
 static ORCH_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-/// Decode an FFXIV `.tex` buffer (mip 0, first surface) to lossless RGBA WebP,
-/// optionally downscaling proportionally to fit within `max_dim x max_dim`.
-pub fn tex_to_webp(tex_bytes: &[u8], max_dim: Option<u32>) -> Result<Vec<u8>> {
+fn decode_tex_rgba(tex_bytes: &[u8]) -> Result<RgbaImage> {
     let tex = Tex::parse(tex_bytes).context("parse TEX")?;
     let mip = tex.mip(0).context("read TEX mip 0")?;
     let w = u32::from(mip.width());
@@ -38,10 +36,13 @@ pub fn tex_to_webp(tex_bytes: &[u8], max_dim: Option<u32>) -> Result<Vec<u8>> {
     if rgba.len() > plane_len {
         rgba.truncate(plane_len);
     }
+    RgbaImage::from_raw(w, h, rgba)
+        .ok_or_else(|| anyhow::anyhow!("decoded RGBA buffer mismatch for {w}x{h}"))
+}
 
-    let img = RgbaImage::from_raw(w, h, rgba)
-        .ok_or_else(|| anyhow::anyhow!("decoded RGBA buffer mismatch for {w}x{h}"))?;
-
+fn encode_rgba_webp(img: RgbaImage, max_dim: Option<u32>) -> Result<Vec<u8>> {
+    let w = img.width();
+    let h = img.height();
     let img = if let Some(limit) = max_dim
         && (w > limit || h > limit)
     {
@@ -63,6 +64,33 @@ pub fn tex_to_webp(tex_bytes: &[u8], max_dim: Option<u32>) -> Result<Vec<u8>> {
         )
         .context("encode WebP")?;
     Ok(out)
+}
+
+/// Decode an FFXIV `.tex` buffer (mip 0, first surface) to lossless RGBA WebP,
+/// optionally downscaling proportionally to fit within `max_dim x max_dim`.
+pub fn tex_to_webp(tex_bytes: &[u8], max_dim: Option<u32>) -> Result<Vec<u8>> {
+    encode_rgba_webp(decode_tex_rgba(tex_bytes)?, max_dim)
+}
+
+/// Composite FFXIV map base texture with optional multiplicative parchment mask and encode WebP.
+pub fn composite_map_to_webp(
+    base_bytes: &[u8],
+    mask_bytes: Option<&[u8]>,
+    max_dim: Option<u32>,
+) -> Result<Vec<u8>> {
+    let mut base = decode_tex_rgba(base_bytes).context("decode base map TEX")?;
+    if let Some(mask_raw) = mask_bytes
+        && let Ok(mask) = decode_tex_rgba(mask_raw)
+        && mask.width() == base.width()
+        && mask.height() == base.height()
+    {
+        for (bp, mp) in base.pixels_mut().zip(mask.pixels()) {
+            bp[0] = ((u16::from(bp[0]) * u16::from(mp[0])) / 255) as u8;
+            bp[1] = ((u16::from(bp[1]) * u16::from(mp[1])) / 255) as u8;
+            bp[2] = ((u16::from(bp[2]) * u16::from(mp[2])) / 255) as u8;
+        }
+    }
+    encode_rgba_webp(base, max_dim)
 }
 
 fn icon_paths(id: u32, prefer_hr1: bool) -> [String; 2] {
@@ -229,6 +257,103 @@ pub async fn extract_portraits(
         ui,
     )
     .await
+}
+
+pub async fn extract_maps(
+    sqpack: SharedSqPack,
+    assets_dir: &Path,
+    tex_ids: BTreeSet<String>,
+    jobs: usize,
+    force: bool,
+    ui: &Ui,
+) -> Result<()> {
+    let out_dir = assets_dir.join("maps");
+    let total = tex_ids.len();
+    let pending: Vec<String> = tex_ids
+        .into_iter()
+        .filter(|tex_id| {
+            let file_key = tex_id.replace('/', "_");
+            force || !out_dir.join(format!("{file_key}.webp")).is_file()
+        })
+        .collect();
+    let skipped = total - pending.len();
+
+    let stage = ui.stage("maps", Some(total as u64), jobs);
+    stage.inc(skipped as u64);
+    if pending.is_empty() {
+        stage.finish(format!("{total}/{total} · ↷{skipped} cached"));
+        return Ok(());
+    }
+    fs::create_dir_all(&out_dir).with_context(|| format!("create {}", out_dir.display()))?;
+
+    let extracted = Arc::new(AtomicUsize::new(0));
+    let missing = Arc::new(AtomicUsize::new(0));
+
+    let mut tasks = stream::iter(pending.into_iter().map(|tex_id| {
+        let sqpack = Arc::clone(&sqpack);
+        let out_dir = out_dir.clone();
+        let stage = stage.clone();
+        let extracted = Arc::clone(&extracted);
+        let missing = Arc::clone(&missing);
+        async move {
+            let _guard = stage.track(format!("map {tex_id}"));
+            let flat = tex_id.replace('/', "");
+            let base_candidates = [
+                format!("ui/map/{tex_id}/{flat}_m.tex"),
+                format!("ui/map/{tex_id}/{flat}_s.tex"),
+            ];
+            let mut base_bytes = None;
+            for path in &base_candidates {
+                if let Some(bytes) = read_optional(&sqpack, path).await? {
+                    base_bytes = Some(bytes);
+                    break;
+                }
+            }
+            let Some(base_bytes) = base_bytes else {
+                let m = missing.fetch_add(1, Ordering::Relaxed) + 1;
+                tracing::warn!(tex_id = %tex_id, "map texture not found in SqPack");
+                stage.inc(1);
+                stage.set_detail(format!("+{} ↷{skipped} ?{m}", extracted.load(Ordering::Relaxed)));
+                return Ok::<(), anyhow::Error>(());
+            };
+            let mask_path = format!("ui/map/{tex_id}/{flat}m_m.tex");
+            let mask_bytes = read_optional(&sqpack, &mask_path).await?;
+
+            let file_key = tex_id.replace('/', "_");
+            let dest = out_dir.join(format!("{file_key}.webp"));
+            tokio::task::spawn_blocking(move || -> Result<()> {
+                let webp = composite_map_to_webp(&base_bytes, mask_bytes.as_deref(), Some(1024))
+                    .with_context(|| format!("convert map {tex_id} to WebP"))?;
+                cas::write_atomic(&dest, &webp)
+            })
+            .await
+            .context("map WebP worker panicked")??;
+
+            let e = extracted.fetch_add(1, Ordering::Relaxed) + 1;
+            stage.inc(1);
+            stage.set_detail(format!("+{e} ↷{skipped}"));
+            Ok(())
+        }
+    }))
+    .buffer_unordered(jobs);
+
+    while let Some(res) = tasks.next().await {
+        res?;
+    }
+    drop(tasks);
+
+    let ext = extracted.load(Ordering::Relaxed);
+    let miss = missing.load(Ordering::Relaxed);
+    stage.finish(format!("{total}/{total} · +{ext} ↷{skipped} ?{miss}"));
+    tracing::info!(
+        kind = "maps",
+        extracted = ext,
+        skipped,
+        missing = miss,
+        total,
+        "map extraction complete"
+    );
+    Ok(())
 }
 
 struct TempWorkDir(PathBuf);

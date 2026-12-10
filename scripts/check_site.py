@@ -133,12 +133,25 @@ def verify(output: Path, domestic: bool) -> None:
         has_v2 = bool(
             conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'item_relations'").fetchone()
         )
+        has_shops = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shop_trades'").fetchone()
+        )
+        has_maps = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'maps'").fetchone()
+        )
         assert db_item_count == len(ids), f"SQLite items count mismatch: {db_item_count} != {len(ids)}"
         assert db_quest_count == len(quests["items"]), "SQLite quests count mismatch"
         assert db_recipe_count > 0, "SQLite recipes table is empty"
         if has_v2:
             db_rel_count = conn.execute("SELECT COUNT(*) FROM item_relations").fetchone()[0]
             assert db_rel_count > 0, "SQLite item_relations table is empty"
+        if has_shops:
+            db_shop_count = conn.execute("SELECT COUNT(*) FROM shops").fetchone()[0]
+            db_trade_count = conn.execute("SELECT COUNT(*) FROM shop_trades").fetchone()[0]
+            assert db_shop_count > 0 and db_trade_count > 0, "SQLite shops/shop_trades tables are empty"
+        if has_maps:
+            db_map_count = conn.execute("SELECT COUNT(*) FROM maps").fetchone()[0]
+            assert db_map_count > 100, f"SQLite maps table unexpectedly small: {db_map_count}"
     finally:
         conn.close()
 
@@ -230,7 +243,8 @@ def verify(output: Path, domestic: bool) -> None:
             ("/items/page/2", "/items/page/2.html"),
             ("/items/page/1.html", "/items/index.html"),
             ("/quests", "/quests/index.html"),
-            ("/quests/65537", "/quests/65537.html"),
+            ("/quests/65537", "/quests/index.html?quest=65537"),
+            ("/quests/65537.html", "/quests/index.html?quest=65537"),
             (f"/quests/series/{first_series}", f"/quests/series/{first_series}.html"),
             ("/labs/quest-atlas", "/labs/quest-atlas.html"),
             ("/docs/renderer", "/docs/renderer.html"),
@@ -242,7 +256,7 @@ def verify(output: Path, domestic: bool) -> None:
         for missing in (
             "/items/99999999.html",
             "/items/page/99999.html",
-            "/quests/99999999.html",
+            "/quests/index.html?quest=99999999",
             "/quests/series/doesnotexist.html",
         ):
             status, _, _ = fetch(missing)
@@ -259,6 +273,31 @@ def verify(output: Path, domestic: bool) -> None:
             assert status == 200, f"quest source relations API returned {status}"
             q_api_data = json.loads(body)
             assert q_api_data["total"] > 50 and len(q_api_data["entries"]) == 10
+
+        if has_shops:
+            status, _, body = fetch("/api/items/1/relations.json?direction=use&kind=shop_gil&offset=48&limit=10")
+            assert status == 200, f"gil shop use relations API returned {status}"
+            gil_api = json.loads(body)
+            assert gil_api["total"] > 5000 and len(gil_api["entries"]) == 10
+
+            status, _, body = fetch("/api/items/28/relations.json?direction=use&kind=shop_exchange&offset=48&limit=10")
+            assert status == 200, f"exchange shop use relations API returned {status}"
+            ex_api = json.loads(body)
+            assert ex_api["total"] > 1000 and len(ex_api["entries"]) == 10
+
+            status, _, body = fetch("/api/items/4551/relations.json?direction=source&kind=shop_gil&offset=0&limit=10")
+            assert status == 200, f"gil shop source relations API returned {status}"
+            pot_api = json.loads(body)
+            assert pot_api["total"] >= 1 and len(pot_api["entries"][0]["npcs"]) > 3
+
+        if has_maps:
+            status, _, body = fetch("/api/maps/2.json")
+            assert status == 200, f"map API returned {status}"
+            map_api = json.loads(body)
+            assert map_api["texId"] == "f1t1/00" and map_api["sizeFactor"] == 200 and len(map_api["markers"]) >= 2
+
+            status, _, _ = fetch("/api/maps/99999999.json")
+            assert status == 404, f"missing map API expected 404, got {status}"
 
         status, _, body = fetch("/api/items/10/recipes.json?mode=uses&offset=48&limit=10")
         assert status == 200, f"recipes compat API returned {status}"
@@ -286,9 +325,9 @@ def verify(output: Path, domestic: bool) -> None:
             ("items/21080.html", "/items/21080.html"),
             ("quests/index.html", "/quests/index.html"),
             ("quests/page/2.html", "/quests/page/2.html"),
-            ("quests/65537.html", "/quests/65537.html"),
-            ("quests/67749.html", "/quests/67749.html"),
-            ("quests/67826.html", "/quests/67826.html"),
+            ("quests/index.html", "/quests/index.html?quest=65537"),
+            ("quests/index.html", "/quests/index.html?quest=67749"),
+            ("quests/index.html", "/quests/index.html?quest=67826"),
             (f"quests/series/{first_series}.html", f"/quests/series/{first_series}.html"),
             ("labs/quest-atlas.html", "/labs/quest-atlas.html"),
             *((p, "/" + p) for p in sorted(expected_static_html)),
@@ -303,7 +342,7 @@ def verify(output: Path, domestic: bool) -> None:
             directory, name = posixpath.split(logical_path)
             if directory == "items" and name != "index.html":
                 assert "item-fields" in parser.ids, f"{url_path}: missing static item facts"
-            elif directory == "quests" and name != "index.html":
+            elif url_path.startswith("/quests/index.html?quest="):
                 assert parser.quest_fallback, f"{url_path}: missing static quest relations"
             elif logical_path == "labs/quest-atlas.html":
                 assert {"quest-atlas", "atlas-canvas", "atlas-inspector"} <= parser.ids, f"{url_path}: missing atlas UI"

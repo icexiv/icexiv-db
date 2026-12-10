@@ -55,12 +55,19 @@ pub enum Command {
 pub enum ExtractKind {
     Icons,
     Portraits,
+    Maps,
     Orchestrion,
     Vfs,
 }
 
 impl ExtractKind {
-    pub const ALL: [Self; 4] = [Self::Icons, Self::Portraits, Self::Orchestrion, Self::Vfs];
+    pub const ALL: [Self; 5] = [
+        Self::Icons,
+        Self::Portraits,
+        Self::Maps,
+        Self::Orchestrion,
+        Self::Vfs,
+    ];
 }
 
 #[derive(clap::Args, Debug)]

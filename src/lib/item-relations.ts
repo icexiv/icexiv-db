@@ -42,6 +42,50 @@ export interface QuestRelationEntry {
   tags: string[];
 }
 
+export interface ShopNpcInfo {
+  actorType: 'npc' | 'eobj';
+  name: string;
+  place: string;
+  coord: string;
+  mapId?: number;
+  mapX?: number;
+  mapY?: number;
+  tabName: string;
+  unlockQuest?: { id: string; name: string };
+}
+
+export interface ShopItemEntry {
+  item?: ItemRef;
+  currencyLabel?: string;
+  qty: number;
+  qtyLabel: string;
+  hq?: boolean;
+  collectabilityLabel?: string;
+}
+
+export interface ShopSourceEntry {
+  tradeKind: string;
+  kindLabel: string;
+  receives: ShopItemEntry[];
+  costs: ShopItemEntry[];
+  free: boolean;
+  requirements: { label: string; questId?: string }[];
+  npcs: ShopNpcInfo[];
+}
+
+export interface ShopUseEntry {
+  tradeKind: string;
+  kindLabel: string;
+  product?: ItemRef;
+  productQtyLabel: string;
+  productHq?: boolean;
+  extraReceives: ShopItemEntry[];
+  costs: ShopItemEntry[];
+  requirements: { label: string; questId?: string }[];
+  npcSummary: string;
+  npcs: ShopNpcInfo[];
+}
+
 export interface GenericRelationEntry {
   title: string;
   href?: string;
@@ -56,6 +100,8 @@ export type RelationEntry =
   | BookRecipeEntry
   | UseProductEntry
   | QuestRelationEntry
+  | ShopSourceEntry
+  | ShopUseEntry
   | GenericRelationEntry;
 
 export interface RelationGroup {
@@ -63,6 +109,8 @@ export interface RelationGroup {
   kind: string;
   label: string;
   countUnit: string;
+  countText?: string;
+  pillCount?: number;
   total: number;
   pageSize: number;
   entries: RelationEntry[];
@@ -87,10 +135,28 @@ export interface RelationProvider {
 export interface RelationContext {
   db: SqliteDatabase;
   hasItemRelations: boolean;
+  hasShops?: boolean;
+  hasShopMapIds?: boolean;
   sectionShort: Record<string, string>;
   lookup: <T>(kind: string, id: string | number) => T | undefined;
   toItemRef: (id: number, name: string | null, icon: number | null, category: number | null, version?: string | null) => ItemRef;
 }
+
+const SHOP_KIND_LABEL: Record<string, string> = {
+  gil: '金币商店',
+  special: '特殊兑换',
+  gc_scrip: '军票兑换',
+  fcc: '部队战绩',
+  disposal: '回收置换',
+  collectables: '收藏品交纳',
+  anima_sand: '水晶砂交换',
+  hwd_inspect: '云冠检验',
+  lottery: 'NPC 鉴定',
+};
+
+const CURRENCY_LABEL: Record<string, string> = {
+  fc_credits: '部队战绩',
+};
 
 const QUEST_ROLE_LABEL: Record<string, string> = {
   fixed: '固定奖励',
@@ -143,7 +209,7 @@ export function formatQuestItemMeta(
 }
 
 export function createRelationRegistry(ctx: RelationContext) {
-  const { db, hasItemRelations, sectionShort, lookup, toItemRef } = ctx;
+  const { db, hasItemRelations, hasShops = false, hasShopMapIds = false, sectionShort, lookup, toItemRef } = ctx;
 
   const stmts: Record<string, SqliteStatement> = hasItemRelations
     ? {
@@ -205,6 +271,31 @@ export function createRelationRegistry(ctx: RelationContext) {
           ORDER BY q.level, q.id, ir.pos
           LIMIT ? OFFSET ?
         `),
+        ...(hasShops
+          ? {
+              shopSources: db.prepare(`
+                SELECT st.id, st.shop_id, st.kind, st.receives_json, st.costs_json, st.req_json,
+                       s.name AS shop_name, s.unlock_quest AS shop_unlock_quest
+                FROM item_relations ir
+                JOIN shop_trades st ON st.id = ir.target_id
+                JOIN shops s ON s.id = st.shop_id
+                WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = ?
+                ORDER BY st.id
+              `),
+              shopUseGroupCount: db.prepare(`
+                SELECT COUNT(DISTINCT group_id) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'use' AND kind = ? AND group_id IS NOT NULL
+              `),
+              shopUseGroupsPage: db.prepare(`
+                SELECT DISTINCT group_id
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'use' AND kind = ? AND group_id IS NOT NULL
+                ORDER BY CASE WHEN group_id > 0 THEN 0 ELSE 1 END, ABS(group_id)
+                LIMIT ? OFFSET ?
+              `),
+            }
+          : {}),
       }
     : {
         // v1 fallback while an older icexiv.sqlite is still served before update-data publishes v2.
@@ -378,17 +469,453 @@ export function createRelationRegistry(ctx: RelationContext) {
     return { total, entries };
   }
 
+  interface RawShopAtom {
+    itemId?: number;
+    currency?: string;
+    qty?: number;
+    hq?: boolean;
+    tiers?: number[];
+    collectability?: number;
+    collectabilityTiers?: number[];
+  }
+
+  interface RawShopReq {
+    quests?: number[];
+    achievement?: number;
+    gc?: number;
+    gcRank?: number;
+    fcRank?: number;
+    group?: string;
+    levelMin?: number;
+    levelMax?: number;
+  }
+
+  interface RawShopTradeRow {
+    id: number;
+    shop_id: number;
+    kind: string;
+    receives_json: string;
+    costs_json: string;
+    req_json: string | null;
+    shop_name: string;
+    shop_unlock_quest: number;
+    group_id?: number;
+  }
+
+  function normalizeShopDisplayName(name: string): string {
+    if (name === '収集品納品') return '收藏品交易';
+    return name;
+  }
+
+  function formatShopQty(qty: number, tiers?: number[]): string {
+    if (Array.isArray(tiers)) {
+      const nums = tiers.map(Number).filter(n => Number.isFinite(n) && n > 0);
+      if (nums.length) {
+        const min = Math.min(...nums);
+        const max = Math.max(...nums);
+        if (min < max) return `×${min.toLocaleString('zh-CN')}~${max.toLocaleString('zh-CN')}`;
+        return `×${max.toLocaleString('zh-CN')}`;
+      }
+    }
+    return qty > 0 ? `×${qty.toLocaleString('zh-CN')}` : '';
+  }
+
+  function formatCollectability(atom: RawShopAtom): string | undefined {
+    if (Array.isArray(atom.collectabilityTiers)) {
+      const nums = atom.collectabilityTiers.map(Number).filter(n => Number.isFinite(n) && n > 0);
+      if (nums.length) return `收藏价值 ${nums.join('/')}`;
+    }
+    if (typeof atom.collectability === 'number' && atom.collectability > 0) {
+      return `收藏价值 ${atom.collectability}+`;
+    }
+    return undefined;
+  }
+
+  function batchLoadItems(ids: Set<number>): Map<number, ItemRef> {
+    const out = new Map<number, ItemRef>();
+    if (!ids.size) return out;
+    const list = [...ids];
+    const placeholders = list.map(() => '?').join(',');
+    const rows = db.prepare(
+      `SELECT id, name, icon, category FROM items WHERE id IN (${placeholders})`,
+    ).all<{ id: number; name: string | null; icon: number | null; category: number | null }>(...list);
+    for (const r of rows) {
+      out.set(Number(r.id), toItemRef(r.id, r.name, r.icon, r.category));
+    }
+    return out;
+  }
+
+  function batchLoadQuestNames(ids: Set<number>): Map<number, string> {
+    const out = new Map<number, string>();
+    if (!ids.size) return out;
+    const list = [...ids];
+    const placeholders = list.map(() => '?').join(',');
+    const rows = db.prepare(
+      `SELECT id, name FROM quests WHERE id IN (${placeholders})`,
+    ).all<{ id: number; name: string }>(...list);
+    for (const r of rows) {
+      out.set(Number(r.id), r.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim());
+    }
+    return out;
+  }
+
+  function batchLoadShopNpcs(
+    shopIds: Set<number>,
+    shopNames: Map<number, string>,
+  ): {
+    byShop: Map<number, { actorType: 'npc' | 'eobj'; actorId: number; mapId: number; placeId: number; mapX: number | null; mapY: number | null; tabName: string; unlockQuest: number }[]>;
+    questIds: Set<number>;
+  } {
+    const byShop = new Map<number, { actorType: 'npc' | 'eobj'; actorId: number; mapId: number; placeId: number; mapX: number | null; mapY: number | null; tabName: string; unlockQuest: number }[]>();
+    const questIds = new Set<number>();
+    if (!shopIds.size) return { byShop, questIds };
+    const list = [...shopIds];
+    const placeholders = list.map(() => '?').join(',');
+    const rows = db.prepare(`
+      SELECT shop_id, actor_type, actor_id, ${hasShopMapIds ? 'map_id' : '0 AS map_id'}, place_id, map_x, map_y, tab_name, unlock_quest
+      FROM shop_npcs
+      WHERE shop_id IN (${placeholders})
+      ORDER BY shop_id, pos
+    `).all<{
+      shop_id: number; actor_type: string; actor_id: number; map_id: number; place_id: number;
+      map_x: number | null; map_y: number | null; tab_name: string; unlock_quest: number;
+    }>(...list);
+    for (const r of rows) {
+      const sid = Number(r.shop_id);
+      let bucket = byShop.get(sid);
+      if (!bucket) {
+        bucket = [];
+        byShop.set(sid, bucket);
+      }
+      const uq = Number(r.unlock_quest || 0);
+      if (uq > 0) questIds.add(uq);
+      const tab = r.tab_name || normalizeShopDisplayName(shopNames.get(sid) ?? '');
+      bucket.push({
+        actorType: r.actor_type === 'eobj' ? 'eobj' : 'npc',
+        actorId: Number(r.actor_id),
+        mapId: Number(r.map_id || 0),
+        placeId: Number(r.place_id || 0),
+        mapX: r.map_x !== null && r.map_x !== undefined ? Number(r.map_x) : null,
+        mapY: r.map_y !== null && r.map_y !== undefined ? Number(r.map_y) : null,
+        tabName: normalizeShopDisplayName(tab),
+        unlockQuest: uq,
+      });
+    }
+    return { byShop, questIds };
+  }
+
+  function resolveNpcsForShops(
+    shopIds: number[],
+    npcsByShop: Map<number, { actorType: 'npc' | 'eobj'; actorId: number; mapId: number; placeId: number; mapX: number | null; mapY: number | null; tabName: string; unlockQuest: number }[]>,
+    questNames: Map<number, string>,
+  ): ShopNpcInfo[] {
+    const out: ShopNpcInfo[] = [];
+    const seen = new Set<string>();
+    for (const sid of shopIds) {
+      for (const n of npcsByShop.get(sid) ?? []) {
+        const name = n.actorType === 'eobj'
+          ? (lookup<string>('eobjs', n.actorId) ?? `物件 #${n.actorId}`)
+          : (lookup<string>('npcs', n.actorId) ?? `NPC #${n.actorId}`);
+        const place = n.placeId > 0 ? (lookup<string>('places', n.placeId) ?? '') : '';
+        const coord = n.mapX !== null && n.mapY !== null ? `(${n.mapX.toFixed(1)}, ${n.mapY.toFixed(1)})` : '';
+        const dedupKey = `${n.actorType}:${name}:${n.mapId}:${place}:${coord}:${n.tabName}:${n.unlockQuest}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        const qName = n.unlockQuest > 0 ? questNames.get(n.unlockQuest) : undefined;
+        out.push({
+          actorType: n.actorType,
+          name,
+          place,
+          coord,
+          ...(n.mapId > 0 && n.mapX !== null && n.mapY !== null ? { mapId: n.mapId, mapX: n.mapX, mapY: n.mapY } : {}),
+          tabName: n.tabName,
+          ...(qName ? { unlockQuest: { id: String(n.unlockQuest), name: qName } } : {}),
+        });
+      }
+    }
+    out.sort((a, b) => Number(!a.place) - Number(!b.place) || Number(!a.coord) - Number(!b.coord));
+    return out;
+  }
+
+  function formatShopRequirements(
+    req: RawShopReq | null,
+    shopUnlockQuest: number,
+    questNames: Map<number, string>,
+  ): { label: string; questId?: string }[] {
+    const out: { label: string; questId?: string }[] = [];
+    const questIds = new Set<number>();
+    if (shopUnlockQuest > 0) questIds.add(shopUnlockQuest);
+    for (const qid of req?.quests ?? []) {
+      if (qid > 0) questIds.add(qid);
+    }
+    for (const qid of questIds) {
+      const qname = questNames.get(qid);
+      out.push({
+        label: qname ? `前置任务：${qname}` : `前置任务 #${qid}`,
+        ...(qname ? { questId: String(qid) } : {}),
+      });
+    }
+    if (req?.achievement && req.achievement > 0) {
+      const achName = lookup<string>('achievements', req.achievement);
+      out.push({ label: achName ? `需成就：${achName}` : `需成就 #${req.achievement}` });
+    }
+    if (req?.gc && req.gc > 0) {
+      const gcName = lookup<string>('grand_companies', req.gc) ?? '';
+      const rankName = req.gcRank ? lookup<string>('gc_ranks', `${req.gc}:${req.gcRank}`) : undefined;
+      if (gcName && rankName) out.push({ label: `${gcName} · ${rankName}以上` });
+      else if (rankName) out.push({ label: `军衔 ${rankName} 以上` });
+      else if (gcName) out.push({ label: gcName });
+    }
+    if (req?.fcRank && req.fcRank > 0) {
+      out.push({ label: `部队等级 ${req.fcRank} 级以上` });
+    }
+    if (req?.group) {
+      out.push({ label: req.group });
+    } else if (req?.levelMin && req.levelMin > 0) {
+      const lv = req.levelMax && req.levelMax > req.levelMin
+        ? `Lv.${req.levelMin}~${req.levelMax}`
+        : `Lv.${req.levelMin}`;
+      out.push({ label: lv });
+    }
+    return out;
+  }
+
+  function toShopItemEntries(atoms: RawShopAtom[], itemsById: Map<number, ItemRef>): ShopItemEntry[] {
+    return atoms.map(atom => {
+      const qty = Number(atom.qty ?? 1);
+      const item = atom.itemId ? itemsById.get(Number(atom.itemId)) : undefined;
+      const currencyLabel = atom.currency ? (CURRENCY_LABEL[atom.currency] ?? atom.currency) : undefined;
+      return {
+        ...(item ? { item } : {}),
+        ...(currencyLabel ? { currencyLabel } : {}),
+        qty,
+        qtyLabel: formatShopQty(qty, atom.tiers),
+        ...(atom.hq ? { hq: true } : {}),
+        ...(formatCollectability(atom) ? { collectabilityLabel: formatCollectability(atom) } : {}),
+      };
+    });
+  }
+
+  function summarizeNpcs(npcs: ShopNpcInfo[]): string {
+    if (!npcs.length) return '';
+    const first = npcs[0];
+    const loc = [first.place, first.coord].filter(Boolean).join(' ');
+    if (npcs.length === 1) {
+      return loc ? `${first.name} · ${loc}` : first.name;
+    }
+    return `${first.name}${loc ? ` (${first.place})` : ''} 等 ${npcs.length} 个 NPC`;
+  }
+
+  function fetchShopSources(relKind: 'shop_gil' | 'shop_exchange', itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasShops) return { total: 0, entries: [] };
+    const rows = stmts.shopSources.all<RawShopTradeRow>(itemId, relKind);
+    if (!rows.length) return { total: 0, entries: [] };
+
+    // Aggregate identical trade terms across multiple shops/NPCs so vendors collapse cleanly.
+    const groups: {
+      kind: string;
+      receives: RawShopAtom[];
+      costs: RawShopAtom[];
+      req: RawShopReq | null;
+      shopUnlockQuest: number;
+      shopIds: number[];
+      shopNames: Map<number, string>;
+    }[] = [];
+    const byKey = new Map<string, number>();
+
+    for (const r of rows) {
+      const key = `${r.kind}|${r.receives_json}|${r.costs_json}|${r.req_json ?? ''}|${r.shop_unlock_quest || 0}`;
+      let idx = byKey.get(key);
+      if (idx === undefined) {
+        idx = groups.length;
+        byKey.set(key, idx);
+        groups.push({
+          kind: r.kind,
+          receives: JSON.parse(r.receives_json) as RawShopAtom[],
+          costs: JSON.parse(r.costs_json) as RawShopAtom[],
+          req: r.req_json ? (JSON.parse(r.req_json) as RawShopReq) : null,
+          shopUnlockQuest: Number(r.shop_unlock_quest || 0),
+          shopIds: [],
+          shopNames: new Map(),
+        });
+      }
+      const g = groups[idx];
+      const sid = Number(r.shop_id);
+      if (!g.shopNames.has(sid)) {
+        g.shopIds.push(sid);
+        g.shopNames.set(sid, r.shop_name);
+      }
+    }
+
+    const total = groups.length;
+    const slice = groups.slice(offset, offset + limit);
+    if (!slice.length) return { total, entries: [] };
+
+    const itemIds = new Set<number>();
+    const shopIds = new Set<number>();
+    const shopNames = new Map<number, string>();
+    const questIds = new Set<number>();
+
+    for (const g of slice) {
+      for (const a of g.receives) if (a.itemId) itemIds.add(Number(a.itemId));
+      for (const a of g.costs) if (a.itemId) itemIds.add(Number(a.itemId));
+      if (g.shopUnlockQuest > 0) questIds.add(g.shopUnlockQuest);
+      for (const qid of g.req?.quests ?? []) if (qid > 0) questIds.add(qid);
+      for (const sid of g.shopIds) {
+        shopIds.add(sid);
+        shopNames.set(sid, g.shopNames.get(sid) ?? '');
+      }
+    }
+
+    const itemsById = batchLoadItems(itemIds);
+    const { byShop: npcsByShop, questIds: npcQuestIds } = batchLoadShopNpcs(shopIds, shopNames);
+    for (const qid of npcQuestIds) questIds.add(qid);
+    const questNames = batchLoadQuestNames(questIds);
+
+    const entries: ShopSourceEntry[] = slice.map(g => {
+      const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questNames);
+      return {
+        tradeKind: g.kind,
+        kindLabel: SHOP_KIND_LABEL[g.kind] ?? g.kind,
+        receives: toShopItemEntries(g.receives, itemsById),
+        costs: toShopItemEntries(g.costs, itemsById),
+        free: g.costs.length === 0,
+        requirements: formatShopRequirements(g.req, g.shopUnlockQuest, questNames),
+        npcs,
+      };
+    });
+    return { total, entries };
+  }
+
+  function fetchShopUses(relKind: 'shop_gil' | 'shop_exchange', itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasShops) return { total: 0, entries: [] };
+    const total = Number(stmts.shopUseGroupCount.get<{ cnt: number }>(itemId, relKind)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+
+    const groupRows = stmts.shopUseGroupsPage.all<{ group_id: number }>(itemId, relKind, limit, offset);
+    if (!groupRows.length) return { total, entries: [] };
+    const groupIds = groupRows.map(g => Number(g.group_id));
+    const placeholders = groupIds.map(() => '?').join(',');
+
+    const tradeRows = db.prepare(`
+      SELECT ir.group_id, st.id, st.shop_id, st.kind, st.receives_json, st.costs_json, st.req_json,
+             s.name AS shop_name, s.unlock_quest AS shop_unlock_quest
+      FROM item_relations ir
+      JOIN shop_trades st ON st.id = ir.target_id
+      JOIN shops s ON s.id = st.shop_id
+      WHERE ir.item_id = ? AND ir.direction = 'use' AND ir.kind = ?
+        AND ir.group_id IN (${placeholders})
+      ORDER BY st.id
+    `).all<RawShopTradeRow>(itemId, relKind, ...groupIds);
+
+    const byGroup = new Map<number, {
+      primary: RawShopTradeRow;
+      receives: RawShopAtom[];
+      costs: RawShopAtom[];
+      req: RawShopReq | null;
+      shopIds: number[];
+      shopNames: Map<number, string>;
+    }>();
+
+    for (const r of tradeRows) {
+      const gid = Number(r.group_id);
+      const sid = Number(r.shop_id);
+      let entry = byGroup.get(gid);
+      if (!entry) {
+        entry = {
+          primary: r,
+          receives: JSON.parse(r.receives_json) as RawShopAtom[],
+          costs: JSON.parse(r.costs_json) as RawShopAtom[],
+          req: r.req_json ? (JSON.parse(r.req_json) as RawShopReq) : null,
+          shopIds: [],
+          shopNames: new Map(),
+        };
+        byGroup.set(gid, entry);
+      }
+      if (!entry.shopNames.has(sid)) {
+        entry.shopIds.push(sid);
+        entry.shopNames.set(sid, r.shop_name);
+      }
+    }
+
+    const itemIds = new Set<number>();
+    const shopIds = new Set<number>();
+    const shopNames = new Map<number, string>();
+    const questIds = new Set<number>();
+
+    for (const gid of groupIds) {
+      const g = byGroup.get(gid);
+      if (!g) continue;
+      for (const a of g.receives) if (a.itemId) itemIds.add(Number(a.itemId));
+      for (const a of g.costs) if (a.itemId) itemIds.add(Number(a.itemId));
+      const uq = Number(g.primary.shop_unlock_quest || 0);
+      if (uq > 0) questIds.add(uq);
+      for (const qid of g.req?.quests ?? []) if (qid > 0) questIds.add(qid);
+      for (const sid of g.shopIds) {
+        shopIds.add(sid);
+        shopNames.set(sid, g.shopNames.get(sid) ?? '');
+      }
+    }
+
+    const itemsById = batchLoadItems(itemIds);
+    const { byShop: npcsByShop, questIds: npcQuestIds } = batchLoadShopNpcs(shopIds, shopNames);
+    for (const qid of npcQuestIds) questIds.add(qid);
+    const questNames = batchLoadQuestNames(questIds);
+
+    const entries: ShopUseEntry[] = [];
+    for (const gid of groupIds) {
+      const g = byGroup.get(gid);
+      if (!g) continue;
+      const recvEntries = toShopItemEntries(g.receives, itemsById);
+      const primaryRecv = recvEntries[0];
+      const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questNames);
+      entries.push({
+        tradeKind: g.primary.kind,
+        kindLabel: SHOP_KIND_LABEL[g.primary.kind] ?? g.primary.kind,
+        ...(primaryRecv?.item ? { product: primaryRecv.item } : {}),
+        productQtyLabel: primaryRecv?.qtyLabel ?? '',
+        ...(primaryRecv?.hq ? { productHq: true } : {}),
+        extraReceives: recvEntries.slice(1),
+        costs: toShopItemEntries(g.costs, itemsById),
+        requirements: formatShopRequirements(g.req, Number(g.primary.shop_unlock_quest || 0), questNames),
+        npcSummary: summarizeNpcs(npcs),
+        npcs: npcs.slice(0, 6),
+      });
+    }
+    return { total, entries };
+  }
+
   // Extensible provider registry: adding shops / gathering / activities / drops
   // only requires adding a provider here and writing edges to item_relations.
   const providers: RelationProvider[] = [
     {
       direction: 'source',
+      kind: 'shop_gil',
+      label: '商店购买',
+      countUnit: '组条件',
+      order: 10,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: (id, offset, limit) => fetchShopSources('shop_gil', id, offset, limit),
+    },
+    {
+      direction: 'source',
+      kind: 'shop_exchange',
+      label: 'NPC 兑换',
+      countUnit: '项兑换',
+      order: 15,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: (id, offset, limit) => fetchShopSources('shop_exchange', id, offset, limit),
+    },
+    {
+      direction: 'source',
       kind: 'recipe',
       label: '制作',
       countUnit: '条配方',
-      order: 10,
+      order: 20,
       initialLimit: 100,
-      pageSize: 48,
+      pageSize: 100,
       fetchPage: fetchSourceRecipes,
     },
     {
@@ -396,9 +923,9 @@ export function createRelationRegistry(ctx: RelationContext) {
       kind: 'quest',
       label: '任务奖励',
       countUnit: '个任务',
-      order: 20,
-      initialLimit: 24,
-      pageSize: 48,
+      order: 30,
+      initialLimit: 10,
+      pageSize: 10,
       fetchPage: (id, offset, limit) => fetchQuestRelations('source', id, offset, limit),
     },
     {
@@ -407,8 +934,8 @@ export function createRelationRegistry(ctx: RelationContext) {
       label: '解锁配方',
       countUnit: '条配方',
       order: 10,
-      initialLimit: 48,
-      pageSize: 48,
+      initialLimit: 16,
+      pageSize: 16,
       fetchPage: fetchBookUses,
     },
     {
@@ -417,9 +944,29 @@ export function createRelationRegistry(ctx: RelationContext) {
       label: '合成材料',
       countUnit: '种成品',
       order: 20,
-      initialLimit: 48,
-      pageSize: 48,
+      initialLimit: 16,
+      pageSize: 16,
       fetchPage: fetchRecipeMaterialUses,
+    },
+    {
+      direction: 'use',
+      kind: 'shop_gil',
+      label: '商店购买',
+      countUnit: '种商品',
+      order: 25,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: (id, offset, limit) => fetchShopUses('shop_gil', id, offset, limit),
+    },
+    {
+      direction: 'use',
+      kind: 'shop_exchange',
+      label: 'NPC 兑换',
+      countUnit: '项兑换',
+      order: 28,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: (id, offset, limit) => fetchShopUses('shop_exchange', id, offset, limit),
     },
     {
       direction: 'use',
@@ -427,8 +974,8 @@ export function createRelationRegistry(ctx: RelationContext) {
       label: '任务交纳',
       countUnit: '个任务',
       order: 30,
-      initialLimit: 24,
-      pageSize: 48,
+      initialLimit: 10,
+      pageSize: 10,
       fetchPage: (id, offset, limit) => fetchQuestRelations('use', id, offset, limit),
     },
   ];
@@ -469,6 +1016,25 @@ export function createRelationRegistry(ctx: RelationContext) {
         pageSize: provider.pageSize,
         entries: page.entries,
       };
+      if (provider.direction === 'source' && (provider.kind === 'shop_gil' || provider.kind === 'shop_exchange') && page.entries.length === page.total) {
+        const shopEntries = page.entries as ShopSourceEntry[];
+        const vendorTotal = shopEntries.reduce((sum, e) => sum + e.npcs.length, 0);
+        if (provider.kind === 'shop_gil' && vendorTotal > 0) {
+          const distinctPrices = new Set(shopEntries.map(e =>
+            e.free ? 'free' : e.costs.map(c => `${c.item?.id ?? c.currencyLabel ?? ''}:${c.qtyLabel}`).join('+'),
+          )).size;
+          group.pillCount = vendorTotal;
+          if (page.total === 1) {
+            group.countText = `${vendorTotal} 个出售点`;
+          } else if (distinctPrices === 1) {
+            group.countText = `${vendorTotal} 个出售点 · ${page.total} 组条件`;
+          } else {
+            group.countText = `${distinctPrices} 种价格 · ${vendorTotal} 个出售点`;
+          }
+        } else if (provider.kind === 'shop_exchange' && vendorTotal > page.total) {
+          group.countText = `${page.total} 项兑换 · ${vendorTotal} 个兑换点`;
+        }
+      }
       if (provider.direction === 'source') sources.push(group);
       else uses.push(group);
     }

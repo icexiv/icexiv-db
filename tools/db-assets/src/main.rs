@@ -105,20 +105,26 @@ async fn run_import_actions(args: ImportActionsArgs, jobs: usize, ui: &ui::Ui) -
 async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> {
     let kinds = args.resolved_kinds();
     let need_quests = kinds.contains(&ExtractKind::Icons);
+    let need_maps = kinds.contains(&ExtractKind::Maps);
 
     ui.begin(&format!("db-assets extract ({jobs} workers)"));
 
     let load_stage = ui.stage("load", None, 0);
     load_stage.set_detail("reading data/ manifests & opening SqPack");
     let data_dir = args.data.clone();
-    let (items, quests) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (items, quests, map_tex_ids) = tokio::task::spawn_blocking(move || -> Result<_> {
         let items = data::load_items(&data_dir)?;
         let quests = if need_quests {
             Some(data::load_quests(&data_dir)?)
         } else {
             None
         };
-        Ok((items, quests))
+        let map_tex_ids = if need_maps {
+            Some(data::load_map_tex_ids(&data_dir)?)
+        } else {
+            None
+        };
+        Ok((items, quests, map_tex_ids))
     })
     .await
     .context("data loader panicked")??;
@@ -127,7 +133,11 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
         .as_ref()
         .map(|q| format!(" · {} quests", q.quests.len()))
         .unwrap_or_default();
-    load_stage.finish(format!("{} items{quest_info}", items.items.len()));
+    let map_info = map_tex_ids
+        .as_ref()
+        .map(|m| format!(" · {} maps", m.len()))
+        .unwrap_or_default();
+    load_stage.finish(format!("{} items{quest_info}{map_info}", items.items.len()));
 
     for kind in kinds {
         match kind {
@@ -142,6 +152,17 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
                     Arc::clone(&sqpack),
                     &args.assets,
                     ids,
+                    jobs,
+                    args.force,
+                    ui,
+                )
+                .await?;
+            }
+            ExtractKind::Maps => {
+                media::extract_maps(
+                    Arc::clone(&sqpack),
+                    &args.assets,
+                    map_tex_ids.as_ref().unwrap().clone(),
                     jobs,
                     args.force,
                     ui,

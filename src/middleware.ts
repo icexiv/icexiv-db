@@ -14,19 +14,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
     // Serve canonical .html index routes via internal rewrite so URL stays clean and returns 200.
     if (pathname === '/index.html') {
       locals.rewritten = true;
-      return context.rewrite('/');
+      return context.rewrite('/' + search);
     }
     if (pathname === '/items/index.html') {
       locals.rewritten = true;
-      return context.rewrite('/items');
+      return context.rewrite('/items' + search);
     }
     if (pathname === '/quests/index.html') {
       locals.rewritten = true;
-      return context.rewrite('/quests');
+      return context.rewrite('/quests' + search);
     }
     if (pathname === '/labs/quest-atlas.html') {
       locals.rewritten = true;
-      return context.rewrite('/labs/quest-atlas');
+      return context.rewrite('/labs/quest-atlas' + search);
     }
 
     // Redirect clean / suffixless paths to their canonical .html URLs (preserving query string).
@@ -44,8 +44,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
 
     let match: RegExpMatchArray | null;
-    if ((match = pathname.match(/^\/(items|quests)\/(\d+)\/?$/))) {
-      return context.redirect(`/${match[1]}/${match[2]}.html${search}`, 301);
+    if ((match = pathname.match(/^\/quests\/(\d+)(?:\.html|\/)?$/))) {
+      const params = new URLSearchParams(search);
+      params.set('quest', match[1]);
+      return context.redirect(`/quests/index.html?${params.toString()}`, 301);
+    }
+    if ((match = pathname.match(/^\/items\/(\d+)\/?$/))) {
+      return context.redirect(`/items/${match[1]}.html${search}`, 301);
     }
     if ((match = pathname.match(/^\/(items|quests)\/page\/(\d+)\/?$/))) {
       return context.redirect(`/${match[1]}/page/${match[2]}.html${search}`, 301);

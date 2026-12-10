@@ -1,10 +1,11 @@
 ---
 import Site from '../../layouts/Site.astro';
-import Fields from '../../components/Fields.astro';
+import Fields, { type FieldRow } from '../../components/Fields.astro';
 import ItemCard from '../../components/ItemCard.astro';
 import ItemRelations from '../../components/ItemRelations.astro';
 import NotFound from '../../components/NotFound.astro';
 import PortraitKit from '../../components/PortraitKit.astro';
+import SectionAnchor from '../../components/SectionAnchor.astro';
 import { itemDetail } from '../../lib/data';
 import { iconUrl, media, hasPreview } from '../../lib/media';
 import { catalogUrl, headingId } from '../../lib/urls';
@@ -15,11 +16,13 @@ const item = match ? itemDetail(Number(match[1])) : null;
 if (!item) Astro.response.status = 404;
 
 const yesNo = (value: boolean) => value ? '是' : '否';
-const rows = item ? [
+const rarityLabels: Record<string, string> = { '1': '普通', '2': '精良', '3': '稀有', '4': '史诗', '7': '以太' };
+const rows: FieldRow[] = item ? [
   ['物品 ID', item.id],
-  ...(item.ilvl ? [['物品品级', item.ilvl], ['装备等级', item.equipLevel], ['装备部位', item.slots], ['适用职业', item.jobs]] : []),
+  ...(item.ilvl ? [['物品品级', item.ilvl], ['装备等级', item.equipLevel], ['装备部位', item.slots], ['适用职业', item.jobs]] as FieldRow[] : []),
   ['首次收录版本', item.version], ['分类 ID', item.category], ['搜索分类 ID', item.searchCategory],
-  ['稀有度', item.rarity], ['堆叠上限', item.stackSize], ...(item.duration ? [['持续时间', item.duration]] : []),
+  ['稀有度', rarityLabels[item.rarity] ?? item.rarity], ['堆叠上限', item.stackSize], ...(item.duration ? [['持续时间', item.duration] as FieldRow] : []),
+  ['售店价格', item.priceLow > 0 ? `${item.priceLow.toLocaleString('zh-CN')} 金币` : '不可出售'],
   ['独占', yesNo(item.unique)], ['不可交易', yesNo(item.untradable)], ['可 HQ', yesNo(item.hq)], ['图标 ID', item.icon],
 ] : [];
 ---
@@ -38,15 +41,15 @@ const rows = item ? [
       <div id="detail-content">
         <p class="description" id="item-description">{item.flavor || item.description || '暂无描述。'}</p>
         {item.buffRows.length > 0 ? <section class="consumable-buffs">
-          <h2 id="效果">效果</h2><Fields class="buff-fields" rows={item.buffRows.map(([label, normal, hq]) =>
+          <h2 id="效果" class="anchored-heading">效果<SectionAnchor id="效果" label="效果"/></h2><Fields class="buff-fields" rows={item.buffRows.map(([label, normal, hq]) =>
             [label, item.buffHasHq && hq && hq !== normal ? `${normal} · HQ ${hq}` : normal])}/>
-        </section> : item.effects.length > 0 && <section class="consumable-effects"><h2 id="效果">效果</h2>{item.effects.map(line => <p>{line}</p>)}</section>}
+        </section> : item.effects.length > 0 && <section class="consumable-effects"><h2 id="效果" class="anchored-heading">效果<SectionAnchor id="效果" label="效果"/></h2>{item.effects.map(line => <p>{line}</p>)}</section>}
         <Fields id="item-fields" {rows}/>
         {item.kitStatus && <PortraitKit {item}/>}
         <ItemRelations itemId={item.id} direction="source" groups={item.sources}/>
         {item.uses.length > 0 && <ItemRelations itemId={item.id} direction="use" groups={item.uses}/>}
         {item.gearGroups.map(group => <section class="gear-relations">
-          <h2 id={headingId(group.title)}>{group.title}</h2>
+          <h2 id={headingId(group.title)} class="anchored-heading">{group.title}<SectionAnchor id={headingId(group.title)} label={group.title}/></h2>
           {group.title === '同模型装备' && <p class="muted">预览使用相同的模型文件，材质和配色可能不同。</p>}
           <ul class="item-grid">
             {group.members.map(member => (
@@ -57,7 +60,7 @@ const rows = item ? [
       </div>
     </section>
     {item.hasOrchestrion && media.orchestrion && <section id="orchestrion-preview">
-      <h2>乐谱播放</h2><audio id="orchestrion-player" controls preload="none" aria-label="播放本页乐谱" src={`${media.orchestrion}/${item.id}.mp3`}></audio>
+      <h2 id="乐谱播放" class="anchored-heading">乐谱播放<SectionAnchor id="乐谱播放" label="乐谱播放"/></h2><audio id="orchestrion-player" controls preload="none" aria-label="播放本页乐谱" src={`${media.orchestrion}/${item.id}.mp3`}></audio>
       <p id="orchestrion-error" role="status" hidden>未能加载音频，请检查网络后重试。</p>
     </section>}
     {item.preview && hasPreview && <db-preview data-spec={JSON.stringify(item.preview)}></db-preview>}

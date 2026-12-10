@@ -20,6 +20,8 @@ CREATE TABLE items (
   is_unique INTEGER NOT NULL,
   untradable INTEGER NOT NULL,
   hq INTEGER NOT NULL,
+  price_mid INTEGER NOT NULL DEFAULT 0,
+  price_low INTEGER NOT NULL DEFAULT 0,
   dye_count INTEGER NOT NULL DEFAULT 0,
   item_level INTEGER,
   equip_slot INTEGER,
@@ -49,6 +51,8 @@ CREATE TABLE items (
 | `is_unique` | `INTEGER` | 否 | `Item.IsUnique` | 是否独占（`0`/`1`） |
 | `untradable` | `INTEGER` | 否 | `Item.IsUntradable` | 是否不可交易（`0`/`1`） |
 | `hq` | `INTEGER` | 否 | `Item.CanBeHq` | 是否存在 HQ 品质（`0`/`1`） |
+| `price_mid` | `INTEGER` | 否 | `Item.Price{Mid}` | 金币商店买入基准价（`0` 表示无买入价） |
+| `price_low` | `INTEGER` | 否 | `Item.Price{Low}` | 售予 NPC 价格（`0` 表示不可出售） |
 | `dye_count` | `INTEGER` | 否 | `Item.DyeCount` | 可染色通道数（`0`/`1`/`2`） |
 | `item_level` | `INTEGER` | 是 | `Item.Level{Item}` | 装备品级；非装备为 `NULL` |
 | `equip_slot` | `INTEGER` | 是 | `Item.EquipSlotCategory` | 装备部位 ID，关联 `lookups(kind='equip_slots')` |

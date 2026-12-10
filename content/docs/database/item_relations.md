@@ -2,7 +2,7 @@
 
 # `item_relations`
 
-统一物品关系边表，集中记录所有「物品 ↔ 规则实体」的双向获取（`source`）与用途（`use`）关系。配方产物、合成材料、秘籍解锁、任务奖励与任务交纳均收归本表；后续扩展 NPC 商店、采集点、活动奖励与副本掉落时只需新增对应实体表并写入本表边记录。
+统一物品关系边表，集中记录所有「物品 ↔ 规则实体」的双向获取（`source`）与用途（`use`）关系。配方产物、合成材料、秘籍解锁、商店购买、NPC 兑换、任务奖励与任务交纳均收归本表；后续扩展采集点、活动奖励与副本掉落时只需新增对应实体表并写入本表边记录。
 
 ## 表结构
 
@@ -34,12 +34,12 @@ CREATE INDEX idx_item_rel_reverse
 | `id` | `INTEGER` | `PRIMARY KEY` | 边记录自增主键 |
 | `item_id` | `INTEGER` | `NOT NULL` | 严格指向 [`items.id`](items.md)（非物品奖励/消耗留在实体表自身） |
 | `direction` | `TEXT` | `NOT NULL` | 关系方向：`source`（获取方式）或 `use`（用途） |
-| `kind` | `TEXT` | `NOT NULL` | 实体类型：`recipe`、`recipe_book`、`quest`（后续可扩展 `shop_trade`、`gathering`、`drop` 等） |
-| `target_id` | `INTEGER` | `NOT NULL` | 指向对应实体表主键（如 [`recipes.id`](recipes.md)、[`quests.id`](quests.md)） |
-| `role` | `TEXT` | `NOT NULL` | 细分角色：`product` / `material` / `unlock` / `fixed` / `optional` / `class_job` / `beast_rank` / `catalyst`（`Item{Catalyst}` 碎晶/水晶奖励）/ `turn_in`（`QuestClassJobSupply` 交纳）/ `class_job_required`（`QuestClassJobReward` 职业兑换交纳）/ `script_turn_in`（`Quest.csv` 脚本 `RITEM*` 交纳物品，数量未结构化时 `qty=0`） |
-| `qty` | `INTEGER` | `NOT NULL` | 涉及数量（声望分档奖励存最小正数档位，完整档位见 `meta_json`） |
+| `kind` | `TEXT` | `NOT NULL` | 实体类型：`recipe`、`recipe_book`、`quest`、`shop_gil`（金币商店购买）、`shop_exchange`（特殊商店/军票/部队战绩/回收置换/收藏品/魂武水晶砂/云冠检验/宝藏鉴定） |
+| `target_id` | `INTEGER` | `NOT NULL` | 指向对应实体表主键（如 [`recipes.id`](recipes.md)、[`quests.id`](quests.md)、[`shop_trades.id`](shops.md)） |
+| `role` | `TEXT` | `NOT NULL` | 细分角色：配方侧 `product` / `material` / `unlock`；任务侧 `fixed` / `optional` / `class_job` / `beast_rank` / `catalyst` / `turn_in` / `class_job_required` / `script_turn_in`；商店侧 `buy`（金币购买获取）/ `currency`（金币消费用途）/ `special` / `gc_scrip` / `fcc` / `disposal` / `collectables` / `anima_sand` / `hwd_inspect` / `lottery` |
+| `qty` | `INTEGER` | `NOT NULL` | 涉及数量（声望分档奖励与收藏品分档奖励存最小正数档位，完整档位见对应 JSON） |
 | `hq` | `INTEGER` | `NOT NULL` | 是否要求或产出 HQ（`0`/`1`） |
-| `group_id` | `INTEGER` | 可空 | 可选归组键（如 `use:recipe` 与 `use:recipe_book` 存成品 `item_id`，用于按成品分页） |
+| `group_id` | `INTEGER` | 可空 | 可选归组键（`use:recipe`、`use:recipe_book`、`use:shop_gil` 与 `use:shop_exchange` 存主产物 `item_id`，用于按产物分页；无确定产物的 `lottery` 存 `-trade_id`） |
 | `pos` | `INTEGER` | `NOT NULL` | 实体内或同方向下的稳定顺序 |
 | `meta_json` | `TEXT` | 可空 | 边独有的结构化上下文（职业类别 `classJobCategory`、交纳 NPC `npc`、声望分档 `quantities` 等） |
 

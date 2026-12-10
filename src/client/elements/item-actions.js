@@ -52,7 +52,7 @@ export default class GameActions extends HTMLElement {
       external('在鱼糕查看', `https://fish.ffmomola.com/#/wiki/fish/${id}`, 'fish.svg');
     }
     if (marketable) {
-      external('在 IceXIV Market 查看', `https://market.icexiv.top/#/item/${id}`, 'market.svg');
+      external('在 IceXIV Market 查看', `https://market.icexiv.top/#/item/${id}`, 'market.webp');
     }
     external('在 Garland Tools 查看', `https://garlandtools.cn/db/#item/${id}`, 'garland.webp');
     actions.append(feedback);

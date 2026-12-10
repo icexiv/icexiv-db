@@ -63,7 +63,7 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
             """
             SELECT id, name, description, icon, category, equip_level,
                    untradable, hq, item_level, equip_slot, job_category,
-                   patch, unlock, consumable_json, portrait_json
+                   patch, unlock, consumable_json, portrait_json, rarity
             FROM items
             ORDER BY id
             """
@@ -90,7 +90,7 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
         for (
             iid, name, description, icon, category, equip_level,
             untradable, hq, item_level, equip_slot, job_category,
-            patch, unlock, consumable_json, portrait_json,
+            patch, unlock, consumable_json, portrait_json, rarity,
         ) in item_rows:
             sid = str(iid)
             is_hq = bool(hq)
@@ -128,6 +128,7 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
                 item_level, equip_slot, job_category,
                 patch, int(not untradable),
                 int(iid in craftable_ids) if has_recipes else None,
+                rarity,
             ])
 
         buff_groups = []

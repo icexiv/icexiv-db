@@ -24,7 +24,7 @@ CREATE TABLE meta (
 
 | `key` | 写入阶段 | 格式 / 示例 | 说明 |
 | --- | --- | --- | --- |
-| `schema_version` | `db_data` | `"2"` | 数据库表结构版本号 |
+| `schema_version` | `db_data` | `"4"` | 数据库表结构版本号 |
 | `source_kind` | `db_data` | `"datamining-cn"` | 上游数据源类型 |
 | `source_commit` | `db_data` | 40 位 Git SHA | `ffxiv-datamining-cn` 提交哈希 |
 | `game_version` | `db_data` | `"datamining-cn@ae29be8"` | 展示用客户端 / 数据版本号 |

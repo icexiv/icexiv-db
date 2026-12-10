@@ -9,3 +9,4 @@ export const hasPreview = __PREVIEW_SDK__ && Boolean(media.manifest && media.ind
 export const iconUrl = (id: string) => media.icons && id && id !== '0'
   ? `${media.icons}/${id}.webp` : siteUrl('icon-placeholder.svg');
 export const portraitUrl = (id: string) => media.portraits && id ? `${media.portraits}/${id}.webp` : '';
+export const mapUrl = (texId: string) => media.maps && texId ? `${media.maps}/${texId.replaceAll('/', '_')}.webp` : '';

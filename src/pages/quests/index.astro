@@ -1,12 +1,39 @@
 ---
 import Site from '../../layouts/Site.astro';
-import { catalogPage, quests } from '../../lib/data';
-import { media } from '../../lib/media';
-import { detailUrl, siteUrl } from '../../lib/urls';
+import Fields, { type FieldRow } from '../../components/Fields.astro';
+import QuestLinks from '../../components/QuestLinks.astro';
+import QuestRewards from '../../components/QuestRewards.astro';
+import { catalogPage, questDetail, quests } from '../../lib/data';
+import { iconUrl, media } from '../../lib/media';
+import { catalogUrl, detailUrl, headingId, seriesUrl, siteUrl } from '../../lib/urls';
+import '../../styles/quest.css';
 import '../../styles/quest-workspace.css';
 
 const data = catalogPage('quests', 1);
 if (!data) throw new Error('Invalid quest catalog page 1');
+
+const rawQuestParam = Astro.url.searchParams.get('quest')?.trim() ?? '';
+const selectedQuest = rawQuestParam
+  ? (/^\d+$/.test(rawQuestParam) ? questDetail(Number(rawQuestParam)) : null)
+  : null;
+if (rawQuestParam && !selectedQuest) {
+  Astro.response.status = 404;
+}
+
+const pageTitle = selectedQuest ? `${selectedQuest.name} · 任务图鉴` : '任务图鉴';
+const pageDesc = selectedQuest
+  ? `${selectedQuest.name}（Lv.${selectedQuest.level} · ${selectedQuest.genreName}），在任务星图与目录中查看前置后续、完成目标、奖励与对话剧本。`
+  : '最终幻想 XIV 国服任务星图与目录，按资料片与系列分区浏览真实任务分叉汇合关系与详细奖励。';
+
+const fallbackQuestRows: FieldRow[] = selectedQuest ? [
+  ['任务 ID', selectedQuest.id],
+  ['等级', selectedQuest.requirements.levelRange || `${selectedQuest.level} 级`],
+  ['资料片', selectedQuest.expansion],
+  [selectedQuest.requirements.issuerCoord ? '接取位置' : '地点', selectedQuest.requirements.issuerCoord || selectedQuest.placeName],
+  ['起始 NPC', selectedQuest.issuerName],
+  ['目标 NPC', selectedQuest.targetName],
+  ['章节', selectedQuest.categoryName],
+] : [];
 
 const graphUrl = siteUrl(`${quests.assetPath}/graph.json`);
 const indexUrl = siteUrl(`${quests.assetPath}/index.json`);
@@ -26,10 +53,10 @@ const bootExpansions: Array<[string, string]> = [
 ];
 ---
 <Site
-  title="任务图鉴"
+  title={pageTitle}
   section="quests"
   path="quests/index.html"
-  description="最终幻想 XIV 国服任务星图与目录，按资料片与系列分区浏览真实任务分叉汇合关系与详细奖励。"
+  description={pageDesc}
 >
   <link slot="head" rel="preload" as="fetch" crossorigin href={graphUrl}/>
   <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>
@@ -46,47 +73,103 @@ const bootExpansions: Array<[string, string]> = [
     data-icon-base={media.icons || ''}
     data-page-size={quests.pageSize}
   >
-    <!-- No-JS / SEO semantic SSR catalog fallback (hidden once JS activates workspace) -->
+    <!-- No-JS / SEO semantic SSR fallback (hidden once JS activates workspace) -->
     <div id="qw-ssr-fallback" class="qw-ssr-fallback">
-      <div class="catalog-intro">
-        <div>
-          <h1>任务图鉴</h1>
-          <p class="source-note">国服任务目录 · {quests.count} 条 · {quests.source.textCount} 条含任务流程</p>
+      {selectedQuest ? (
+        <article id="quest-detail" class="qw-ssr-quest">
+          <p class="back-link"><a href={catalogUrl('quests')}>← 任务目录</a></p>
+          <div class="detail-heading quest-detail-head">
+            <p class="quest-mark">{selectedQuest.sectionShort}</p>
+            <div>
+              <h1 id={headingId(selectedQuest.name)}>{selectedQuest.name}</h1>
+              <p class="muted">#{selectedQuest.id} · {selectedQuest.genreName} · {selectedQuest.level} 级</p>
+            </div>
+          </div>
+          {media.icons && selectedQuest.icon !== '0' && (
+            <figure class="quest-banner">
+              <img src={iconUrl(selectedQuest.icon)} alt={`${selectedQuest.name} 任务插画`} onerror="this.parentElement.hidden=true"/>
+            </figure>
+          )}
+          <Fields class="quest-facts" rows={fallbackQuestRows}/>
+          {selectedQuest.todos.length > 0 && (
+            <section class="quest-todos-section">
+              <h2>完成目标</h2>
+              <ol class="quest-steps">{selectedQuest.todos.map(todo => (
+                <li>
+                  {todo.text}
+                  {todo.qty > 1 && `（×${todo.qty}）`}
+                  {todo.location && <small class="muted"> · {todo.location}</small>}
+                </li>
+              ))}</ol>
+            </section>
+          )}
+          <section class="quest-graph-panel">
+            <h2>任务关系</h2>
+            <p class="quest-graph-head">系列 · {selectedQuest.series.name} · {selectedQuest.series.index + 1} / {selectedQuest.series.total}
+              {selectedQuest.series.total > 1 && <a href={`${seriesUrl(selectedQuest.series.slug)}#q${selectedQuest.id}`}>完整系列 · {selectedQuest.series.total} 个任务</a>}</p>
+            <div class="quest-graph-fallback">
+              <h3>系列 · {selectedQuest.series.name}</h3><QuestLinks rows={selectedQuest.seriesWindow} current={selectedQuest.id} ordered/>
+              <p><strong>前置任务</strong></p><QuestLinks rows={selectedQuest.prev}/>
+              <p><strong>后续任务</strong></p><QuestLinks rows={selectedQuest.nextShow}/>
+            </div>
+          </section>
+          <QuestRewards rewards={selectedQuest.rewards} turnIns={selectedQuest.turnIns} unlocks={selectedQuest.unlocks}/>
+          <section class="quest-steps-section">
+            <h2>任务流程</h2>
+            {selectedQuest.summary && <p class="quest-summary">{selectedQuest.summary}</p>}
+            {selectedQuest.steps.length ? <ol class="quest-steps">{selectedQuest.steps.map(step => <li>{step}</li>)}</ol> : <p class="muted">暂无任务流程记录。</p>}
+          </section>
+        </article>
+      ) : rawQuestParam ? (
+        <div id="not-found" class="catalog-intro">
+          <div>
+            <h1>未找到任务 {rawQuestParam}</h1>
+            <p class="source-note"><a href={catalogUrl('quests')}>返回任务目录</a></p>
+          </div>
         </div>
-      </div>
-      <div id="quest-catalog">
-        <p id="quest-catalog-status">每页 {quests.pageSize} 个任务 · {data.label}</p>
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">编号</th>
-                <th scope="col">任务名称</th>
-                <th scope="col">类型</th>
-                <th scope="col">等级</th>
-                <th scope="col">地点</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map(([id, name, kind, level, place]) => (
-                <tr>
-                  <td>{id}</td>
-                  <td><a href={detailUrl('quests', id)}>{name}</a></td>
-                  <td>{kind}</td>
-                  <td>{level}</td>
-                  <td>{place}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <nav class="pagination" aria-label="静态任务图鉴分页">
-          {data.pagination.map(([label, url]) => url
-            ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
-            : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
-          {data.next && <a href={siteUrl(data.next)}>下一页</a>}
-        </nav>
-      </div>
+      ) : (
+        <>
+          <div class="catalog-intro">
+            <div>
+              <h1>任务图鉴</h1>
+              <p class="source-note">国服任务目录 · {quests.count} 条 · {quests.source.textCount} 条含任务流程</p>
+            </div>
+          </div>
+          <div id="quest-catalog">
+            <p id="quest-catalog-status">每页 {quests.pageSize} 个任务 · {data.label}</p>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">编号</th>
+                    <th scope="col">任务名称</th>
+                    <th scope="col">类型</th>
+                    <th scope="col">等级</th>
+                    <th scope="col">地点</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.items.map(([id, name, kind, level, place]) => (
+                    <tr>
+                      <td>{id}</td>
+                      <td><a href={detailUrl('quests', id)}>{name}</a></td>
+                      <td>{kind}</td>
+                      <td>{level}</td>
+                      <td>{place}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <nav class="pagination" aria-label="静态任务图鉴分页">
+              {data.pagination.map(([label, url]) => url
+                ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
+                : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
+              {data.next && <a href={siteUrl(data.next)}>下一页</a>}
+            </nav>
+          </div>
+        </>
+      )}
     </div>
 
     <!-- Interactive Full-Bleed Unified Quest Workbench (App-Shell Sub-Header + Full-Width Stage + Docked Inspector) -->
@@ -303,7 +386,7 @@ const bootExpansions: Array<[string, string]> = [
           </section>
         </div>
 
-        <!-- Shared Right Game-Engine Inspector -->
+        <!-- Shared Right Game-Engine Inspector (Overlay in Atlas mode, Docked in Table mode, Full-Stage Fill when expanded) -->
         <aside id="qw-inspector" class="qw-inspector" aria-label="任务检视面板" aria-live="polite" hidden>
           <div class="qw-inspector-head">
             <div class="qw-inspector-head-left">
@@ -314,7 +397,16 @@ const bootExpansions: Array<[string, string]> = [
               <span id="qwi-section" class="qw-inspector-section">主线</span>
             </div>
             <div class="qw-inspector-head-actions">
-              <a id="qwi-permalink" class="qw-permalink-btn" href={detailBase} title="打开独立详情页">独立页 ↗</a>
+              <button id="qwi-copy-link" type="button" class="qw-permalink-btn" title="复制当前任务直链">复制链接</button>
+              <button id="qwi-expand" type="button" class="qw-permalink-btn qw-expand-btn" aria-expanded="false" title="放大展开阅读">
+                <svg class="qw-icon-expand" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5 9.25 6.75M2.5 13.5l4.25-4.25"/>
+                </svg>
+                <svg class="qw-icon-shrink" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9.5 3v3.5H13M6.5 13V9.5H3M13.5 2.5l-4 4M2.5 13.5l4-4"/>
+                </svg>
+                <span id="qwi-expand-label">放大</span>
+              </button>
               <button id="qwi-close" type="button" class="qw-icon-btn" aria-label="关闭检视面板">×</button>
             </div>
           </div>
@@ -394,7 +486,6 @@ const bootExpansions: Array<[string, string]> = [
           <div class="qw-inspector-foot">
             <button id="qwi-locate-atlas" type="button" class="qw-btn-primary">在星图中定位</button>
             <a id="qwi-series-link" class="qw-btn-secondary" hidden>完整系列</a>
-            <a id="qwi-detail-link" class="qw-btn-secondary" href={detailBase}>独立详情</a>
           </div>
         </aside>
       </div>

@@ -28,7 +28,7 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
     };
     root.querySelector = selector => ({ '#catalog-status': status, table: { tBodies: [rows] },
       '.pagination': pagination })[selector];
-    const search = '?q=甲&versions=0' + (gear ? '&view=gear&job=战斗精英&slot=副手,主手&equipMin=49&equipMax=50&itemMin=90&itemMax=100' : '');
+    const search = '?q=甲&versions=0' + (gear ? '&view=gear&job=战斗精英&slot=主手&equipMin=49&equipMax=50&itemMin=90&itemMax=100' : '');
     const location = { href: `https://example.test/db/items/${path}${search}`,
       pathname: `/db/items/${path}`, search };
     const listeners = {};
@@ -51,8 +51,8 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
         location.search = url.search;
       } },
       fetch: async url => ({ ok: true, json: async () => url.endsWith('filters.json')
-        ? { categories: {2:['单手剑','装备 · 武器与盾'], 44:['药品','药品与食品'], 46:['食品','药品与食品'],
-          57:['家具','住宅与部队工房'], 76:['庭具','住宅与部队工房'], 78:['桌上','住宅与部队工房'], 90:['飞空艇部件（船体）','住宅与部队工房']}, jobs:{1:['骑士']}, slots:{1:['主手']},
+        ? { categories: {2:['单手剑','装备 · 武器与盾'], 35:['身体防具','装备 · 防具'], 44:['药品','药品与食品'], 46:['食品','药品与食品'],
+          57:['家具','住宅与部队工房'], 76:['庭具','住宅与部队工房'], 78:['桌上','住宅与部队工房'], 90:['飞空艇部件（船体）','住宅与部队工房']}, jobs:{1:['骑士']}, slots:{1:['主手'], 3:['身体']},
           unlocks:{坐骑:[1], 宠物:[2]},
           consumables:{13:'经验 +3% · 耐力 +8% · 30分', 14:'力量 +8% · 30秒', 15:'经验 +3% · 耐力 +8% · 30分'},
           consumablesHq:{13:'经验 +3% · 耐力 +10% · 30分', 14:'力量 +10% · 30秒', 15:'经验 +3% · 耐力 +10% · 30分'},
@@ -74,13 +74,14 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
           cardDurations:{13:'30分', 14:'30秒', 15:'30分'},
           buffCounts:{'力量':[0,1], '耐力':[2,0], '经验+3%':[2,0]},
           buffGroups:[['战斗',['力量','耐力']], ['经验',['经验+3%']]] } : [
-        [1, '甲<script>', 2, gear ? 'https://cdn.example/objects/sha256/ab/cd' : '/generated/hash/icons/12.png', 50, 90, 1, 1, '7.0', 1, 0],
-        [2, '甲占位', 2, '/icon-placeholder.svg', 51, 90, 1, 1, '7.0', 0, 1],
+        [1, '甲<script>', 2, gear ? 'https://cdn.example/objects/sha256/ab/cd' : '/generated/hash/icons/12.png', 50, 90, 1, 1, '7.0', 1, 0, 3],
+        [2, '甲占位', 2, '/icon-placeholder.svg', 51, 90, 1, 1, '7.0', 0, 1, 2],
         [9, '室内座椅', 57, '/a'], [10, '庭院长椅', 76, '/a'], [11, '船体', 90, '/a'], [12, '花瓶', 78, '/a'],
         [13, '食物', 46, '/a'], [14, '药品', 44, '/a'], [15, '食物2', 46, '/a'],
-        ...(gear ? [[3, '甲', 2, '/a', 50, 89, 1, 1], [4, '甲', 2, '/a', 50, 90, 2, 1],
-          [5, '甲', 2, '/a', 50, 90, 1, 2], [6, '甲', 45, '/a', 50, 99, 1, 1],
-          [7, '甲', 2, '/a', 48, 90, 1, 1], [8, '甲', 2, '/a', 50, 101, 1, 1]] : []),
+        ...(gear ? [[16, '风衣', 35, '/a', 1, 1, 3, 1, '7.0', 1, 0, 1],
+          [3, '甲', 2, '/a', 50, 89, 1, 1, '7.0', 1, 0, 3], [4, '甲', 2, '/a', 50, 90, 2, 1, '7.0', 1, 0, 3],
+          [5, '甲', 2, '/a', 50, 90, 1, 2, '7.0', 1, 0, 3], [6, '甲', 45, '/a', 50, 99, 1, 1, '7.0', 1, 0, 3],
+          [7, '甲', 2, '/a', 48, 90, 1, 1, '7.0', 1, 0, 3], [8, '甲', 2, '/a', 50, 101, 1, 1, '7.0', 1, 0, 3]] : []),
       ] }),
     };
     vm.createContext(context);
@@ -118,6 +119,21 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       const box = form.children.find(n => n.className === 'filter-box');
       const panel = box.children.at(-1).children.find(n => n.tag === 'details');
       const jobBand = panel.children.find(n => n.getAttribute('aria-label') === '职业');
+      const rarityBand = panel.children.find(n => n.getAttribute('aria-label') === '稀有度');
+      assert.ok(rarityBand && !rarityBand.hidden);
+      const rareBtn = rarityBand.children[1].children.find(n => n.getAttribute('data-rarity') === '3');
+      const epicBtn = rarityBand.children[1].children.find(n => n.getAttribute('data-rarity') === '4');
+      epicBtn.events.click();
+      assert.equal(new URL(location.href).searchParams.get('rarity'), '4');
+      assert.equal(epicBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(rows.children.length, 0);
+      rareBtn.events.click();
+      assert.equal(new URL(location.href).searchParams.get('rarity'), '3');
+      assert.equal(rareBtn.getAttribute('aria-pressed'), 'true');
+      assert.equal(epicBtn.getAttribute('aria-pressed'), 'false');
+      assert.equal(rows.children.length, 1);
+      rarityBand.children[1].children[0].events.click();
+      assert.equal(new URL(location.href).searchParams.get('rarity'), null);
       const [all, group] = jobBand.children[1].children;
       const [combat, choices] = group.children;
       const [paladin] = choices.children;
@@ -132,6 +148,23 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
       all.events.click();
       assert.equal(new URLSearchParams(location.search).get('job'), null);
       assert.equal(rows.children.length, 2);
+
+      // Fashion mode greys out empty slot/rarity chips instead of hiding them.
+      const fashionSwitch = box.children.at(-1).children.find(n => n.className?.includes('fashion-switch'));
+      const slotBand = panel.children.find(n => n.getAttribute('aria-label') === '部位');
+      const mainHandBtn = slotBand.children[1].children.find(n => n.textContent === '主手');
+      const bodyBtn = slotBand.children[1].children.find(n => n.textContent === '身体');
+      const commonBtn = rarityBand.children[1].children.find(n => n.getAttribute('data-rarity') === '1');
+      fashionSwitch.events.click();
+      assert.equal(mainHandBtn.hidden, false);
+      assert.equal(mainHandBtn.disabled, true);
+      assert.equal(bodyBtn.disabled, false);
+      assert.equal(commonBtn.disabled, false);
+      assert.equal(rareBtn.hidden, false);
+      assert.equal(rareBtn.disabled, true);
+      fashionSwitch.events.click();
+      assert.equal(mainHandBtn.disabled, false);
+      assert.equal(rareBtn.disabled, false);
       location.search = search;
     }
     if (!gear) {

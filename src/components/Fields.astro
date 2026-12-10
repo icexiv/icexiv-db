@@ -1,7 +1,38 @@
 ---
-interface Props { rows: string[][]; id?: string; class?: string }
+import MapCoordButton, { type MapPinItem } from './MapCoordButton.astro';
+
+export type FieldMapSpec = {
+  mapId: number;
+  x: number;
+  y: number;
+  place?: string;
+  label?: string;
+  note?: string;
+  pins?: MapPinItem[];
+  activeIndex?: number;
+};
+
+export type FieldRow = [string, string] | [string, string, FieldMapSpec | undefined];
+interface Props { rows: FieldRow[]; id?: string; class?: string }
 const { rows, id, class: extra } = Astro.props;
 ---
 <div {id} class:list={['item-fields', extra]}>
-  {rows.map(([label, value]) => <p><strong>{label}</strong> {value}</p>)}
+  {rows.map(([label, value, mapSpec]) => (
+    <p>
+      <strong>{label}</strong>{' '}
+      {mapSpec ? (
+        <MapCoordButton
+          mapId={mapSpec.mapId}
+          x={mapSpec.x}
+          y={mapSpec.y}
+          text={value}
+          place={mapSpec.place}
+          label={mapSpec.label}
+          note={mapSpec.note}
+          pins={mapSpec.pins}
+          activeIndex={mapSpec.activeIndex}
+        />
+      ) : value}
+    </p>
+  ))}
 </div>

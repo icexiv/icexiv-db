@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema (v2) and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v4) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 2
+DB_SCHEMA_VERSION = 4
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -36,6 +36,8 @@ CREATE TABLE items (
   is_unique INTEGER NOT NULL,
   untradable INTEGER NOT NULL,
   hq INTEGER NOT NULL,
+  price_mid INTEGER NOT NULL DEFAULT 0,
+  price_low INTEGER NOT NULL DEFAULT 0,
   dye_count INTEGER NOT NULL DEFAULT 0,
   item_level INTEGER,
   equip_slot INTEGER,
@@ -52,7 +54,9 @@ CREATE TABLE recipes (
   id INTEGER PRIMARY KEY,
   result_item_id INTEGER NOT NULL,
   craft TEXT NOT NULL,
-  yield_count INTEGER NOT NULL
+  yield_count INTEGER NOT NULL,
+  level INTEGER NOT NULL DEFAULT 0,
+  stars INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_recipes_result ON recipes(result_item_id, id);
 
@@ -170,6 +174,52 @@ CREATE TABLE quest_duties (
 ) WITHOUT ROWID;
 CREATE INDEX idx_quest_duties_duty ON quest_duties(duty_id, role, quest_id);
 
+CREATE TABLE shops (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  unlock_quest INTEGER NOT NULL DEFAULT 0,
+  meta_json TEXT
+);
+
+CREATE TABLE shop_npcs (
+  shop_id INTEGER NOT NULL,
+  actor_type TEXT NOT NULL,
+  actor_id INTEGER NOT NULL,
+  map_id INTEGER NOT NULL DEFAULT 0,
+  place_id INTEGER NOT NULL DEFAULT 0,
+  map_x REAL,
+  map_y REAL,
+  tab_name TEXT NOT NULL DEFAULT '',
+  unlock_quest INTEGER NOT NULL DEFAULT 0,
+  pos INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (shop_id, actor_type, actor_id, map_id, place_id, pos)
+) WITHOUT ROWID;
+CREATE INDEX idx_shop_npcs_actor ON shop_npcs(actor_type, actor_id, shop_id);
+
+CREATE TABLE shop_trades (
+  id INTEGER PRIMARY KEY,
+  shop_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  pos INTEGER NOT NULL DEFAULT 0,
+  receives_json TEXT NOT NULL,
+  costs_json TEXT NOT NULL,
+  req_json TEXT
+);
+CREATE INDEX idx_shop_trades_shop ON shop_trades(shop_id, pos, id);
+
+CREATE TABLE maps (
+  id INTEGER PRIMARY KEY,
+  tex_id TEXT NOT NULL,
+  place_id INTEGER NOT NULL DEFAULT 0,
+  sub_place_id INTEGER NOT NULL DEFAULT 0,
+  region_id INTEGER NOT NULL DEFAULT 0,
+  size_factor INTEGER NOT NULL DEFAULT 100,
+  offset_x INTEGER NOT NULL DEFAULT 0,
+  offset_y INTEGER NOT NULL DEFAULT 0,
+  markers_json TEXT NOT NULL DEFAULT '[]'
+);
+
 CREATE TABLE item_routes (
   item_id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
@@ -241,11 +291,13 @@ class IcexivDbWriter:
             INSERT INTO items (
               id, name, description, icon, category, search_category,
               equip_level, rarity, stack_size, is_unique, untradable, hq,
+              price_mid, price_low,
               dye_count, item_level, equip_slot, job_category, patch,
               unlock, orchestrion, consumable_json, portrait_json, preview_json
             ) VALUES (
               ?, ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?, ?,
+              ?, ?,
               ?, ?, ?, ?, ?,
               ?, ?, ?, ?, ?
             )
@@ -264,6 +316,8 @@ class IcexivDbWriter:
                     int(bool(item["unique"])),
                     int(bool(item["untradable"])),
                     int(bool(item["hq"])),
+                    int(item.get("priceMid", 0)),
+                    int(item.get("priceLow", 0)),
                     int(item.get("dyeCount", 0)),
                     int(item["equip"]["itemLevel"]) if "equip" in item else None,
                     int(item["equip"]["slot"]) if "equip" in item else None,
@@ -285,10 +339,13 @@ class IcexivDbWriter:
 
         for result_str, formulas in recipes_doc.get("byResult", {}).items():
             result_id = int(result_str)
-            for pos, (recipe_id, craft, yield_count, ingredients) in enumerate(formulas):
+            for pos, formula in enumerate(formulas):
+                recipe_id, craft, yield_count, ingredients = formula[:4]
+                level = int(formula[4]) if len(formula) > 4 else 0
+                stars = int(formula[5]) if len(formula) > 5 else 0
                 rid = int(recipe_id)
                 ycnt = int(yield_count)
-                recipe_rows.append((rid, result_id, craft, ycnt))
+                recipe_rows.append((rid, result_id, craft, ycnt, level, stars))
                 relation_rows.append((result_id, "source", "recipe", rid, "product", ycnt, 0, None, pos, None))
                 for ing_pos, (mat_id, qty) in enumerate(ingredients):
                     if mat_id:
@@ -297,7 +354,7 @@ class IcexivDbWriter:
                         )
 
         self._conn.executemany(
-            "INSERT INTO recipes (id, result_item_id, craft, yield_count) VALUES (?, ?, ?, ?)",
+            "INSERT INTO recipes (id, result_item_id, craft, yield_count, level, stars) VALUES (?, ?, ?, ?, ?, ?)",
             recipe_rows,
         )
 
@@ -589,6 +646,92 @@ class IcexivDbWriter:
             self._conn.executemany(
                 "INSERT INTO quest_duties (quest_id, duty_id, role, pos) VALUES (?, ?, ?, ?)",
                 quest_duty_rows,
+            )
+
+    def write_shops(self, shops_doc: dict) -> None:
+        lookups = shops_doc.get("lookups", {})
+        for kind in ("npcs", "eobjs", "places", "achievements"):
+            mapping = lookups.get(kind)
+            if mapping:
+                self.write_lookup(kind, mapping)
+
+        shop_rows = shops_doc.get("shops", [])
+        if shop_rows:
+            self._conn.executemany(
+                "INSERT INTO shops (id, kind, name, unlock_quest, meta_json) VALUES (?, ?, ?, ?, ?)",
+                (
+                    (
+                        int(s["id"]),
+                        str(s["kind"]),
+                        str(s.get("name") or ""),
+                        int(s.get("unlockQuest") or 0),
+                        compact_json(s["meta"]) if s.get("meta") else None,
+                    )
+                    for s in shop_rows
+                ),
+            )
+
+        shop_npc_rows = shops_doc.get("shopNpcs", [])
+        if shop_npc_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO shop_npcs (
+                  shop_id, actor_type, actor_id, map_id, place_id, map_x, map_y, tab_name, unlock_quest, pos
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                shop_npc_rows,
+            )
+
+        trade_rows = shops_doc.get("trades", [])
+        if trade_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO shop_trades (
+                  id, shop_id, kind, pos, receives_json, costs_json, req_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(t["id"]),
+                        int(t["shopId"]),
+                        str(t["kind"]),
+                        int(t.get("pos") or 0),
+                        compact_json(t["receives"]),
+                        compact_json(t["costs"]),
+                        compact_json(t["req"]) if t.get("req") else None,
+                    )
+                    for t in trade_rows
+                ),
+            )
+
+        self.write_item_relations(shops_doc.get("relations", []))
+
+    def write_maps(self, maps_doc: dict) -> None:
+        if maps_doc.get("places"):
+            self.write_lookup("places", maps_doc["places"])
+        map_rows = maps_doc.get("maps", [])
+        if map_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO maps (
+                  id, tex_id, place_id, sub_place_id, region_id,
+                  size_factor, offset_x, offset_y, markers_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(m["id"]),
+                        str(m.get("texId") or ""),
+                        int(m.get("placeId") or 0),
+                        int(m.get("subPlaceId") or 0),
+                        int(m.get("regionId") or 0),
+                        int(m.get("sizeFactor") or 100),
+                        int(m.get("offsetX") or 0),
+                        int(m.get("offsetY") or 0),
+                        compact_json(m.get("markers") or []),
+                    )
+                    for m in map_rows
+                ),
             )
 
     def commit(self) -> Path:

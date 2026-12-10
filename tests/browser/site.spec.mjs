@@ -24,9 +24,9 @@ function readItemRouteSummary() {
   }
 }
 
-function hasItemRelationsTable() {
+function hasTable(tableName) {
   const dbPath = fileURLToPath(new URL('../../cdn/data/icexiv.sqlite', import.meta.url));
-  const query = "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'item_relations'";
+  const query = `SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = '${tableName}'`;
   if (typeof globalThis.Bun !== 'undefined') {
     const { Database } = req('bun:sqlite');
     const db = new Database(dbPath, { readonly: true });
@@ -45,7 +45,9 @@ function hasItemRelationsTable() {
   }
 }
 
-const HAS_V2_RELATIONS = hasItemRelationsTable();
+const HAS_V2_RELATIONS = hasTable('item_relations');
+const HAS_SHOP_TABLES = hasTable('shop_trades');
+const HAS_MAPS_TABLE = hasTable('maps');
 test.beforeEach(async ({ page }) => {
   await page.route('https://**/*', route => route.abort());
 });
@@ -82,7 +84,7 @@ test.describe('without JavaScript', () => {
     const sidebarList = page.locator('.update-sidebar ol');
     await expect(sidebarList.locator('a')).toHaveCount(13);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('改进');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('物品图鉴');
     await expect(page.locator('.update-detail article')).toContainText('玻璃');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
@@ -134,40 +136,99 @@ test('quest graph, SSR recipes, paginated uses API and redirects resolve cleanly
   await page.goto('quests/page/2.html');
   await expect(page.locator('.results-toolbar #quest-catalog-status')).toContainText('第 2 /');
   await page.goto('quests/65537.html');
-  const next = page.locator('.quest-node[href$="/65575.html"]').first();
-  await expect(next).toHaveAttribute('href', new URL('quests/65575.html', baseURL).pathname);
-  await next.click();
-  await expect(page.locator('#quest-detail h1')).toHaveText('欢迎来到森林之都');
+  await expect(page).toHaveURL(new URL('quests/index.html?quest=65537', baseURL).href);
+  await expect(page.locator('#qwi-title')).toHaveText('招募冒险者');
+  const prev = page.locator('#qwi-prev .qw-related-link', { hasText: '欢迎来到森林之都' }).first();
+  await expect(prev).toBeVisible();
+  await prev.click();
+  await expect(page.locator('#qwi-title')).toHaveText('欢迎来到森林之都');
 
   await page.goto('items/1602.html');
   await expect(page.locator('#item-sources h2')).toHaveText('获取方式');
+  const craftTabs = page.locator('.crafting-recipes .recipe-craft-tab');
+  await expect(craftTabs).toHaveCount(8);
+  await expect(page.locator('.crafting-recipes .recipe-craft-tab[data-craft="锻铁匠"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.crafting-recipes .recipe-craft-tab[data-craft="刻木匠"]')).toBeDisabled();
   const recipe = page.locator('.crafting-recipes section[id^="recipe-"]').first();
   await expect(recipe).toBeVisible();
-  await expect(recipe.locator('a').first()).toHaveAttribute('href', new RegExp(new URL('items/', baseURL).pathname + '\\d+\\.html'));
+  await expect(recipe.locator('.item-grid a').first()).toHaveAttribute('href', new RegExp(new URL('items/', baseURL).pathname + '\\d+\\.html'));
+
+  // Multi-crafter product (8091 气囊元件): all 8 crafter tabs enabled and switch in-place
+  await page.goto('items/8091.html');
+  await expect(page.locator('.crafting-recipes .recipe-craft-tab:not(:disabled)')).toHaveCount(8);
+  await page.locator('.crafting-recipes .recipe-craft-tab[data-craft="炼金术士"]').click();
+  await expect(page.locator('.crafting-recipes [data-active-craft]')).toHaveText('炼金术士');
+  await expect(page.locator('.crafting-recipes section[data-craft="炼金术士"]')).toBeVisible();
+  await expect(page.locator('.crafting-recipes section[data-craft="刻木匠"]')).toBeHidden();
 
   if (HAS_V2_RELATIONS) {
     await page.goto('items/5825.html');
     const questSources = page.locator('db-relation-panel[data-direction="source"][data-kind="quest"]');
-    await expect(questSources.locator('.relation-row')).toHaveCount(24);
-    const questMore = questSources.locator('button[data-relation-more]');
-    await expect(questMore).toBeVisible();
-    await questMore.click();
-    await expect(questSources.locator('.relation-row')).toHaveCount(72);
+    await expect(questSources.locator('.relation-row')).toHaveCount(10);
+    await expect(questSources.locator('[data-page-status]')).toContainText('第 1 /');
+    await questSources.locator('[data-page-next]').click();
+    await expect(questSources.locator('[data-page-status]')).toContainText('第 2 /');
+    await expect(questSources.locator('.relation-row')).toHaveCount(10);
+    await questSources.locator('[data-page-prev]').click();
+    await expect(questSources.locator('[data-page-status]')).toContainText('第 1 /');
   }
 
   await page.goto('items/10.html');
   await expect(page.locator('#item-uses h2')).toHaveText('用途');
   const usesPanel = page.locator('db-relation-panel[data-direction="use"][data-kind="recipe"]');
-  await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(48);
-  const more = usesPanel.locator('button[data-relation-more]');
-  await expect(more).toBeVisible();
-  await more.click();
-  await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(96);
+  await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(16);
+  const firstPageFirstText = await usesPanel.locator('.recipe-products > div').first().textContent();
+  await usesPanel.locator('[data-page-next]').click();
+  await expect(usesPanel.locator('[data-page-status]')).toContainText('第 2 /');
+  await expect(usesPanel.locator('.recipe-products > div')).toHaveCount(16);
+  expect(await usesPanel.locator('.recipe-products > div').first().textContent()).not.toBe(firstPageFirstText);
 
   if (HAS_V2_RELATIONS) {
     await page.goto('quests/67826.html');
-    await expect(page.locator('.quest-rewards-section')).toContainText('精雕库啵果币');
-    await expect(page.locator('.quest-rewards-section')).toContainText('×1~3');
+    await expect(page.locator('#qwi-rewards')).toContainText('精雕库啵果币');
+    await expect(page.locator('#qwi-rewards')).toContainText('×1~3');
+  }
+
+  if (HAS_SHOP_TABLES) {
+    // 恢复药 (4551): sell price + grouped GilShop vendors collapsible details + heading anchors
+    await page.goto('items/4551.html');
+    await expect(page.locator('#item-fields')).toContainText('售店价格');
+    await expect(page.locator('#item-fields')).toContainText('金币');
+    const gilSource = page.locator('db-relation-panel[data-direction="source"][data-kind="shop_gil"]');
+    await expect(gilSource.locator('.shop-offer').first()).toContainText('金币');
+    const npcMore = gilSource.locator('details.shop-npc-more').first();
+    await expect(npcMore).toBeVisible();
+    await npcMore.locator('summary').click();
+    await expect(npcMore).toHaveAttribute('open', '');
+    const shopAnchor = page.locator('#source-shop_gil .relation-group-title a.heading-anchor');
+    await expect(shopAnchor).toHaveAttribute('href', '#source-shop_gil');
+    await shopAnchor.click();
+    await expect(page).toHaveURL(/#source-shop_gil$/);
+
+    // 兽语手斧 (50736): duplicate nameless-location Calamity Salvager/Antiquarian variants deduplicate cleanly
+    await page.goto('items/50736.html');
+    await expect(page.locator('#source-shop_gil .shop-npc')).toHaveCount(2);
+
+    // 改良型加隆德御敌头盔 (8876): SpecialShop tomestone exchange source
+    await page.goto('items/8876.html');
+    const exSource = page.locator('db-relation-panel[data-direction="source"][data-kind="shop_exchange"]');
+    await expect(exSource).toContainText('亚拉戈诗学神典石');
+
+    // 金币 (1): GilShop uses in-place pagination (10 per page)
+    await page.goto('items/1.html');
+    const gilUse = page.locator('db-relation-panel[data-direction="use"][data-kind="shop_gil"]');
+    await expect(gilUse.locator('.shop-use-row')).toHaveCount(10);
+    await gilUse.locator('[data-page-next]').click();
+    await expect(gilUse.locator('[data-page-status]')).toContainText('第 2 /');
+    await expect(gilUse.locator('.shop-use-row')).toHaveCount(10);
+
+    // 亚拉戈诗学神典石 (28): SpecialShop uses in-place pagination (10 per page)
+    await page.goto('items/28.html');
+    const exUse = page.locator('db-relation-panel[data-direction="use"][data-kind="shop_exchange"]');
+    await expect(exUse.locator('.shop-use-row')).toHaveCount(10);
+    await exUse.locator('[data-page-next]').click();
+    await expect(exUse.locator('[data-page-status]')).toContainText('第 2 /');
+    await expect(exUse.locator('.shop-use-row')).toHaveCount(10);
   }
 
   await page.goto('items/708');
@@ -175,6 +236,106 @@ test('quest graph, SSR recipes, paginated uses API and redirects resolve cleanly
   const missing = await page.goto('items/99999999.html');
   expect(missing.status()).toBe(404);
   await expect(page.locator('#not-found')).toBeVisible();
+});
+
+test('reusable map dialog opens from shop NPCs and quest coordinates with aetherytes and multi-pins', async ({ page }) => {
+  test.skip(!HAS_MAPS_TABLE, 'maps table not present in current SQLite fixture');
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // 1. Item shop NPC coordinate button opens map modal
+  await page.goto('items/4551.html');
+  const shopCoordBtn = page.locator('#source-shop_gil .map-coord-btn').first();
+  await expect(shopCoordBtn).toBeVisible();
+  await shopCoordBtn.click();
+
+  const dialog = page.locator('dialog.map-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.map-dialog-title')).not.toHaveText('');
+  await expect(dialog.locator('.map-overlay .map-pin.is-active .map-flag-icon')).toHaveCount(1);
+  await expect(dialog.locator('.map-stage .map-pin')).toHaveCount(0);
+  await expect(dialog.locator('.map-stage .map-aetheryte')).toHaveCount(0);
+
+  // Zoom in and verify stage scale increases while overlay markers stay unscaled
+  const stage = dialog.locator('.map-stage');
+  const scaleBefore = await stage.evaluate(el => Number(el.style.getPropertyValue('--map-scale')));
+  await dialog.getByRole('button', { name: '放大地图' }).click();
+  const scaleAfter = await stage.evaluate(el => Number(el.style.getPropertyValue('--map-scale')));
+  expect(scaleAfter).toBeGreaterThan(scaleBefore);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  // 2. Unified Quest Workspace: overlay drawer (0px canvas resize), expand/shrink reading mode, and map popup buttons
+  await page.goto('quests/index.html?quest=67140');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  const inspector = page.locator('#qw-inspector');
+  await expect(inspector).toBeVisible();
+  await expect(page.locator('#qwi-title')).toHaveText('搜寻伊塞勒');
+
+  // Verify Atlas overlay drawer does NOT shrink or jump the canvas when toggled
+  const canvasWidthOpen = await page.locator('#qw-canvas').evaluate(el => Math.round(el.getBoundingClientRect().width));
+  await page.locator('#qwi-close').click();
+  await expect(inspector).toBeHidden();
+  const canvasWidthClosed = await page.locator('#qw-canvas').evaluate(el => Math.round(el.getBoundingClientRect().width));
+  expect(canvasWidthOpen).toBe(canvasWidthClosed);
+
+  // Re-open via URL and test expand -> full-stage fill -> shrink back to right drawer
+  await page.goto('quests/index.html?quest=67140');
+  await expect(inspector).toBeVisible();
+  const drawerWidth = await inspector.evaluate(el => Math.round(el.getBoundingClientRect().width));
+  await expect(page.locator('#qwi-expand .qw-icon-expand')).toBeVisible();
+  await expect(page.locator('#qwi-expand .qw-icon-shrink')).toBeHidden();
+  await page.locator('#qwi-expand').click();
+  await expect(inspector).toHaveClass(/is-expanded/);
+  await expect(page.locator('#qwi-expand .qw-icon-shrink')).toBeVisible();
+  await expect(page.locator('#qwi-expand .qw-icon-expand')).toBeHidden();
+  const expandedWidth = await inspector.evaluate(el => Math.round(el.getBoundingClientRect().width));
+  const stageWidth = await page.locator('.qw-stage').evaluate(el => Math.round(el.getBoundingClientRect().width));
+  expect(expandedWidth).toBe(stageWidth);
+  expect(expandedWidth).toBeGreaterThan(drawerWidth + 400);
+  await page.locator('#qwi-expand').click();
+  await expect(inspector).not.toHaveClass(/is-expanded/);
+  await expect(page.locator('#qwi-expand .qw-icon-expand')).toBeVisible();
+
+  // Clicking issuer coordinate inside Inspector opens map dialog with Foundation Aetherytes & multi-pins
+  const issuerBtn = page.locator('#qwi-facts .map-coord-btn');
+  await expect(issuerBtn).toBeVisible();
+  await issuerBtn.click();
+
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.map-dialog-title')).toContainText('伊修加德基础层');
+  await expect(dialog.locator('.map-aetheryte')).toHaveCount(4);
+  await expect(dialog.locator('.map-pin-bar')).toBeVisible();
+  const chips = dialog.locator('.map-pin-chip');
+  expect(await chips.count()).toBeGreaterThanOrEqual(2);
+
+  // Toggle Aetherytes off and back on
+  const aethToggle = dialog.getByRole('button', { name: '以太之光' });
+  await expect(aethToggle).toHaveAttribute('aria-pressed', 'true');
+  await aethToggle.click();
+  await expect(aethToggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(dialog.locator('.map-aetherytes')).toBeHidden();
+  await aethToggle.click();
+  await expect(dialog.locator('.map-aetherytes')).toBeVisible();
+
+  // Switch active pin via multi-pin bar
+  const subBefore = await dialog.locator('.map-dialog-sub').textContent();
+  await chips.nth(1).click();
+  await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  const subAfter = await dialog.locator('.map-dialog-sub').textContent();
+  expect(subAfter).not.toBe(subBefore);
+
+  await dialog.getByRole('button', { name: '关闭地图' }).click();
+  await expect(dialog).toBeHidden();
+
+  // 3. Quest todo step coordinate inside Inspector opens directly on that step's map
+  const firstTodoBtn = page.locator('#qwi-todos .map-coord-btn').first();
+  await expect(firstTodoBtn).toBeVisible();
+  await firstTodoBtn.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.map-dialog-title')).toContainText('福尔唐伯爵府');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 });
 
 test('the experimental quest atlas loads every quest and searches across series', async ({ page, baseURL }) => {
@@ -193,7 +354,7 @@ test('the experimental quest atlas loads every quest and searches across series'
   await expect(page.locator('.atlas-search-result')).toHaveCount(1);
   await page.locator('.atlas-search-result').click();
   await expect(page.locator('#inspector-title')).toHaveText('招募冒险者');
-  await expect(page.locator('#inspector-detail')).toHaveAttribute('href', new URL('quests/65537.html', baseURL).href);
+  await expect(page.locator('#inspector-detail')).toHaveAttribute('href', new URL('quests/index.html?quest=65537', baseURL).href);
   await expect(page.locator('.atlas-series-stepper button').last()).toContainText('孢子变异');
   await expect(page.locator('#inspector-series-link')).toHaveText('查看完整系列');
 
@@ -297,7 +458,7 @@ test('unified quests workspace defaults to atlas, shares filters with master-det
   await expect(page).toHaveURL(/\/quests\/index\.html/);
   await expect(page.locator('#qwi-title')).toHaveText('奔走在诺弗兰特的人们');
   await expect(page.locator('#qwi-badges')).toContainText('分叉 · 2 条分支');
-  await expect(page.locator('#qwi-permalink')).toHaveAttribute('href', new URL('quests/68817.html', baseURL).href);
+  await expect(page.locator('#qwi-expand')).toBeVisible();
 
   // Clicking "在星图中定位" jumps straight back to Atlas mode with Inspector intact
   await page.locator('#qwi-locate-atlas').click();
@@ -379,14 +540,14 @@ test('the routing Sankey accounts for every published item and preview kind', as
 });
 
 test('site lookup works from a detail page and searches across items, quests, and duties', async ({ page, baseURL }) => {
-  await page.goto('quests/65537.html');
+  await page.goto('items/708.html');
   await page.keyboard.press('Control+k');
   const input = page.locator('#lookup-query');
   await expect(input).toBeFocused();
   await input.fill('招募冒险者');
   const results = page.locator('#lookup-results');
   await expect(results).toBeVisible();
-  await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/65537.html', baseURL).href);
+  await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/index.html?quest=65537', baseURL).href);
 
   // From the exact same quest page, Ctrl+K also finds items and duties site-wide
   await input.fill('过期草布僧袍');
@@ -416,7 +577,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.2', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.3', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
@@ -499,6 +660,121 @@ test('preview shell surfaces fatal WebGPU ShaderModule/RenderPipeline errors and
   await banner.getByRole('button', { name: '查看渲染日志' }).click();
   await expect(shell.locator('.debug-panel')).toBeVisible();
   await expect(shell.locator('[data-dbg-tab="logs"]')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('preview shell shows staged initial loading progress before renderer loadprogress and hides on first frame', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!navigator.gpu) Object.defineProperty(navigator, 'gpu', { value: {} });
+  });
+  await page.route('https://cdn.icexiv.top/assets/**', route => route.fulfill({ status: 404, body: '' }));
+
+  let releaseSdk;
+  const sdkGate = new Promise(resolve => { releaseSdk = resolve; });
+  await page.route('**/model-sdk/icexiv-viewport.js*', async route => {
+    await sdkGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/javascript',
+      body: `
+        if (!customElements.get('icexiv-viewport')) {
+          customElements.define('icexiv-viewport', class extends HTMLElement {
+            async getRenderCapabilities() {
+              await new Promise(resolve => { window.__releaseMeta = resolve; });
+              return { version: 1, settings: [] };
+            }
+            async getRenderSetting() { return null; }
+            async setRenderSetting() {}
+            getCamera() { return { yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0] }; }
+            getSceneEnvironment() { return { background: { mode: 'studio', color: '#252c31' }, lighting: { yaw: 0, key: 1, ambient: 1 } }; }
+            async loadScene() {
+              window.__mockViewport = this;
+              await new Promise(resolve => { window.__finishLoadScene = resolve; });
+              const detail = { selected: {}, warnings: [] };
+              this.dispatchEvent(new CustomEvent('scenechange', { detail }));
+              return detail;
+            }
+            async getDiagnostics() {
+              return { loaded: true, workerActive: true, deviceLoss: null, gpu: { uncapturedErrors: [] }, logs: [] };
+            }
+          });
+        }
+        export {};
+      `,
+    });
+  });
+  await page.route('**/model-sdk/icexiv-controls.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `if (!customElements.get('icexiv-controls')) customElements.define('icexiv-controls', class extends HTMLElement {}); export {};`,
+  }));
+
+  await page.goto('items/708.html');
+  const launch = page.getByRole('button', { name: '查看 3D 模型' });
+  await expect(launch).toBeVisible();
+  await launch.click();
+
+  const shell = page.locator('icexiv-preview-shell');
+  const pill = shell.locator('.load-pill');
+  const bar = shell.locator('.load-bar');
+  const fill = shell.locator('.load-bar-fill');
+
+  // Stage 1: immediately shows SDK loading stage while dynamic import is in flight
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute('data-phase', 'sdk');
+  await expect(pill.locator('.load-text')).toHaveText('加载 3D 渲染组件…');
+  await expect(pill.locator('.load-detail')).toContainText('SDK');
+  await expect(bar).toHaveAttribute('data-indeterminate', '');
+
+  // Stage 2: after SDK import, shows metadata fetch stage while meta/capabilities load
+  releaseSdk();
+  await expect(pill).toHaveAttribute('data-phase', 'meta');
+  await expect(pill.locator('.load-text')).toHaveText('获取模型信息…');
+  await expect(pill.locator('.load-detail')).toContainText('元数据');
+
+  // Stage 3: entering loadScene before first loadprogress event shows engine/WASM init
+  await page.waitForFunction(() => typeof window.__releaseMeta === 'function');
+  await page.evaluate(() => window.__releaseMeta());
+  await page.waitForFunction(() => Boolean(window.__mockViewport));
+  await expect(pill).toHaveAttribute('data-phase', 'engine');
+  await expect(pill.locator('.load-text')).toHaveText('初始化 3D 引擎…');
+  await expect(pill.locator('.load-detail')).toContainText('WASM');
+
+  // Seamless handoff to renderer loadprogress events (engine -> equipment -> first-frame)
+  await page.evaluate(() => {
+    window.__mockViewport.dispatchEvent(new CustomEvent('loadprogress', {
+      detail: { phase: 'engine', done: 0, total: 0, detail: '' },
+    }));
+  });
+  await expect(pill).toHaveAttribute('data-phase', 'engine');
+  await expect(pill.locator('.load-detail')).toContainText('WASM');
+
+  await page.evaluate(() => {
+    window.__mockViewport.dispatchEvent(new CustomEvent('loadprogress', {
+      detail: { phase: 'equipment', done: 2, total: 4, detail: 'c0101e0001_top.mdl' },
+    }));
+  });
+  await expect(pill).toHaveAttribute('data-phase', 'equipment');
+  await expect(pill.locator('.load-text')).toHaveText('下载装备资源 · 2/4');
+  await expect(pill.locator('.load-detail')).toHaveText('c0101e0001_top.mdl');
+  await expect(bar).not.toHaveAttribute('data-indeterminate', '');
+  await expect(bar).toHaveAttribute('aria-valuenow', '50');
+  await expect(fill).toHaveCSS('width', /.+/);
+  expect(await fill.evaluate(el => el.style.width)).toBe('50%');
+
+  await page.evaluate(() => {
+    window.__mockViewport.dispatchEvent(new CustomEvent('loadprogress', {
+      detail: { phase: 'first-frame', done: 0, total: 0, detail: '' },
+    }));
+  });
+  await expect(pill).toHaveAttribute('data-phase', 'first-frame');
+  await expect(pill.locator('.load-text')).toHaveText('编译管线并绘制首帧…');
+  await expect(bar).toHaveAttribute('data-indeterminate', '');
+
+  // First frame ready -> load-pill hides cleanly and no error notices appear
+  await page.evaluate(() => window.__finishLoadScene());
+  await expect(pill).toBeHidden();
+  await expect(shell.locator('.notice')).toBeHidden();
+  await expect(shell.locator('.gpu-error-banner')).toBeHidden();
 });
 
 test('an installed renderer is loaded from the deployment base, only on activation', async ({ page, baseURL }) => {
