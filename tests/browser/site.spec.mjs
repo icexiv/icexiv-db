@@ -75,17 +75,17 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-10.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-10');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-11.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-11');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-10.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 10 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-10');
+    await expect(page).toHaveURL(new URL('updates/2026-12-11.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 11 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-11');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(13);
+    await expect(sidebarList.locator('a')).toHaveCount(14);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('物品图鉴');
-    await expect(page.locator('.update-detail article')).toContainText('玻璃');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('改进');
+    await expect(page.locator('.update-detail article')).toContainText('任务名称气泡');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -99,12 +99,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(13);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-10');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('玻璃');
-  await expect(entries.nth(2).locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.first().locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-10.html', baseURL).pathname);
+  await expect(entries).toHaveCount(14);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-11');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('任务名称气泡');
+  await expect(entries.nth(3).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(1).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-11.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -114,7 +114,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-10.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-11.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -336,6 +336,50 @@ test('reusable map dialog opens from shop NPCs and quest coordinates with aether
   await expect(dialog.locator('.map-dialog-title')).toContainText('福尔唐伯爵府');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+});
+
+test('quest atlas name bubbles support hover preview and click selection while blank space clears selection', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('quests/index.html?quest=67140');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  const inspector = page.locator('#qw-inspector');
+  const canvas = page.locator('#qw-canvas');
+  await expect(inspector).toBeVisible();
+  await expect(page.locator('#qwi-title')).toHaveText('搜寻伊塞勒');
+
+  // Wait for initial focus animation to settle so the node sits cleanly at openCanvasMetrics center.
+  await expect.poll(async () => Number(await canvas.getAttribute('data-camera-scale'))).toBeGreaterThanOrEqual(0.94);
+  await page.waitForTimeout(500);
+
+  const canvasBox = await canvas.boundingBox();
+  const drawerBox = await inspector.boundingBox();
+  const dotX = canvasBox.x + Math.max(120, (canvasBox.width - drawerBox.width) / 2);
+  const dotY = canvasBox.y + canvasBox.height / 2;
+
+  // Close inspector without moving camera; the quest name bubble remains rendered beside the dot.
+  await page.locator('#qwi-close').click();
+  await expect(inspector).toBeHidden();
+
+  // Hover 36px to the right of the dot (well beyond the 12px dot radius, squarely inside the name bubble).
+  const bubbleX = dotX + 36;
+  const bubbleY = dotY;
+  await page.mouse.move(bubbleX, bubbleY);
+  await expect(canvas).toHaveClass(/is-hovering/);
+  await expect(page.locator('#qw-tooltip')).toBeVisible();
+  await expect(page.locator('#qw-tooltip')).toContainText('搜寻伊塞勒');
+
+  // Clicking the quest name bubble selects the quest and opens the inspector.
+  await page.mouse.click(bubbleX, bubbleY);
+  await expect(inspector).toBeVisible();
+  await expect(page.locator('#qwi-title')).toHaveText('搜寻伊塞勒');
+
+  // Clicking empty canvas space clears selection and hides the inspector.
+  const blankX = dotX - 110;
+  const blankY = dotY;
+  await page.mouse.move(blankX, blankY);
+  await expect(canvas).not.toHaveClass(/is-hovering/);
+  await page.mouse.click(blankX, blankY);
+  await expect(inspector).toBeHidden();
 });
 
 test('the experimental quest atlas loads every quest and searches across series', async ({ page, baseURL }) => {

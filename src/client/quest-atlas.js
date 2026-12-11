@@ -62,6 +62,7 @@ function start() {
   let maxScale = 3.6;
   let hovered = null;
   let selected = null;
+  let hoveredLabelAnchor = null;
   let highlightedNodeIds = new Set();
   let highlightedEdgeSet = new Set();
   let query = '';
@@ -925,14 +926,18 @@ function start() {
       const width = ctx.measureText(text).width + 12;
       const height = 19;
       const y = point.y - height / 2;
-      const trySides = node.labelSide === 'left'
-        ? [point.x - width - 9, point.x + 9]
-        : [point.x + 9, point.x - width - 9];
+      const lockedSide = hoveredLabelAnchor?.id === node.id ? hoveredLabelAnchor.side : null;
+      const sideOrder = lockedSide
+        ? [lockedSide, lockedSide === 'left' ? 'right' : 'left']
+        : (node.labelSide === 'left' ? ['left', 'right'] : ['right', 'left']);
       let chosenX = null;
-      for (const candX of trySides) {
+      let chosenSide = null;
+      for (const side of sideOrder) {
+        const candX = side === 'left' ? point.x - width - 9 : point.x + 9;
         if (candX < 4 || y < 36 || candX + width > viewport.width - 4 || y + height > viewport.height - 56) continue;
         if (!occupied.some(r => candX < r.x + r.width && candX + width > r.x && y < r.y + r.height && y + height > r.y)) {
           chosenX = candX;
+          chosenSide = side;
           break;
         }
       }
@@ -949,6 +954,7 @@ function start() {
 
       ctx.fillStyle = isFocusNode ? '#fffdf8' : '#26231d';
       ctx.fillText(text, chosenX + 6, y + height / 2 + 0.5);
+      clickTargets.push({ x: chosenX, y, width, height, type: 'quest', node, via: 'label', side: chosenSide });
       drawn += 1;
     }
   }
@@ -1110,13 +1116,31 @@ function start() {
     return best;
   }
 
-  function hitTarget(x, y, isTouch = false) {
-    const pad = isTouch ? 4 : 0;
+  function hitTarget(x, y, isTouch = false, predicate = null) {
     for (let index = clickTargets.length - 1; index >= 0; index -= 1) {
       const target = clickTargets[index];
-      if (x >= target.x - pad && y >= target.y - pad && x <= target.x + target.width + pad && y <= target.y + target.height + pad) return target;
+      if (predicate && !predicate(target)) continue;
+      if (x >= target.x && y >= target.y && x <= target.x + target.width && y <= target.y + target.height) return target;
+    }
+    for (let index = clickTargets.length - 1; index >= 0; index -= 1) {
+      const target = clickTargets[index];
+      if (predicate && !predicate(target)) continue;
+      const isLabel = target.type === 'quest';
+      const pad = isTouch ? (isLabel ? 6 : 4) : (isLabel ? 2 : 0);
+      if (pad <= 0) continue;
+      if (x >= target.x - pad && y >= target.y - pad && x <= target.x + target.width + pad && y <= target.y + target.height + pad) {
+        return target;
+      }
     }
     return null;
+  }
+
+  function resolveCanvasHit(x, y, isTouch = false) {
+    const chrome = hitTarget(x, y, isTouch, t => t.type === 'column' || t.type === 'version' || t.type === 'group');
+    if (chrome) return chrome;
+    const nodeHit = hitNode(x, y, isTouch);
+    if (nodeHit) return { type: 'quest', node: nodeHit, via: 'dot' };
+    return hitTarget(x, y, isTouch, t => t.type === 'quest');
   }
 
   function showTooltip(node, x, y) {
@@ -1372,19 +1396,27 @@ function start() {
       onPan: (dx, dy) => {
         camera.x -= dx / camera.scale;
         camera.y -= dy / camera.scale;
+        hoveredLabelAnchor = null;
         tooltip.hidden = true;
         scheduleRender();
       },
       onZoomAt: (factor, screenX, screenY) => {
+        hoveredLabelAnchor = null;
         tooltip.hidden = true;
         zoomAt(factor, screenX, screenY);
       },
       onHover: (x, y) => {
-        const node = hitNode(x, y, false);
+        const hit = resolveCanvasHit(x, y, false);
+        const node = hit?.type === 'quest' ? hit.node : null;
+        if (hit?.via === 'label') {
+          hoveredLabelAnchor = { id: hit.node.id, side: hit.side };
+        } else if (hoveredLabelAnchor && hoveredLabelAnchor.id !== node?.id) {
+          hoveredLabelAnchor = null;
+        }
+        canvas.classList.toggle('is-hovering', Boolean(hit));
         if (node?.id !== hovered?.id) {
           hovered = node;
           updateFocusHighlight();
-          canvas.classList.toggle('is-hovering', Boolean(node));
           scheduleRender();
         }
         if (node) showTooltip(node, x, y);
@@ -1392,18 +1424,16 @@ function start() {
       },
       onTap: (x, y, pointerType) => {
         const isTouch = pointerType === 'touch';
-        const target = hitTarget(x, y, isTouch);
-        if (target?.type === 'column') focusColumn(target.column);
-        else if (target?.type === 'version') focusVersion(target.version);
-        else if (target?.type === 'group') focusRect(target.group, 1.15);
-        else {
-          const node = hitNode(x, y, isTouch);
-          if (node) selectNode(node, false);
-          else clearSelection();
-        }
+        const hit = resolveCanvasHit(x, y, isTouch);
+        if (hit?.type === 'column') focusColumn(hit.column);
+        else if (hit?.type === 'version') focusVersion(hit.version);
+        else if (hit?.type === 'group') focusRect(hit.group, 1.15);
+        else if (hit?.type === 'quest') selectNode(hit.node, false);
+        else clearSelection();
       },
       onLeave: () => {
         hovered = null;
+        hoveredLabelAnchor = null;
         updateFocusHighlight();
         tooltip.hidden = true;
         canvas.classList.remove('is-hovering');
@@ -1412,8 +1442,8 @@ function start() {
     });
     canvas.addEventListener('dblclick', event => {
       const rect = canvas.getBoundingClientRect();
-      const node = hitNode(event.clientX - rect.left, event.clientY - rect.top);
-      if (node) selectNode(node, true);
+      const hit = resolveCanvasHit(event.clientX - rect.left, event.clientY - rect.top, false);
+      if (hit?.type === 'quest') selectNode(hit.node, true);
     });
     canvas.addEventListener('wheel', event => {
       event.preventDefault();

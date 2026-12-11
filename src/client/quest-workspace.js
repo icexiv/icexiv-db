@@ -225,6 +225,7 @@ function start() {
   let selected = null;
   let hoveredDuty = null;
   let selectedDuty = null;
+  let hoveredLabelAnchor = null;
   const selectionHistory = [];
   let selectionCursor = -1;
   let historySlotSeq = 0;
@@ -2900,7 +2901,12 @@ function start() {
       ctx.font = '600 10.5px Inter, "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textBaseline = 'middle';
       const selfKey = `d:${d.id}`;
-      const sides = d.labelSide === 'left' ? ['left', 'right'] : ['right', 'left'];
+      const lockedSide = hoveredLabelAnchor?.type === 'duty' && hoveredLabelAnchor.id === d.id
+        ? hoveredLabelAnchor.side
+        : null;
+      const sides = lockedSide
+        ? [lockedSide, lockedSide === 'left' ? 'right' : 'left']
+        : (d.labelSide === 'left' ? ['left', 'right'] : ['right', 'left']);
       let chosen = null;
 
       if (force) {
@@ -2908,7 +2914,7 @@ function start() {
         const pillW = ctx.measureText(text).width + 20;
         const side = sides[0];
         const xLeft = side === 'left' ? p.x - 10 - pillW : p.x + 10;
-        chosen = { xLeft, pillW, text };
+        chosen = { xLeft, pillW, text, side };
       } else {
         for (const side of sides) {
           const clear = dotClearance(selfKey, p.x, yTop, height, side);
@@ -2919,12 +2925,12 @@ function start() {
           const xLeft = side === 'left' ? p.x - 10 - pillW : p.x + 10;
           if (xLeft + pillW < 0 || xLeft > viewport.width) continue;
           if (collides(xLeft, yTop, pillW, height, 3, 2)) continue;
-          chosen = { xLeft, pillW, text };
+          chosen = { xLeft, pillW, text, side };
           break;
         }
       }
       if (!chosen) return;
-      const { xLeft, pillW, text } = chosen;
+      const { xLeft, pillW, text, side } = chosen;
       if (xLeft + pillW < 0 || xLeft > viewport.width) return;
       occupy(xLeft, yTop, pillW, height);
 
@@ -2945,7 +2951,7 @@ function start() {
 
       ctx.fillStyle = isSelected || isHovered ? '#ffffff' : '#171717';
       ctx.fillText(text, xLeft + 15, p.y + 0.5);
-      clickTargets.push({ x: xLeft, y: yTop, width: pillW, height, type: 'duty', duty: d });
+      clickTargets.push({ x: xLeft, y: yTop, width: pillW, height, type: 'duty', duty: d, via: 'label', side });
     };
 
     // 3. Draw focused/highlighted duty pills first so active context never gets crowded out.
@@ -3031,7 +3037,19 @@ function start() {
       let width = 0;
       let centeredBelow = false;
 
-      if (isFocusNode) {
+      const lockedBelow = hoveredLabelAnchor?.type === 'quest'
+        && hoveredLabelAnchor.id === node.id
+        && hoveredLabelAnchor.placement === 'below';
+
+      if (isFocusNode && lockedBelow) {
+        const slot = belowDotSlot(node, point.x, point.y) || { y: point.y + 9, maxTextW: 166, maxLines: 3 };
+        const wrapped = wrapLines(node.name, slot.maxTextW, slot.maxLines);
+        lines = wrapped.lines;
+        width = wrapped.maxLineWidth + 12;
+        boxH = lines.length === 1 ? height : Math.round(lines.length * lineH + 7);
+        y = slot.y;
+        centeredBelow = true;
+      } else if (isFocusNode) {
         const single = truncateText(node.name, 166);
         lines = [single];
         width = ctx.measureText(single).width + 12;
@@ -3086,6 +3104,16 @@ function start() {
           ctx.fillText(lines[i], x + 6, startY + i * lineH);
         }
       }
+      clickTargets.push({
+        x,
+        y,
+        width,
+        height: boxH,
+        type: 'quest',
+        node,
+        via: 'label',
+        placement: centeredBelow ? 'below' : node.labelSide,
+      });
     }
   }
 
@@ -3358,7 +3386,7 @@ function start() {
   function hitDuty(x, y, isTouch = false) {
     if (!state.showDuties || y < 32) return null;
     let best = null;
-    let bestDist = isTouch ? 22 : 11;
+    let bestDist = isTouch ? 24 : 12;
     for (const d of duties) {
       if (!d.visible) continue;
       const p = worldToScreen(d.x, d.y);
@@ -3407,13 +3435,31 @@ function start() {
     return best;
   }
 
-  function hitTarget(x, y, isTouch = false) {
-    const pad = isTouch ? 4 : 0;
+  function hitTarget(x, y, isTouch = false, predicate = null) {
     for (let i = clickTargets.length - 1; i >= 0; i -= 1) {
       const t = clickTargets[i];
+      if (predicate && !predicate(t)) continue;
+      if (x >= t.x && y >= t.y && x <= t.x + t.width && y <= t.y + t.height) return t;
+    }
+    for (let i = clickTargets.length - 1; i >= 0; i -= 1) {
+      const t = clickTargets[i];
+      if (predicate && !predicate(t)) continue;
+      const isLabel = t.type === 'quest' || t.type === 'duty';
+      const pad = isTouch ? (isLabel ? 6 : 4) : (isLabel ? 2 : 0);
+      if (pad <= 0) continue;
       if (x >= t.x - pad && y >= t.y - pad && x <= t.x + t.width + pad && y <= t.y + t.height + pad) return t;
     }
     return null;
+  }
+
+  function resolveCanvasHit(x, y, isTouch = false) {
+    const chrome = hitTarget(x, y, isTouch, t => t.type === 'column' || t.type === 'version' || t.type === 'group');
+    if (chrome) return chrome;
+    const dutyHit = hitDuty(x, y, isTouch);
+    if (dutyHit) return { type: 'duty', duty: dutyHit, via: 'dot' };
+    const nodeHit = hitNode(x, y, isTouch);
+    if (nodeHit) return { type: 'quest', node: nodeHit, via: 'dot' };
+    return hitTarget(x, y, isTouch, t => t.type === 'quest' || t.type === 'duty');
   }
 
   function showTooltip(node, x, y) {
@@ -3661,21 +3707,34 @@ function start() {
       onPan: (dx, dy) => {
         camera.x -= dx / camera.scale;
         camera.y -= dy / camera.scale;
+        hoveredLabelAnchor = null;
         tooltip.hidden = true;
         scheduleRender();
       },
       onZoomAt: (factor, screenX, screenY) => {
+        hoveredLabelAnchor = null;
         tooltip.hidden = true;
         zoomAt(factor, screenX, screenY);
       },
       onHover: (x, y) => {
-        const dutyHit = hitDuty(x, y, false);
-        const node = dutyHit ? null : hitNode(x, y, false);
+        const hit = resolveCanvasHit(x, y, false);
+        const dutyHit = hit?.type === 'duty' ? hit.duty : null;
+        const node = hit?.type === 'quest' ? hit.node : null;
+        if (hit?.via === 'label') {
+          hoveredLabelAnchor = hit.type === 'quest'
+            ? { type: 'quest', id: hit.node.id, placement: hit.placement }
+            : { type: 'duty', id: hit.duty.id, side: hit.side };
+        } else if (
+          (hoveredLabelAnchor?.type === 'quest' && hoveredLabelAnchor.id !== node?.id)
+          || (hoveredLabelAnchor?.type === 'duty' && hoveredLabelAnchor.id !== dutyHit?.id)
+        ) {
+          hoveredLabelAnchor = null;
+        }
+        canvas.classList.toggle('is-hovering', Boolean(hit));
         if (dutyHit?.id !== hoveredDuty?.id || node?.id !== hovered?.id) {
           hoveredDuty = dutyHit;
           hovered = node;
           updateFocusHighlight();
-          canvas.classList.toggle('is-hovering', Boolean(dutyHit || node));
           scheduleRender();
         }
         if (dutyHit) showDutyTooltip(dutyHit, x, y);
@@ -3684,24 +3743,18 @@ function start() {
       },
       onTap: (x, y, pointerType) => {
         const isTouch = pointerType === 'touch';
-        const target = hitTarget(x, y, isTouch);
-        if (target?.type === 'column') focusColumn(target.column);
-        else if (target?.type === 'version') focusVersion(target.version);
-        else if (target?.type === 'group') focusRect(target.group, 1.15);
-        else if (target?.type === 'duty') selectDuty(target.duty, { focusAtlas: false });
-        else {
-          const dutyHit = hitDuty(x, y, isTouch);
-          if (dutyHit) selectDuty(dutyHit, { focusAtlas: false });
-          else {
-            const node = hitNode(x, y, isTouch);
-            if (node) selectNode(node, { focusAtlas: false, scrollTable: true });
-            else clearSelection();
-          }
-        }
+        const hit = resolveCanvasHit(x, y, isTouch);
+        if (hit?.type === 'column') focusColumn(hit.column);
+        else if (hit?.type === 'version') focusVersion(hit.version);
+        else if (hit?.type === 'group') focusRect(hit.group, 1.15);
+        else if (hit?.type === 'duty') selectDuty(hit.duty, { focusAtlas: false });
+        else if (hit?.type === 'quest') selectNode(hit.node, { focusAtlas: false, scrollTable: true });
+        else clearSelection();
       },
       onLeave: () => {
         hovered = null;
         hoveredDuty = null;
+        hoveredLabelAnchor = null;
         updateFocusHighlight();
         tooltip.hidden = true;
         canvas.classList.remove('is-hovering');
@@ -3710,15 +3763,9 @@ function start() {
     });
     canvas.addEventListener('dblclick', event => {
       const rect = canvas.getBoundingClientRect();
-      const px = event.clientX - rect.left;
-      const py = event.clientY - rect.top;
-      const dutyHit = hitDuty(px, py);
-      if (dutyHit) {
-        selectDuty(dutyHit, { focusAtlas: true });
-        return;
-      }
-      const node = hitNode(px, py);
-      if (node) selectNode(node, { focusAtlas: true });
+      const hit = resolveCanvasHit(event.clientX - rect.left, event.clientY - rect.top, false);
+      if (hit?.type === 'duty') selectDuty(hit.duty, { focusAtlas: true });
+      else if (hit?.type === 'quest') selectNode(hit.node, { focusAtlas: true });
     });
     canvas.addEventListener('wheel', event => {
       event.preventDefault();
