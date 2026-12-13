@@ -896,3 +896,76 @@ class DbDataTests(unittest.TestCase):
             self.assertEqual(market["21800"]["s"], {"e": [["gc_seal", 200], [25, 100]]})
             # Single-faction GC seal keeps exact itemId 20
             self.assertEqual(market["6526"]["s"], {"e": [[20, 5050]]})
+
+    def test_market_profile_projects_equip_level_and_job_category(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            csv_dir.mkdir()
+            out_dir = root / "data"
+
+            _write_csv(csv_dir / "ClassJob.csv", ["#", "Name"], [
+                [0, "冒险者"],
+                [1, "剑术师"],
+                [19, "骑士"],
+                [24, "白魔法师"],
+            ])
+            _write_csv(csv_dir / "ClassJobCategory.csv", [
+                "#", "Name", "ADV", "GLA", "PLD", "WHM",
+            ], [
+                [0, "", "False", "False", "False", "False"],
+                [1, "所有职业", "False", "True", "True", "True"],
+                [59, "剑术师 骑士", "False", "True", "True", "False"],
+                [64, "白魔法师", "False", "False", "False", "True"],
+            ])
+            _write_csv(csv_dir / "EquipSlotCategory.csv", [
+                "#", "MainHand", "OffHand", "Head", "Body",
+            ], [
+                [0, 0, 0, 0, 0],
+                [4, 0, 0, 0, 1],
+            ])
+            _write_csv(csv_dir / "Item.csv", [
+                "#", "Name", "Icon", "ItemUICategory", "ItemSearchCategory",
+                "Level{Equip}", "Level{Item}", "Rarity", "IsUntradable", "CanBeHq",
+                "EquipSlotCategory", "ClassJobCategory", "ItemAction",
+            ], [
+                # Marketable level-100 green tank armor -> emits c, il, el=100, jc=59, ra=2
+                [42001, "御敌上衣", 43001, 35, 34, 100, 710, 2, "False", "True", 4, 59, 0],
+                # Marketable level-1 white glamour gear -> explicitly emits el=1, jc=1 (omits ra=1)
+                [42002, "礼服外套", 43002, 35, 34, 1, 1, 1, "False", "False", 4, 1, 0],
+                # Marketable non-wearable bait with Level{Equip} > 1 -> emits c, omits il/el/jc
+                [2606, "极地磷虾", 27001, 33, 30, 50, 1, 1, "False", "False", 0, 0, 0],
+                # Untradable equipment -> omits c/il/el/jc/ra
+                [42003, "不可交易护甲", 43003, 35, 0, 100, 730, 3, "True", "False", 4, 59, 0],
+                # Tradable but non-searchable equipment -> omits c/il/el/jc/ra
+                [42004, "不上板装备", 43004, 35, 0, 90, 620, 2, "False", "False", 4, 64, 0],
+            ])
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Type", "Data[0]", "Data[1]", "Data[2]"], [
+                [0, 0, 0, 0, 0],
+            ])
+
+            manifest = db_data.build(csv_dir, out_dir)
+            self.assertEqual(manifest["schemaVersion"], 3)
+
+            market = json.loads((out_dir / "profiles/market.json").read_text(encoding="utf-8"))
+            self.assertEqual(market["42001"], {
+                "name": "御敌上衣",
+                "icon": 43001,
+                "canBeHq": True,
+                "c": 34,
+                "il": 710,
+                "el": 100,
+                "jc": 59,
+                "ra": 2,
+            })
+            self.assertEqual(market["42002"], {
+                "name": "礼服外套",
+                "icon": 43002,
+                "c": 34,
+                "il": 1,
+                "el": 1,
+                "jc": 1,
+            })
+            self.assertEqual(market["2606"], {"name": "极地磷虾", "icon": 27001, "c": 30})
+            self.assertEqual(market["42003"], {"name": "不可交易护甲", "icon": 43003})
+            self.assertEqual(market["42004"], {"name": "不上板装备", "icon": 43004})

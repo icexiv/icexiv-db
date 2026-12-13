@@ -75,4 +75,4 @@ CREATE TABLE items (
 - **Astro SSR**：物品目录分页（`ORDER BY id LIMIT ? OFFSET ?`）、物品详情页与幻化套装成员拼装。
 - **`prepare.py`**：生成浏览器目录搜索 `index.json` 与 `filters.json`。
 - **`tools/db-assets`**：读取 `icon`、`portrait_json`、`orchestrion`、`preview_json` 决定从客户端提取哪些二进制资产。
-- **`profiles/market.json`**：由 `id`、`name`、`icon`、`hq` 直接投影导出给 `market.icexiv.top`。
+- **`profiles/market.json`**：由 `id`、`name`、`icon`、`hq` 及可交易物品的 `search_category`（`c`）、`item_level`（`il`）、`rarity`（`ra`，> 1 时输出）与可穿戴装备的 `equip_level`（`el`）、`job_category`（`jc`），并结合配方（`r`）与获取来源（`s`）投影导出给 `market.icexiv.top`。

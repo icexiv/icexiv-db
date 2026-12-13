@@ -63,6 +63,11 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
     """Project the browser profile for market.icexiv.top directly from canonical icexiv.sqlite.
 
     Backward compatible with the base `{ name, icon, canBeHq? }` shape while optionally attaching:
+      - `c`: `ItemSearchCategory` ID for marketable items
+      - `il`: `item_level` for marketable items when > 0 (weapons & armor)
+      - `el`: `equip_level` (1..100) for marketable wearable items (`job_category > 0`)
+      - `jc`: `ClassJobCategory` ID for marketable wearable items (`job_category > 0`)
+      - `ra`: `rarity` for marketable items when > 1 (2=精良/绿, 3=稀有/蓝; 1=普通/白 omitted)
       - `r`: marketable crafting recipes `[id, job(0..7), level, yield, [[matId, qty], ...], stars?]`
       - `s`: source summaries `{ g?, e?, q? }` projected from `item_relations`
     """
@@ -72,9 +77,23 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
         item_meta: dict[int, tuple[int, int, int, int]] = {}
         marketable_ids: set[int] = set()
 
-        for iid, name, icon, hq, untradable, search_cat, category, price_mid in conn.execute(
+        for (
+            iid,
+            name,
+            icon,
+            hq,
+            untradable,
+            search_cat,
+            category,
+            price_mid,
+            item_level,
+            equip_level,
+            job_category,
+            rarity,
+        ) in conn.execute(
             """
-            SELECT id, name, icon, hq, untradable, search_category, category, price_mid
+            SELECT id, name, icon, hq, untradable, search_category, category, price_mid,
+                   item_level, equip_level, job_category, rarity
             FROM items
             ORDER BY id
             """
@@ -82,10 +101,20 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
             entry: dict = {"name": name, "icon": icon}
             if hq:
                 entry["canBeHq"] = True
+            is_marketable = not untradable and search_cat > 0
+            if is_marketable:
+                entry["c"] = search_cat
+                if item_level and item_level > 0:
+                    entry["il"] = item_level
+                if job_category and job_category > 0:
+                    if equip_level and equip_level > 0:
+                        entry["el"] = int(equip_level)
+                    entry["jc"] = int(job_category)
+                if rarity and rarity > 1:
+                    entry["ra"] = rarity
+                marketable_ids.add(iid)
             profile[str(iid)] = entry
             item_meta[iid] = (untradable, search_cat, category, price_mid)
-            if not untradable and search_cat > 0:
-                marketable_ids.add(iid)
 
         # 1. Recipes for marketable results, with ingredients ordered by `pos`.
         ings_by_recipe: dict[int, list[list[int]]] = {}
