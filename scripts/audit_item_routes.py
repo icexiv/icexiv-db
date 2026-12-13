@@ -68,7 +68,7 @@ def source_fields(raw, action_id, action, item):
     for key, column in (("slot", "EquipSlotCategory"), ("additional", "AdditionalData")):
         if value := as_int(raw, column):
             fields[key] = value
-    for key, column in (("main", "Model{Main}"), ("sub", "Model{Sub}")):
+    for key, column in (("main", "ModelMain"), ("sub", "ModelSub")):
         if value := pack_model(raw.get(column, "")):
             fields[key] = str(value)  # Packed u64 can exceed JavaScript's safe integer range.
     if action_id:

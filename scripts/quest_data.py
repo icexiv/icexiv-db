@@ -699,6 +699,7 @@ def build_quest_atlas(
     link_rows: list[tuple] | None = None,
     duty_rows: list[tuple] | None = None,
     quest_duty_rows: list[tuple] | None = None,
+    quest_battle_rows: list[tuple] | None = None,
 ) -> dict:
     """Build the complete, deterministic 2D-matrix fork-join quest atlas payload."""
     series_names = {str(slug): str(name) for slug, name, _section, _total in series_rows}
@@ -1214,6 +1215,46 @@ def build_quest_atlas(
             entry.append(flat)
         edges_payload.append(entry)
 
+    solo_by_quest: dict[int, list[dict]] = defaultdict(list)
+    if quest_battle_rows:
+        for row in quest_battle_rows:
+            if len(row) >= 9:
+                qid_raw, pos_raw, kind_raw, bid_raw, bname_raw, lv_req, lv_sync, t_lim, scene_raw = row[:9]
+                solo_by_quest[int(qid_raw)].append({
+                    "pos": int(pos_raw or 0),
+                    "kind": str(kind_raw or "legacy"),
+                    "battleId": int(bid_raw or 0),
+                    "name": str(bname_raw or "").strip(),
+                    "levelReq": int(lv_req or 0),
+                    "levelSync": int(lv_sync or 0),
+                    "timeLimit": int(t_lim or 0),
+                    "scene": int(scene_raw or 0),
+                })
+            else:
+                qid_raw, bname_raw = row[:2]
+                solo_by_quest[int(qid_raw)].append({
+                    "pos": len(solo_by_quest[int(qid_raw)]),
+                    "kind": "instance" if str(bname_raw or "").strip() else "legacy",
+                    "battleId": 0,
+                    "name": str(bname_raw or "").strip(),
+                    "levelReq": 0,
+                    "levelSync": 0,
+                    "timeLimit": 0,
+                    "scene": 0,
+                })
+
+    def _solo_label_for(node: dict) -> str:
+        entries = solo_by_quest.get(node["id"], [])
+        if not entries:
+            return ""
+        qname = node["name"]
+        distinct: list[str] = []
+        for entry in entries:
+            bname = entry["name"]
+            if bname and bname != qname and not qname.endswith(bname) and bname not in distinct:
+                distinct.append(bname)
+        return " / ".join(distinct)
+
     node_payload = [
         [
             n["id"],
@@ -1233,6 +1274,8 @@ def build_quest_atlas(
             n["event_icon"],
             n["struct_in"],
             n["struct_out"],
+            len(solo_by_quest.get(n["id"], ())),
+            _solo_label_for(n),
         ]
         for n in ordered_nodes
     ]
@@ -1464,6 +1507,8 @@ def build_quest_atlas(
             "questCount": len(ordered_nodes),
             "dutyCount": len(duties_payload),
             "dutyLinkCount": len(duty_edges_payload),
+            "soloBattleQuestCount": sum(1 for row in node_payload if row[17] > 0),
+            "soloBattleCount": sum(int(row[17]) for row in node_payload),
             "linkCount": len(edges_payload),
             "structLinkCount": struct_edge_count,
             "explicitLinkCount": len(edges_payload),
@@ -1578,7 +1623,7 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         "count": len(rows),
     }
 
-    payload = (b"quest-facets-graph-v10\0" + digest.encode() + json.dumps(filters, ensure_ascii=False, sort_keys=True).encode())
+    payload = (b"quest-facets-graph-v13\0" + digest.encode() + json.dumps(filters, ensure_ascii=False, sort_keys=True).encode())
     asset_path = "generated/quests-" + hashlib.sha256(payload).hexdigest()[:16]
     assets = root / "static" / asset_path
     emit_json(assets / "index.json", index_rows)
@@ -1604,6 +1649,16 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
     quest_duty_rows = conn.execute(
         "SELECT quest_id, duty_id, role FROM quest_duties ORDER BY quest_id, pos, duty_id"
     ).fetchall() if has_duties else None
+    has_quest_battles = bool(
+        conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quest_battles'").fetchone()
+    )
+    quest_battle_rows = conn.execute(
+        """
+        SELECT quest_id, pos, kind, battle_id, name, level_req, level_sync, time_limit, scene
+        FROM quest_battles
+        ORDER BY quest_id, pos
+        """
+    ).fetchall() if has_quest_battles else None
 
     quest_cols = {row[1] for row in conn.execute("PRAGMA table_info(quests)").fetchall()}
     prev_join_expr = "prev_join" if "prev_join" in quest_cols else "1"
@@ -1620,7 +1675,9 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         ORDER BY id
         """
     ).fetchall()
-    atlas = build_quest_atlas(graph_rows, lookups, series_rows, link_rows, duty_rows, quest_duty_rows)
+    atlas = build_quest_atlas(
+        graph_rows, lookups, series_rows, link_rows, duty_rows, quest_duty_rows, quest_battle_rows,
+    )
     emit_json(assets / "graph.json", atlas)
     print(f"Prepared {len(rows)} quest search records and {atlas['meta']['questCount']} atlas nodes -> static/{asset_path}")
     return asset_path

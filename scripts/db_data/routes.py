@@ -104,7 +104,7 @@ def resolve_consumable(category: int, action: ActionRow | None, tables: Tables) 
             if data[2]:
                 entry["duration"] = data[2]
             if action.kind in (844, 845):
-                exp = as_int(food, "EXPBonus%")
+                exp = as_int(food, "EXPBonusPercent")
                 if exp:
                     entry["exp"] = exp
             return entry
@@ -174,8 +174,8 @@ def resolve_preview(item_id: int, row: dict[str, str], action: ActionRow | None,
     """Derive the pure CSV 3D preview start specification for one item."""
     slot = as_int(row, "EquipSlotCategory")
     additional = as_int(row, "AdditionalData")
-    main = pack_model(row.get("Model{Main}", ""))
-    sub = pack_model(row.get("Model{Sub}", ""))
+    main = pack_model(row.get("ModelMain", ""))
+    sub = pack_model(row.get("ModelSub", ""))
     action_kind = action.kind if action else 0
     d0 = action.data[0] if action else 0
 

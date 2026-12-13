@@ -3,21 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-import csv
 from pathlib import Path
 
-from .csv_io import as_int, sheet
+from .csv_io import as_int, find_col, raw_rows, sheet
 
-# MapMarker Data{Type} values for teleport crystals.
+# MapMarker DataType values for teleport crystals.
 MARKER_TYPE_AETHERYTE = 3
 MARKER_TYPE_AETHERNET = 4
-
-
-def _read_csv_raw(path: Path) -> list[list[str]]:
-    if not path.is_file():
-        return []
-    with path.open("r", encoding="utf-8-sig", newline="") as f:
-        return list(csv.reader(f))
 
 
 def _row_int(row: list[str], idx: int) -> int:
@@ -45,8 +37,8 @@ def build_maps(
     if not map_path.is_file():
         return None
 
-    map_rows = _read_csv_raw(map_path)
-    if len(map_rows) < 4:
+    map_hdr, map_data = raw_rows(map_path)
+    if not map_hdr or not map_data:
         return None
 
     places: dict[int, str] = {}
@@ -57,7 +49,7 @@ def build_maps(
             if pid > 0 and nm:
                 places[pid] = nm
 
-    # Aetheryte.csv -> PlaceName ID (for Data{Type} == 3 main Aetherytes)
+    # Aetheryte.csv -> PlaceName ID (for DataType == 3 main Aetherytes)
     aetheryte_place: dict[int, int] = {}
     if (csv_dir / "Aetheryte.csv").is_file():
         for row in sheet(csv_dir / "Aetheryte.csv"):
@@ -68,52 +60,53 @@ def build_maps(
 
     # MapMarker.csv grouped by MapMarkerRange (prefix before '.')
     markers_by_range: dict[int, list[tuple[str, str, int, int, int]]] = defaultdict(list)
-    mm_rows = _read_csv_raw(csv_dir / "MapMarker.csv")
-    if len(mm_rows) >= 4:
-        h = mm_rows[1]
-        col = {name: i for i, name in enumerate(h) if name}
-        x_i = col.get("X", 1)
-        y_i = col.get("Y", 2)
-        icon_i = col.get("Icon", 3)
-        sub_i = col.get("PlaceName{Subtext}", 4)
-        dt_i = col.get("Data{Type}", 8)
-        dk_i = col.get("Data{Key}", 9)
-        for r in mm_rows[3:]:
-            if not r or "." not in r[0]:
-                continue
-            dt = _row_int(r, dt_i)
-            if dt not in (MARKER_TYPE_AETHERYTE, MARKER_TYPE_AETHERNET):
-                continue
-            rng = int(r[0].split(".")[0])
-            px = _row_int(r, x_i)
-            py = _row_int(r, y_i)
-            icon = _row_int(r, icon_i)
-            sub_pid = _row_int(r, sub_i)
-            dk = _row_int(r, dk_i)
-            if dt == MARKER_TYPE_AETHERYTE:
-                kind = "aetheryte"
-                name = places.get(aetheryte_place.get(dk, 0), "") or places.get(sub_pid, "") or "以太之光"
-            else:
-                kind = "aethernet"
-                name = places.get(dk, "") or places.get(sub_pid, "") or "都市传送网"
-            name = name.replace("\r\n", " ").replace("\n", " ").strip()
-            markers_by_range[rng].append((kind, name, px, py, icon))
+    mm_path = csv_dir / "MapMarker.csv"
+    if mm_path.is_file():
+        mm_hdr, mm_data = raw_rows(mm_path)
+        if mm_hdr:
+            col = {name: i for i, name in enumerate(mm_hdr) if name}
+            x_i = find_col(col, "X", default=1)
+            y_i = find_col(col, "Y", default=2)
+            icon_i = find_col(col, "Icon", default=3)
+            sub_i = find_col(col, "PlaceNameSubtext", default=4)
+            dt_i = find_col(col, "DataType", default=8)
+            dk_i = find_col(col, "DataKey", default=9)
+            for r in mm_data:
+                if not r or "." not in r[0]:
+                    continue
+                dt = _row_int(r, dt_i)
+                if dt not in (MARKER_TYPE_AETHERYTE, MARKER_TYPE_AETHERNET):
+                    continue
+                rng = int(r[0].split(".")[0])
+                px = _row_int(r, x_i)
+                py = _row_int(r, y_i)
+                icon = _row_int(r, icon_i)
+                sub_pid = _row_int(r, sub_i)
+                dk = _row_int(r, dk_i)
+                if dt == MARKER_TYPE_AETHERYTE:
+                    kind = "aetheryte"
+                    name = places.get(aetheryte_place.get(dk, 0), "") or places.get(sub_pid, "") or "以太之光"
+                else:
+                    kind = "aethernet"
+                    name = places.get(dk, "") or places.get(sub_pid, "") or "都市传送网"
+                name = name.replace("\r\n", " ").replace("\n", " ").strip()
+                markers_by_range[rng].append((kind, name, px, py, icon))
 
-    mh = {name: i for i, name in enumerate(map_rows[1]) if name}
-    range_i = mh.get("MapMarkerRange", 6)
-    id_i = mh.get("Id", 7)
-    sf_i = mh.get("SizeFactor", 8)
-    ox_i = mh.get("Offset{X}", 9)
-    oy_i = mh.get("Offset{Y}", 10)
-    reg_i = mh.get("PlaceName{Region}", 11)
-    place_i = mh.get("PlaceName", 12)
-    sub_i = mh.get("PlaceName{Sub}", 13)
+    mh = {name: i for i, name in enumerate(map_hdr) if name}
+    range_i = find_col(mh, "MapMarkerRange", default=6)
+    id_i = find_col(mh, "Id", default=7)
+    sf_i = find_col(mh, "SizeFactor", default=8)
+    ox_i = find_col(mh, "OffsetX", default=9)
+    oy_i = find_col(mh, "OffsetY", default=10)
+    reg_i = find_col(mh, "PlaceNameRegion", default=11)
+    place_i = find_col(mh, "PlaceName", default=12)
+    sub_i = find_col(mh, "PlaceNameSub", default=13)
 
     maps_out: list[dict] = []
     used_places: dict[str, str] = {}
     ref_ids = referenced_map_ids or set()
 
-    for r in map_rows[3:]:
+    for r in map_data:
         mid = _row_int(r, 0)
         sf = _row_int(r, sf_i)
         if mid <= 0 or sf <= 0:

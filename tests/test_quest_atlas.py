@@ -241,6 +241,38 @@ class QuestAtlasTest(unittest.TestCase):
         names = sorted(g[1] for g in graph["groups"])
         self.assertEqual(names, ["地灵族任务 · 剧情", "地灵族任务 · 日常", "鸟人族任务"])
 
+    def test_solo_battle_markers_projected_to_nodes(self):
+        rows = [
+            (70057, "贤者行军行动", "main", 1, 1, 50, 0, 0, 1, "g1", 0, "[]", "[70058]", "[]"),
+            (70058, "晓月之终途", "main", 1, 1, 90, 4, 0, 2, "g1", 1, "[70057]", "[65592]", "[]"),
+            (65592, "命运的长枪", "job", 2, 2, 24, 0, 0, 1, "g2", 0, "[]", "[]", "[]"),
+            (65593, "普通跑腿任务", "side", 3, 3, 10, 0, 0, 1, "c0", 0, "[]", "[]", "[]"),
+        ]
+        quest_battles = [
+            (70057, "里塔提恩强攻战"),
+            (70058, "晓月之终途"),
+            (65592, ""),
+            (65592, ""),
+        ]
+        graph = build_quest_atlas(
+            rows,
+            {"expansions": {"0": "重生之境", "4": "晓月之终途"}},
+            [("g1", "主线", "main", 2)],
+            quest_battle_rows=quest_battles,
+        )
+        by_id = {row[0]: row for row in graph["nodes"]}
+        self.assertEqual(by_id[70057][17], 1)
+        self.assertEqual(by_id[70057][18], "里塔提恩强攻战")
+        self.assertEqual(by_id[70058][17], 1)
+        self.assertEqual(by_id[70058][18], "")
+        self.assertEqual(by_id[65592][17], 2)
+        self.assertEqual(by_id[65592][18], "")
+        self.assertEqual(by_id[65593][17], 0)
+        self.assertEqual(by_id[65593][18], "")
+        self.assertEqual(graph["meta"]["soloBattleQuestCount"], 3)
+        self.assertEqual(graph["meta"]["soloBattleCount"], 4)
+        self.assertEqual(graph["duties"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

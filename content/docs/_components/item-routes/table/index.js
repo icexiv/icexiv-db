@@ -65,16 +65,16 @@ function basis({ input, preview, check }) {
   if (check === "mismatch") return "导出与重算不一致，展开查看差异";
   if (!preview) return input.unlock ? `解锁分类 · ${input.unlock}，未导出 3D 配方` : "未命中现有配方规则";
   switch (preview.kind) {
-    case "emote": return `ItemAction.Data[0] = ${input.data0} → Emote.UnlockLink`;
+    case "emote": return `ItemAction.Data0 = ${input.data0} → Emote.UnlockLink`;
     case "outfit": return "套装 Item ID → MirageStoreSetItem → 各成员的装备 Item ID";
     case "customize": return `CharaMakeCustomize.HintItem → ${preview.featureKind === "facepaint" ? "面妆" : "发型"} #${preview.featureId}`;
     case "mount":
     case "companion":
     case "ornament": {
       const sheet = { mount: "Mount", companion: "Companion", ornament: "Ornament" }[preview.kind];
-      return `动作类型 ${input.actionType} · Data[0] → ${sheet} #${preview.target} → ModelChara`;
+      return `动作类型 ${input.actionType} · Data0 → ${sheet} #${preview.target} → ModelChara`;
     }
-    case "barding": return `动作类型 ${input.actionType} · Data[0] → BuddyEquip #${preview.target}`;
+    case "barding": return `动作类型 ${input.actionType} · Data0 → BuddyEquip #${preview.target}`;
     case "facewear": return input.actionType === 20086
       ? `旧眼镜 Ornament #${input.data0} → 迁移配对 → Glasses #${preview.glasses}`
       : `动作类型 ${input.actionType} · AdditionalData → Glasses #${preview.glasses}`;

@@ -27,7 +27,7 @@ flowchart LR
     item["Item"]
     item --> gear["装备模型字段"]
     item -->|"套装 Item ID"| setTable["MirageStoreSetItem"]
-    setTable -->|"Item[0…8] 非零成员"| member["装备 Item"] --> gear
+    setTable -->|"MainHand…Ring 非零成员"| member["装备 Item"] --> gear
     item -->|AdditionalData| glasses["Glasses"]
     item -->|反查| furniture["HousingFurniture"] --> indoorType(["室内家具"])
     item -->|反查| yard["HousingYardObject"] --> outdoorType(["室外庭具"])
@@ -69,10 +69,10 @@ config:
 ---
 flowchart LR
     item["Item"] --> action["ItemAction"]
-    action -->|"1322 · Data[0]"| mount["Mount"] --> mountType(["坐骑 · 356 件"])
-    action -->|"853 · Data[0]"| companion["Companion"] --> companionType(["宠物 · 584 件"])
-    action -->|"1013 · Data[0]"| buddy["BuddyEquip"] --> bardingType(["鸟甲 · 104 件"])
-    action -->|"20086 · Data[0]"| ornament["Ornament"]
+    action -->|"1322 · Data0"| mount["Mount"] --> mountType(["坐骑 · 356 件"])
+    action -->|"853 · Data0"| companion["Companion"] --> companionType(["宠物 · 584 件"])
+    action -->|"1013 · Data0"| buddy["BuddyEquip"] --> bardingType(["鸟甲 · 104 件"])
+    action -->|"20086 · Data0"| ornament["Ornament"]
     ornament --> ornamentType(["时尚配饰 · 52 件"])
     ornament -.->|"4 款旧眼镜 · 客户端迁移配对"| glasses["Glasses"]
     action -->|"37312 · Item.AdditionalData · 61 件"| glasses
@@ -92,7 +92,7 @@ flowchart LR
 
 其中 2 个宠物主记录的模型号为零，DB 为光之战偶和袖珍领袖各展开 3 种外形。104 件鸟甲对应 101 套部件，普通版和特制版可以共用一套。
 
-**虚线表示四款旧眼镜的迁移配对。** 旧道具的 `ItemAction.Type=20086` 仍引用 `Ornament`。DB 把这四个旧配饰编号映射到对应的 `Glasses` 基础色记录。核验另读取同款新道具的 `Item.AdditionalData`，对照两件物品的目标是否一致。
+**虚线表示四款旧眼镜的迁移配对。** 旧道具的 `ItemAction.Action=20086` 仍引用 `Ornament`。DB 把这四个旧配饰编号映射到对应的 `Glasses` 基础色记录。核验另读取同款新道具的 `Item.AdditionalData`，对照两件物品的目标是否一致。
 
 | 眼镜 | 旧 Item → Ornament | 新 Item → Glasses（基础色） |
 |---|---|---|
@@ -115,11 +115,11 @@ config:
     rankSpacing: 24
 ---
 flowchart LR
-    action["ItemAction 2633<br/>289 件"] -->|"Data[0] = UnlockLink"| emote["Emote"]
+    action["ItemAction 2633<br/>289 件"] -->|"Data0 = UnlockLink"| emote["Emote"]
     emote --> emoteType(["动作教材 · 147 本"])
     emoteType --> timeline["ActionTimeline.Key"] --> tmb["入口 TMB"]
-    action -->|"Data[0] = 解锁条件"| speedTable["MountSpeed"] --> speed(["详细地图 · 51 张"])
-    action -->|"Data[0] = UnlockLink"| voiceTable["EmjVoiceNpc"] --> voice(["方城金句集 · 14 本"])
+    action -->|"Data0 = 解锁条件"| speedTable["MountSpeed"] --> speed(["详细地图 · 51 张"])
+    action -->|"Data0 = UnlockLink"| voiceTable["EmjVoiceNpc"] --> voice(["方城金句集 · 14 本"])
     action -->|"Item.ID = HintItem"| customize["CharaMakeCustomize"] --> appearance(["发型、面妆 · 53 件"])
     action -->|"其余用途"| other(["其他 · 24 件"])
 
@@ -131,12 +131,12 @@ flowchart LR
 
 四个具名分支在本版两两互斥。147 本教材关联 172 条 Emote，其中 168 条有玩家指令，另 4 条是无独立指令的关联变体。一本教材可以解锁多个动作，例如「看书」的解锁键 `70` 同时关联 `#207 看书` 和 `#296 认真看书`。
 
-DB 按 `Emote.UnlockLink = ItemAction.Data[0]` 找到该教材解锁的全部动作。`Data[1]` 指向使用物品的提示模板，由模板解释 `Data[2]`。例如同一个 `63`，在「练武」提示中查 `Emote`，在「库尔札斯中央高地详细地图」提示中查 `PlaceName`。[动作提示](https://github.com/thewakingsands/ffxiv-datamining-cn/blob/ae29be8b21a32329e3356709422427540bf7e364/LogMessage.csv#L5418) · [地图提示](https://github.com/thewakingsands/ffxiv-datamining-cn/blob/ae29be8b21a32329e3356709422427540bf7e364/LogMessage.csv#L1348)
+DB 按 `Emote.UnlockLink = ItemAction.Data0` 找到该教材解锁的全部动作。`Data1` 指向使用物品的提示模板，由模板解释 `Data2`。例如同一个 `63`，在「练武」提示中查 `Emote`，在「库尔札斯中央高地详细地图」提示中查 `PlaceName`。[动作提示](https://github.com/thewakingsands/ffxiv-datamining-cn/blob/ae29be8b21a32329e3356709422427540bf7e364/LogMessage.csv#L5418) · [地图提示](https://github.com/thewakingsands/ffxiv-datamining-cn/blob/ae29be8b21a32329e3356709422427540bf7e364/LogMessage.csv#L1348)
 
 ## 物品分流全表
 
-取 `Item.csv` 中 ID 非零且有名称的全部物品。**规则重算**比对 DB 构建代码生成的预览配方、解锁分类与 `items.json`。**原表目标核对**按上述游戏表关联和迁移配对，逐件比对预览分支和目标。教材分别核对可选动作与附属变体，套装核对全部成员 ID。点开物品可查看依据。模型、材质和动作播放另按场景实测。
+取 `Item.csv` 中 ID 非零且有名称的全部物品。**规则重算**比对 DB 构建代码生成的预览配方、解锁分类与 `icexiv.sqlite`（`items` 表）。**原表目标核对**按上述游戏表关联和迁移配对，逐件比对预览分支和目标。教材分别核对可选动作与附属变体，套装核对全部成员 ID。点开物品可查看依据。模型、材质和动作播放另按场景实测。
 
 #item_routes.table("../item-routes.json.gz")
 
-复测时，在 DB 仓库运行 `python3 scripts/audit_item_routes.py --csv-dir /path/to/datamining-cn`。CSV 提交取自 `cdn/data/manifest.json`，生成的快照写入 `cdn/data/db/item-routes.json` 并记录输入表和物品库的摘要。编译文档时，Notist 扩展 `item-preview-flow` 读取这份快照，将桑基图源码注入虚拟文件 `_data/item-preview.sankey`。
+复测时，在 DB 仓库运行 `python3 scripts/audit_item_routes.py --csv-dir /path/to/datamining-cn --data-dir cdn/data`。核验结果直接写入 `icexiv.sqlite` 的 [`item_routes`](../database/item_routes.md) 表与 `meta['item_routes_source_json']`；编译文档时，[`scripts/prepare_documents.py`](../database/item_routes.md) 导出 `static/docs/item-routes.json.gz`，Notist 扩展 `item-preview-flow` 则读取同一表将桑基图源码注入虚拟文件 `_data/item-preview.sankey`。

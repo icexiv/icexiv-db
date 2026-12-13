@@ -32,10 +32,10 @@ CREATE TABLE duties (
 | `name` | `TEXT` | `ContentFinderCondition.Name` | 国服中文副本名 |
 | `content_type` / `type_name` | `INTEGER` / `TEXT` | `ContentType.csv` | 副本类型 ID 与名称（如 `2` 迷宫挑战、`4` 讨伐歼灭战、`5` 大型任务、`21` 深层迷宫） |
 | `expansion` | `INTEGER` | `TerritoryType.ExVersion` | 所属资料片 ID |
-| `level_req` / `level_sync` | `INTEGER` | `ClassJobLevel{Required}` / `{Sync}` | 参与等级与等级同步上限 |
-| `ilvl_req` / `ilvl_sync` | `INTEGER` | `ItemLevel{Required}` / `{Sync}` | 装等要求与装等同步上限 |
+| `level_req` / `level_sync` | `INTEGER` | `ClassJobLevelRequired` / `ClassJobLevelSync` | 参与等级与等级同步上限 |
+| `ilvl_req` / `ilvl_sync` | `INTEGER` | `ItemLevelRequired` / `ItemLevelSync` | 装等要求与装等同步上限 |
 | `image` | `INTEGER` | `ContentFinderCondition.Image` | 副本封面横幅图标 ID |
-| `req_duty_id` | `INTEGER` | `InstanceContent.ReqInstance`（国服偏移 +1 至 col 55） | 前置副本 ID（如零式 2～4 层指向对应第 1 层 `duties.id`），无前置为 `0` |
+| `req_duty_id` | `INTEGER` | `InstanceContent.ReqInstance` | 前置副本 ID（如零式 2～4 层指向对应第 1 层 `duties.id`），无前置为 `0` |
 
 ## 常见查询
 

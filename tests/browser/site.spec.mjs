@@ -75,17 +75,17 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-11.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-11');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-14.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-14');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-11.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 11 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-11');
+    await expect(page).toHaveURL(new URL('updates/2026-12-14.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 14 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-14');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(14);
+    await expect(sidebarList.locator('a')).toHaveCount(15);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('改进');
-    await expect(page.locator('.update-detail article')).toContainText('任务名称气泡');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('任务图鉴');
+    await expect(page.locator('.update-detail article')).toContainText('单人任务');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -99,12 +99,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(14);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-11');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('任务名称气泡');
-  await expect(entries.nth(3).locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.nth(1).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-11.html', baseURL).pathname);
+  await expect(entries).toHaveCount(15);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-14');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('单人任务');
+  await expect(entries.nth(4).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(2).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-14.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -114,7 +114,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-11.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-14.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -511,6 +511,44 @@ test('unified quests workspace defaults to atlas, shares filters with master-det
   await expect(page.locator('#qwi-title')).toHaveText('奔走在诺弗兰特的人们');
 });
 
+test('quest atlas highlights solo quest battles, filters by solo-only, and renders battle details', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await page.goto('quests/index.html');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+
+  // Solo marker display toggle defaults to checked and syncs with URL
+  await expect(page.locator('#qw-show-solo')).toBeChecked();
+  await page.locator('#qw-show-solo').uncheck();
+  await expect(page).toHaveURL(/solo=0/);
+  await page.locator('#qw-show-solo').check();
+
+  // Solo-only filter narrows to all 276 quests with built-in solo battles
+  await page.locator('#qw-solo-only').click();
+  await expect(page.locator('#qw-solo-only')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#qw-hit-count')).toHaveText('276');
+  await expect(page.locator('#qw-filter-match-label')).toHaveText('命中 276 项');
+  await expect(page).toHaveURL(/soloOnly=1/);
+
+  // Search by distinct solo battle name -> finds parent quest and renders solo battle card
+  await page.locator('#qw-search').fill('里塔提恩强攻战');
+  await expect(page.locator('.qw-search-result').first()).toContainText('贤者行军行动');
+  await expect(page.locator('.qw-search-result').first()).toContainText('单人战');
+  await page.locator('.qw-search-result').first().click();
+  await expect(page.locator('#qwi-title')).toHaveText('贤者行军行动');
+  await expect(page.locator('#qwi-badges')).toContainText('单人任务 · 里塔提恩强攻战');
+  await expect(page.locator('#qwi-solo-wrap')).toBeVisible();
+  await expect(page.locator('#qwi-solo')).toContainText('里塔提恩强攻战');
+  await expect(page.locator('#qwi-solo')).toContainText('任务战斗');
+
+  // Legacy multi-battle quest renders both solo battle stages
+  await page.goto('quests/index.html?quest=65592');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('#qwi-title')).toHaveText('命运的长枪');
+  await expect(page.locator('#qwi-badges')).toContainText('单人任务 · 2 场');
+  await expect(page.locator('#qwi-solo .qw-solo-card')).toHaveCount(2);
+  await expect(page.locator('#qwi-solo')).toContainText('单人剧情战');
+});
+
 test('renderer book links its chapters and loads the item routing table', async ({ page, baseURL }) => {
   await page.goto('docs/renderer.html');
   await expect(page.locator('article h1')).toHaveText('从物品到渲染资源');
@@ -621,7 +659,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.3', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.4', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
@@ -1047,5 +1085,79 @@ test.describe('mobile layout and quest atlas touch gestures', () => {
     });
     await expect(page.locator('#qw-inspector')).toBeVisible();
     await expect(page.locator('#qwi-title')).toHaveText('招募冒险者');
+  });
+
+  test('mobile quest bottom sheet scrolls banner with body and supports handle tap/swipe gestures', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('quests/index.html?mode=atlas&quest=65985');
+    await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+    await expect(page.locator('#qw-inspector')).toBeVisible();
+    await expect(page.locator('#qwi-facts')).toContainText('格里达尼亚新街');
+
+    // Banner lives inside scrollable overview pane, leaving generous readable body height and hiding heavy footer in Atlas mode
+    const metrics = await page.evaluate(() => {
+      const banner = document.querySelector('#qwi-banner-wrap');
+      const overview = document.querySelector('#qwi-pane-overview');
+      const body = document.querySelector('#qwi-quest-body');
+      const foot = document.querySelector('.qw-inspector-foot');
+      return {
+        bannerInOverview: Boolean(banner && overview && overview.contains(banner)),
+        bodyHeight: Math.round(body?.getBoundingClientRect().height || 0),
+        footDisplay: foot ? getComputedStyle(foot).display : '',
+      };
+    });
+    expect(metrics.bannerInOverview).toBe(true);
+    expect(metrics.bodyHeight).toBeGreaterThanOrEqual(200);
+    expect(metrics.footDisplay).toBe('none');
+    await expect(page.locator('#qwi-locate-head')).toBeVisible();
+    await assertNoMobileOverflow(page);
+
+    // Switching to steps tab hides overview pane (and banner with it)
+    await page.locator('#qwi-tab-steps').click();
+    await expect(page.locator('#qwi-pane-overview')).toBeHidden();
+    await expect(page.locator('#qwi-steps li').first()).toBeVisible();
+
+    // Tapping grabber handle expands full-screen and tapping again shrinks back
+    const handle = page.locator('#qwi-sheet-handle');
+    await expect(handle).toBeVisible();
+    await handle.click();
+    await expect(page.locator('#qw-inspector')).toHaveClass(/is-expanded/);
+    await page.waitForTimeout(260);
+    await handle.click();
+    await expect(page.locator('#qw-inspector')).not.toHaveClass(/is-expanded/);
+    await page.waitForTimeout(260);
+
+    // Swiping up on grabber handle expands full-screen, swiping down collapses, and swiping down again dismisses
+    const cdp = await page.context().newCDPSession(page);
+    const swipeHandle = async (deltaY) => {
+      const hBox = await handle.boundingBox();
+      const sx = Math.round(hBox.x + hBox.width / 2);
+      const sy = Math.round(hBox.y + hBox.height / 2);
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchStart',
+        touchPoints: [{ x: sx, y: sy, id: 31 }],
+      });
+      for (let step = 1; step <= 5; step += 1) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove',
+          touchPoints: [{ x: sx, y: Math.round(sy + (deltaY * step) / 5), id: 31 }],
+        });
+      }
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd',
+        touchPoints: [],
+      });
+    };
+
+    await swipeHandle(-120);
+    await expect(page.locator('#qw-inspector')).toHaveClass(/is-expanded/);
+    await page.waitForTimeout(260);
+
+    await swipeHandle(110);
+    await expect(page.locator('#qw-inspector')).not.toHaveClass(/is-expanded/);
+    await page.waitForTimeout(260);
+
+    await swipeHandle(130);
+    await expect(page.locator('#qw-inspector')).toBeHidden();
   });
 });

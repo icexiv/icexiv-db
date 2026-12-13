@@ -27,11 +27,11 @@ CREATE TABLE maps (
 | `id` | `INTEGER` | `Map.#` | 地图主键 ID（供 `shop_npcs.map_id` 及任务坐标 `loc[3]` / `issuerCoord[3]` 引用） |
 | `tex_id` | `TEXT` | `Map.Id` | 游戏内地图纹理目录标识（如 `f1t1/00`；CDN 扁平文件名为 `maps/f1t1_00.webp`；占位 `default/00` 归一为空串） |
 | `place_id` | `INTEGER` | `Map.PlaceName` | 地图主地名 ID，关联 `lookups(kind='places')` |
-| `sub_place_id` | `INTEGER` | `Map.PlaceName{Sub}` | 子区域/楼层地名 ID（`0` 表示无） |
-| `region_id` | `INTEGER` | `Map.PlaceName{Region}` | 所属大区地名 ID |
+| `sub_place_id` | `INTEGER` | `Map.PlaceNameSub` | 子区域/楼层地名 ID（`0` 表示无） |
+| `region_id` | `INTEGER` | `Map.PlaceNameRegion` | 所属大区地名 ID |
 | `size_factor` | `INTEGER` | `Map.SizeFactor` | 地图缩放系数（用于游戏内 `(X, Y)` 与纹理归一化坐标互相换算：`u = (x - 1) * (size_factor / 100) / 41`） |
-| `offset_x` / `offset_y` | `INTEGER` | `Map.Offset{X}` / `Offset{Y}` | 地图中心世界坐标偏移量 |
-| `markers_json` | `TEXT` | `MapMarker.csv` + `Aetheryte.csv` | 当前地图的以太之光与都市传送网数组：`[[kind, name, mapX, mapY, icon], ...]`，其中 `kind` 为 `"aetheryte"`（`Data{Type}=3`，`Icon=60453`）或 `"aethernet"`（`Data{Type}=4`，`Icon=60430`） |
+| `offset_x` / `offset_y` | `INTEGER` | `Map.OffsetX` / `OffsetY` | 地图中心世界坐标偏移量 |
+| `markers_json` | `TEXT` | `MapMarker.csv` + `Aetheryte.csv` | 当前地图的以太之光与都市传送网数组：`[[kind, name, mapX, mapY, icon], ...]`，其中 `kind` 为 `"aetheryte"`（`DataType=3`，`Icon=60453`）或 `"aethernet"`（`DataType=4`，`Icon=60430`） |
 
 ## 常见查询
 

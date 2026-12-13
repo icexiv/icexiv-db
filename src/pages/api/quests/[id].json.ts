@@ -55,6 +55,7 @@ export const GET: APIRoute = ({ params }) => {
     steps: q.steps,
     todos: q.todos,
     duties: q.duties,
+    soloBattles: q.soloBattles,
     dialogues: q.dialogues,
     requirements: q.requirements,
     unlocks: q.unlocks,

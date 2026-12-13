@@ -1,35 +1,27 @@
-"""Build pure Chinese quest data from datamining-cn Quest.csv and quest/*/*.csv text sheets.
+"""Build pure Chinese quest data from EXDSchema datamining-cn Quest.csv and quest/*/*.csv text sheets.
 
-The CN ``Quest.csv`` uses the three-row datamining header, with the trailing
-reward/classification block shifted 128 columns right of its header names.
-Invariants in ``validate`` fail loudly if a future patch changes the layout.
+Invariants in ``_validate`` fail loudly if a future patch changes the layout.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
-import csv
 from pathlib import Path
 import re
 
-TAIL_OFFSET = 128
-# In CN Quest.csv, columns from ToDoCompleteSeq[0] (1175) onward — including
-# ToDoQty[0..23] (1199..1222) and Level{Max}..HideOfferIcon (1439..1525) — are
-# shifted 128 columns right of their header names. Head columns (<= 150, including
-# Script{Instruction}[0..49] and Script{Arg}[0..49]) are unshifted.
-TAIL_START = 1175
+from .csv_io import find_col, raw_rows
 
-FIELDS = {
+FIELDS: dict[str, str] = {
     "id": "#",
     "name": "Name",
     "expansion": "Expansion",
-    "class_job_level": "ClassJobLevel[0]",
-    "class_job_level_2": "ClassJobLevel[1]",
+    "class_job_level": "ClassJobLevel0",
+    "class_job_level_2": "ClassJobLevel1",
     "previous_quest_join": "PreviousQuestJoin",
     "quest_lock_join": "QuestLockJoin",
-    "issuer_start": "Issuer{Start}",
-    "issuer_location": "Issuer{Location}",
-    "target_end": "Target{End}",
+    "issuer_start": "IssuerStart",
+    "issuer_location": "IssuerLocation",
+    "target_end": "TargetEnd",
     "is_repeatable": "IsRepeatable",
     "repeat_interval": "RepeatIntervalType",
     "type": "Type",
@@ -39,15 +31,15 @@ FIELDS = {
     "beast_tribe": "BeastTribe",
     "beast_rank": "BeastReputationRank",
     "class_job_supply": "QuestClassJobSupply",
-    "level_max": "Level{Max}",
-    "class_job_required": "ClassJob{Required}",
+    "level_max": "LevelMax",
+    "class_job_required": "ClassJobRequired",
     "reward_other_display": "QuestRewardOtherDisplay",
     "exp_factor": "ExpFactor",
     "gil_reward": "GilReward",
     "item_reward_type": "ItemRewardType",
-    "emote_reward": "Emote{Reward}",
-    "action_reward": "Action{Reward}",
-    "other_reward": "Other{Reward}",
+    "emote_reward": "EmoteReward",
+    "action_reward": "ActionReward",
+    "other_reward": "OtherReward",
     "place_name": "PlaceName",
     "journal_genre": "JournalGenre",
     "icon": "Icon",
@@ -56,54 +48,57 @@ FIELDS = {
     "hide_offer_icon": "HideOfferIcon",
 }
 
-OPTIONAL_FIELDS = {
-    "class_job_category": "ClassJobCategory[0]",
-    "class_job_unlock": "ClassJob{Unlock}",
+OPTIONAL_FIELDS: dict[str, str] = {
+    "previous_quest_0_seq": "Unknown7",
+    "class_job_category": "ClassJobCategory0",
+    "class_job_unlock": "ClassJobUnlock",
     "grand_company": "GrandCompany",
     "grand_company_rank": "GrandCompanyRank",
-    "bell_start": "Bell{Start}",
-    "bell_end": "Bell{End}",
+    "bell_start": "BellStart",
+    "bell_end": "BellEnd",
     "satisfaction_npc": "SatisfactionNpc",
     "satisfaction_level": "SatisfactionLevel",
-    "mount_required": "Mount{Required}",
+    "mount_required": "MountRequired",
     "is_house_required": "IsHouseRequired",
     "delivery_quest": "DeliveryQuest",
     "currency_reward": "CurrencyReward",
     "currency_reward_count": "CurrencyRewardCount",
-    "instance_unlock": "InstanceContent{Unlock}",
+    "instance_unlock": "InstanceContentUnlock",
     "reputation_reward": "ReputationReward",
-    "tomestone_reward": "Tomestone{Reward}",
-    "tomestone_count": "TomestoneCount{Reward}",
+    "tomestone_reward": "TomestoneReward",
+    "tomestone_count": "TomestoneCountReward",
 }
 
-ARRAYS = {
-    "previous_quest": ("PreviousQuest[{i}]", 4),
-    "quest_lock": ("QuestLock[{i}]", 2),
-    "instance_content": ("InstanceContent[{i}]", 3),
-    "item_reward": ("Item{Reward}[{i}]", 7),
-    "item_count_reward": ("ItemCount{Reward}[{i}]", 7),
-    "optional_item_reward": ("OptionalItem{Reward}[{i}]", 5),
-    "optional_item_count_reward": ("OptionalItemCount{Reward}[{i}]", 5),
-    "optional_item_hq_reward": ("OptionalItemIsHQ{Reward}[{i}]", 5),
+ARRAYS: dict[str, tuple[str, int]] = {
+    "previous_quest": ("PreviousQuest{i}", 3),
+    "quest_lock": ("QuestLock{i}", 2),
+    "instance_content": ("InstanceContent{i}", 3),
+    "item_reward": ("Reward{i}", 7),
+    "item_count_reward": ("ItemCountReward{i}", 7),
+    "optional_item_reward": ("OptionalItemReward{i}", 5),
+    "optional_item_count_reward": ("OptionalItemCountReward{i}", 5),
+    "optional_item_hq_reward": ("OptionalItemIsHQReward{i}", 5),
 }
 
-OPTIONAL_ARRAYS = {
-    "catalyst_item": ("Item{Catalyst}[{i}]", 3),
-    "catalyst_count": ("ItemCount{Catalyst}[{i}]", 3),
-    "general_action_reward": ("GeneralAction{Reward}[{i}]", 2),
-    "script_instruction": ("Script{Instruction}[{i}]", 50),
-    "script_arg": ("Script{Arg}[{i}]", 50),
-    "todo_qty": ("ToDoQty[{i}]", 24),
-    "todo_location": ("ToDoLocation[{i}][0]", 24),
+OPTIONAL_ARRAYS: dict[str, tuple[str, int]] = {
+    "catalyst_item": ("ItemCatalyst{i}", 3),
+    "catalyst_count": ("ItemCountCatalyst{i}", 3),
+    "general_action_reward": ("GeneralActionReward{i}", 2),
+    "script_instruction": ("QuestParams{i}ScriptInstruction", 50),
+    "script_arg": ("QuestParams{i}ScriptArg", 50),
+    "todo_qty": ("TodoParams{i}ToDoQty", 24),
+    "todo_location": ("TodoParams{i}ToDoLocation0", 24),
 }
 
 OTHER_REWARD_PLACEHOLDERS = frozenset({"", "？？？？", "三贝刂 讠式"})
 TEXT_PLACEHOLDERS = frozenset({"", "无", "无。", "空", "空。", "空栏", "空栏。", "-1", "(CUT)"})
 RITEM_RE = re.compile(r"^RITEM(?:\d+|_ADD_\d+)$")
 INSTANCEDUNGEON_RE = re.compile(r"^(?:INSTANCEDUNGEON\d+|CONTENT_START)$")
+QUESTBATTLE_RE = re.compile(r"^QUESTBATTLE\d+$")
 DIALOGUE_SPEAKER_RE = re.compile(r"_\d{5}_([A-Z0-9]+)")
 GENERIC_SHOP_NAMES = frozenset({"", "购买道具", "购买装备", "购买物品"})
 CORE_PVE_CONTENT_TYPES = frozenset({2, 4, 5, 21, 28, 30})  # 迷宫挑战/讨伐歼灭战/大型任务/深层迷宫/绝境战/特殊迷宫探索
+SOLO_BATTLE_CONTENT_TYPE = 7  # 任务战斗（新架构单人任务）
 
 DIRECT_ITEM_REWARD_TYPES = frozenset({1, 3, 5})
 CLASS_JOB_REWARD_TYPE = 6
@@ -120,17 +115,16 @@ EXPANSIONS = {
 }
 
 
-def _read_csv(path: Path) -> list[list[str]]:
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        return list(csv.reader(stream))
+def _read_table(path: Path) -> tuple[list[str], list[list[str]]]:
+    if not path.is_file():
+        return [], []
+    return raw_rows(path)
 
 
 def _cell(row: list[str], columns: dict[str, int], name: str) -> str:
     index = columns.get(name)
     if index is None:
         return ""
-    if index >= TAIL_START:
-        index += TAIL_OFFSET
     return row[index] if index < len(row) else ""
 
 
@@ -146,23 +140,20 @@ def _truth(row: list[str], columns: dict[str, int], name: str) -> bool:
     return _cell(row, columns, name).strip().lower() == "true"
 
 
-def _array_spec(key: str) -> tuple[str, int]:
-    return ARRAYS[key] if key in ARRAYS else OPTIONAL_ARRAYS[key]
+def _array_count(key: str) -> int:
+    return ARRAYS[key][1] if key in ARRAYS else OPTIONAL_ARRAYS[key][1]
 
 
 def _array(row: list[str], columns: dict[str, int], key: str) -> list[int]:
-    template, count = _array_spec(key)
-    return [_number(row, columns, template.replace("{i}", str(i))) for i in range(count)]
+    return [_number(row, columns, f"{key}:{i}") for i in range(_array_count(key))]
 
 
 def _str_array(row: list[str], columns: dict[str, int], key: str) -> list[str]:
-    template, count = _array_spec(key)
-    return [_cell(row, columns, template.replace("{i}", str(i))).strip() for i in range(count)]
+    return [_cell(row, columns, f"{key}:{i}").strip() for i in range(_array_count(key))]
 
 
 def _bool_array(row: list[str], columns: dict[str, int], key: str) -> list[bool]:
-    template, count = _array_spec(key)
-    return [_truth(row, columns, template.replace("{i}", str(i))) for i in range(count)]
+    return [_truth(row, columns, f"{key}:{i}") for i in range(_array_count(key))]
 
 
 def _parse_subrow_key(raw: str) -> tuple[int, int] | None:
@@ -186,21 +177,18 @@ def _row_int(row: list[str], idx: int) -> int:
 
 
 def _load_class_job_rewards(csv_dir: Path) -> dict[int, list[dict]]:
-    path = csv_dir / "QuestClassJobReward.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "QuestClassJobReward.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    cat_col = header.get("ClassJobCategory", -1)
-    rew_item_cols = [header.get(f"Reward{{Item}}[{i}]", -1) for i in range(4)]
-    rew_amt_cols = [header.get(f"Reward{{Amount}}[{i}]", -1) for i in range(4)]
-    req_item_cols = [header.get(f"Required{{Item}}[{i}]", -1) for i in range(4)]
-    req_amt_cols = [header.get(f"Required{{Amount}}[{i}]", -1) for i in range(4)]
+    header = {name: i for i, name in enumerate(hdr) if name}
+    cat_col = find_col(header, "ClassJobCategory")
+    rew_item_cols = [find_col(header, f"RewardItem{i}") for i in range(4)]
+    rew_amt_cols = [find_col(header, f"RewardAmount{i}") for i in range(4)]
+    req_item_cols = [find_col(header, f"RequiredItem{i}") for i in range(4)]
+    req_amt_cols = [find_col(header, f"RequiredAmount{i}") for i in range(4)]
 
     grouped: dict[int, list[tuple[int, dict]]] = defaultdict(list)
-    for row in rows[3:]:
+    for row in data:
         if not row:
             continue
         parsed = _parse_subrow_key(row[0])
@@ -235,21 +223,18 @@ def _load_class_job_rewards(csv_dir: Path) -> dict[int, list[dict]]:
 
 
 def _load_class_job_supplies(csv_dir: Path) -> dict[int, list[dict]]:
-    path = csv_dir / "QuestClassJobSupply.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "QuestClassJobSupply.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    cat_col = header.get("ClassJobCategory", -1)
-    npc_col = header.get("ENpcResident", -1)
-    item_col = header.get("Item", -1)
-    amt_col = header.get("AmountRequired", -1)
-    hq_col = header.get("ItemHQ", -1)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    cat_col = find_col(header, "ClassJobCategory")
+    npc_col = find_col(header, "ENpcResident")
+    item_col = find_col(header, "Item")
+    amt_col = find_col(header, "AmountRequired")
+    hq_col = find_col(header, "ItemHQ")
 
     grouped: dict[int, list[tuple[int, dict]]] = defaultdict(list)
-    for row in rows[3:]:
+    for row in data:
         if not row:
             continue
         parsed = _parse_subrow_key(row[0])
@@ -278,18 +263,15 @@ def _load_class_job_supplies(csv_dir: Path) -> dict[int, list[dict]]:
 
 
 def _load_beast_rank_bonuses(csv_dir: Path) -> dict[int, dict]:
-    path = csv_dir / "BeastRankBonus.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "BeastRankBonus.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    item_col = header.get("Item", -1)
-    qty_cols = [header.get(f"Item{{Quantity}}[{i}]", -1) for i in range(8)]
+    header = {name: i for i, name in enumerate(hdr) if name}
+    item_col = find_col(header, "Item")
+    qty_cols = [find_col(header, f"ItemQuantity{i}") for i in range(8)]
 
     result: dict[int, dict] = {}
-    for row in rows[3:]:
+    for row in data:
         if not row:
             continue
         row_id = _row_int(row, 0)
@@ -306,14 +288,11 @@ def _load_beast_rank_bonuses(csv_dir: Path) -> dict[int, dict]:
 
 def _load_addition_conditions(csv_dir: Path) -> dict[int, list[int]]:
     """Read QuestAcceptAdditionCondition.csv and return extra prerequisite quest IDs (>= 65536)."""
-    path = csv_dir / "QuestAcceptAdditionCondition.csv"
-    if not path.is_file():
-        return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
+    hdr, data = _read_table(csv_dir / "QuestAcceptAdditionCondition.csv")
+    if not hdr:
         return {}
     result: dict[int, list[int]] = {}
-    for row in rows[3:]:
+    for row in data:
         if not row:
             continue
         qid = _row_int(row, 0)
@@ -331,14 +310,11 @@ def _load_addition_conditions(csv_dir: Path) -> dict[int, list[int]]:
 
 def _load_scenario_tree(csv_dir: Path) -> dict[int, dict]:
     """Read ScenarioTree.csv (canonical MSQ tree, including starting-city opening quests)."""
-    path = csv_dir / "ScenarioTree.csv"
-    if not path.is_file():
-        return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
+    hdr, data = _read_table(csv_dir / "ScenarioTree.csv")
+    if not hdr:
         return {}
     result: dict[int, dict] = {}
-    for row in rows[3:]:
+    for row in data:
         if len(row) < 8:
             continue
         qid = _row_int(row, 0)
@@ -354,19 +330,19 @@ def _load_scenario_tree(csv_dir: Path) -> dict[int, dict]:
 
 def _load_redo_chapters(csv_dir: Path) -> tuple[dict[int, int], dict[str, str]]:
     """Read QuestChapter.csv + QuestRedoChapterUI.csv for official New Game+ chapter labels."""
-    ch_path = csv_dir / "QuestChapter.csv"
-    ui_path = csv_dir / "QuestRedoChapterUI.csv"
-    if not ch_path.is_file() or not ui_path.is_file():
+    ch_hdr, ch_data = _read_table(csv_dir / "QuestChapter.csv")
+    ui_hdr, ui_data = _read_table(csv_dir / "QuestRedoChapterUI.csv")
+    if not ch_hdr or not ui_hdr:
         return {}, {}
     ui_names: dict[str, str] = {}
-    for row in _read_csv(ui_path)[3:]:
+    for row in ui_data:
         if len(row) >= 10 and row[0].strip() and row[0].strip() != "0":
             name = row[9].strip()
             part = row[10].strip() if len(row) > 10 else ""
             if name:
                 ui_names[row[0].strip()] = f"{name} · {part}" if part else name
     quest_to_chapter: dict[int, int] = {}
-    for row in _read_csv(ch_path)[3:]:
+    for row in ch_data:
         if len(row) < 3:
             continue
         qid = _row_int(row, 1)
@@ -468,7 +444,8 @@ def _read_quest_text(
     steps: list[str] = []
     todos: list[dict] = []
     dialogues: list[list[str]] = []
-    for row in _read_csv(path)[3:]:
+    _, text_rows = _read_table(path)
+    for row in text_rows:
         if len(row) < 3:
             continue
         key, text = row[1], row[2]
@@ -494,9 +471,9 @@ def _read_quest_text(
     return steps, todos, dialogues
 
 
-def _label_map(rows: list[list[str]], key_index: int, value_index: int) -> dict[str, str]:
+def _label_map(data_rows: list[list[str]], key_index: int, value_index: int) -> dict[str, str]:
     result = {}
-    for row in rows[3:]:
+    for row in data_rows:
         if len(row) <= max(key_index, value_index):
             continue
         key = row[key_index].strip()
@@ -506,54 +483,28 @@ def _label_map(rows: list[list[str]], key_index: int, value_index: int) -> dict[
 
 
 def _optional_label_map(csv_dir: Path, filename: str, value_col: str = "Name", fallback_idx: int = 1) -> dict[str, str]:
-    path = csv_dir / filename
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / filename)
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
+    header = {name: i for i, name in enumerate(hdr) if name}
     idx = header.get(value_col, fallback_idx)
-    return {k: v.strip() for k, v in _label_map(rows, 0, idx).items() if v.strip()}
+    return {k: v.strip() for k, v in _label_map(data, 0, idx).items() if v.strip()}
 
 
 def _load_beast_tribes(csv_dir: Path) -> dict[str, str]:
-    """Read BeastTribe.csv; CN shifts Name one column right (col 11 is DisplayOrder, col 12 is Name)."""
-    path = csv_dir / "BeastTribe.csv"
-    if not path.is_file():
-        return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    name_idx = header.get("Name", 11)
-    result: dict[str, str] = {}
-    for row in rows[3:]:
-        if len(row) <= name_idx:
-            continue
-        key = row[0].strip()
-        if not key or key == "0":
-            continue
-        val = row[name_idx].strip()
-        if len(row) > name_idx + 1 and val.isdigit() and row[name_idx + 1].strip():
-            val = row[name_idx + 1].strip()
-        if val:
-            result[key] = val
-    return result
+    """Read BeastTribe.csv display names."""
+    return _optional_label_map(csv_dir, "BeastTribe.csv", "Name", 12)
 
 
 def _load_quest_reward_others(csv_dir: Path) -> dict[str, dict]:
-    path = csv_dir / "QuestRewardOther.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "QuestRewardOther.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
+    header = {name: i for i, name in enumerate(hdr) if name}
     icon_idx = header.get("Icon", 1)
     name_idx = header.get("Name", 2)
     result: dict[str, dict] = {}
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= max(icon_idx, name_idx):
             continue
         key = row[0].strip()
@@ -566,18 +517,15 @@ def _load_quest_reward_others(csv_dir: Path) -> dict[str, dict]:
 
 def _load_instances(csv_dir: Path) -> dict[str, str]:
     """Map InstanceContent IDs to display names via ContentFinderCondition.csv (ContentLinkType == 1)."""
-    path = csv_dir / "ContentFinderCondition.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "ContentFinderCondition.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
+    header = {name: i for i, name in enumerate(hdr) if name}
     link_idx = header.get("ContentLinkType", 3)
     content_idx = header.get("Content", 4)
     name_idx = header.get("Name", 44)
     result: dict[str, str] = {}
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= max(link_idx, content_idx, name_idx):
             continue
         if _row_int(row, link_idx) != 1:
@@ -590,18 +538,15 @@ def _load_instances(csv_dir: Path) -> dict[str, str]:
 
 
 def _load_tomestone_items(csv_dir: Path) -> dict[int, int]:
-    """Map Tomestones index (from Quest.csv Tomestone{Reward}) to Item ID via TomestonesItem.csv."""
-    path = csv_dir / "TomestonesItem.csv"
-    if not path.is_file():
+    """Map Tomestones index (from Quest.csv TomestoneReward) to Item ID via TomestonesItem.csv."""
+    hdr, data = _read_table(csv_dir / "TomestonesItem.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
+    header = {name: i for i, name in enumerate(hdr) if name}
     item_idx = header.get("Item", 1)
     tome_idx = header.get("Tomestones", 3)
     result: dict[int, int] = {}
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= max(item_idx, tome_idx):
             continue
         tome_id = _row_int(row, tome_idx)
@@ -612,22 +557,19 @@ def _load_tomestone_items(csv_dir: Path) -> dict[int, int]:
 
 
 def _load_level_coords(csv_dir: Path) -> dict[int, list]:
-    """Resolve Level.csv ID -> [placeNameId, mapX, mapY] via Map.csv."""
-    level_path = csv_dir / "Level.csv"
-    map_path = csv_dir / "Map.csv"
-    if not level_path.is_file() or not map_path.is_file():
+    """Resolve Level.csv ID -> [placeNameId, mapX, mapY, mapId] via Map.csv."""
+    map_hdr, map_data = _read_table(csv_dir / "Map.csv")
+    level_hdr, level_data = _read_table(csv_dir / "Level.csv")
+    if not map_hdr or not level_hdr:
         return {}
 
-    map_rows = _read_csv(map_path)
-    if len(map_rows) < 4:
-        return {}
-    mh = {name: i for i, name in enumerate(map_rows[1]) if name}
-    sf_idx = mh.get("SizeFactor", 8)
-    ox_idx = mh.get("Offset{X}", 9)
-    oy_idx = mh.get("Offset{Y}", 10)
-    place_idx = mh.get("PlaceName", 12)
+    mh = {name: i for i, name in enumerate(map_hdr) if name}
+    sf_idx = find_col(mh, "SizeFactor", default=8)
+    ox_idx = find_col(mh, "OffsetX", default=9)
+    oy_idx = find_col(mh, "OffsetY", default=10)
+    place_idx = find_col(mh, "PlaceName", default=12)
     maps: dict[int, tuple[float, float, float, int]] = {}
-    for row in map_rows[3:]:
+    for row in map_data:
         if len(row) <= max(sf_idx, ox_idx, oy_idx, place_idx):
             continue
         mid = _row_int(row, 0)
@@ -636,15 +578,12 @@ def _load_level_coords(csv_dir: Path) -> dict[int, list]:
         if mid > 0 and sf > 0 and pid > 0:
             maps[mid] = (float(sf), float(_row_int(row, ox_idx)), float(_row_int(row, oy_idx)), pid)
 
-    level_rows = _read_csv(level_path)
-    if len(level_rows) < 4:
-        return {}
-    lh = {name: i for i, name in enumerate(level_rows[1]) if name}
-    x_idx = lh.get("X", 1)
-    z_idx = lh.get("Z", 3)
-    m_idx = lh.get("Map", 8)
+    lh = {name: i for i, name in enumerate(level_hdr) if name}
+    x_idx = find_col(lh, "X", default=1)
+    z_idx = find_col(lh, "Z", default=3)
+    m_idx = find_col(lh, "Map", default=8)
     coords: dict[int, list] = {}
-    for row in level_rows[3:]:
+    for row in level_data:
         if len(row) <= max(x_idx, z_idx, m_idx):
             continue
         lid = _row_int(row, 0)
@@ -668,43 +607,38 @@ def _load_level_coords(csv_dir: Path) -> dict[int, list]:
 
 def _load_duties(csv_dir: Path) -> tuple[dict[int, dict], dict[int, int], dict[int, list[int]]]:
     """Load ContentFinderCondition duties, InstanceContent->CFC map, and UnlockQuest->CFCs map."""
-    cfc_path = csv_dir / "ContentFinderCondition.csv"
-    if not cfc_path.is_file():
+    hdr, data = _read_table(csv_dir / "ContentFinderCondition.csv")
+    if not hdr:
         return {}, {}, {}
-    rows = _read_csv(cfc_path)
-    if len(rows) < 4:
-        return {}, {}, {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    tt_col = header.get("TerritoryType", 2)
-    link_col = header.get("ContentLinkType", 3)
-    content_col = header.get("Content", 4)
-    uq_col = header.get("UnlockQuest", 15)
-    lv_req_col = header.get("ClassJobLevel{Required}", 18)
-    lv_sync_col = header.get("ClassJobLevel{Sync}", 19)
-    ilv_req_col = header.get("ItemLevel{Required}", 20)
-    ilv_sync_col = header.get("ItemLevel{Sync}", 21)
-    name_col = header.get("Name", 44)
-    ct_col = header.get("ContentType", 46)
-    img_col = header.get("Image", 51)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    tt_col = find_col(header, "TerritoryType", default=2)
+    link_col = find_col(header, "ContentLinkType", default=3)
+    content_col = find_col(header, "Content", default=4)
+    uq_col = find_col(header, "UnlockCriteria", default=15)
+    lv_req_col = find_col(header, "ClassJobLevelRequired", default=18)
+    lv_sync_col = find_col(header, "ClassJobLevelSync", default=19)
+    ilv_req_col = find_col(header, "ItemLevelRequired", default=20)
+    ilv_sync_col = find_col(header, "ItemLevelSync", default=21)
+    name_col = find_col(header, "Name", default=44)
+    ct_col = find_col(header, "ContentType", default=46)
+    img_col = find_col(header, "Image", default=51)
 
     ct_names = _optional_label_map(csv_dir, "ContentType.csv", "Name", 1)
     tt_exp: dict[int, int] = {}
-    tt_path = csv_dir / "TerritoryType.csv"
-    if tt_path.is_file():
-        tt_rows = _read_csv(tt_path)
-        if len(tt_rows) >= 4:
-            tth = {name: i for i, name in enumerate(tt_rows[1]) if name}
-            exp_col = tth.get("ExVersion", 30)
-            for tr in tt_rows[3:]:
-                tid = _row_int(tr, 0)
-                if tid > 0:
-                    tt_exp[tid] = _row_int(tr, exp_col)
+    tt_hdr, tt_data = _read_table(csv_dir / "TerritoryType.csv")
+    if tt_hdr:
+        tth = {name: i for i, name in enumerate(tt_hdr) if name}
+        exp_col = find_col(tth, "ExVersion", default=30)
+        for tr in tt_data:
+            tid = _row_int(tr, 0)
+            if tid > 0:
+                tt_exp[tid] = _row_int(tr, exp_col)
 
     duties: dict[int, dict] = {}
     ic_to_duty: dict[int, int] = {}
     unlock_by_quest: dict[int, list[int]] = defaultdict(list)
 
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= name_col:
             continue
         cid = _row_int(row, 0)
@@ -729,53 +663,77 @@ def _load_duties(csv_dir: Path) -> tuple[dict[int, dict], dict[int, int], dict[i
             "ilvlSync": _row_int(row, ilv_sync_col),
             "image": _row_int(row, img_col),
             "reqDutyId": 0,
+            "timeLimit": 0,
         }
         if content_id > 0 and content_id not in ic_to_duty:
             ic_to_duty[content_id] = cid
         uq = _row_int(row, uq_col)
         if uq >= MIN_QUEST_ID and cid not in unlock_by_quest[uq]:
             unlock_by_quest[uq].append(cid)
-        # Second unlock-condition pair (col 16 = type 1 for Quest, col 17 = Quest ID; e.g. Unreal trials).
+        # Second unlock-condition pair (UnlockType2 == 1 for Quest, UnlockCriteria2 = Quest ID).
         if _row_int(row, uq_col + 1) == 1:
             uq2 = _row_int(row, uq_col + 2)
             if uq2 >= MIN_QUEST_ID and cid not in unlock_by_quest[uq2]:
                 unlock_by_quest[uq2].append(cid)
 
-    # Resolve prerequisite duty (InstanceContent.ReqInstance; shifted +1 to col 55 on CN CSVs).
-    ic_path = csv_dir / "InstanceContent.csv"
-    if ic_path.is_file():
-        ic_rows = _read_csv(ic_path)
-        if len(ic_rows) >= 4:
-            ich = {name: i for i, name in enumerate(ic_rows[1]) if name}
-            req_col = ich.get("ReqInstance", 54)
-            for ir in ic_rows[3:]:
-                ic_id = _row_int(ir, 0)
-                did = ic_to_duty.get(ic_id)
-                if not did:
-                    continue
-                req_ic = _row_int(ir, req_col)
-                if req_ic not in ic_to_duty:
-                    req_ic = _row_int(ir, req_col + 1)
-                req_did = ic_to_duty.get(req_ic, 0)
-                if req_did and req_did != did:
-                    duties[did]["reqDutyId"] = req_did
+    # Resolve prerequisite duty (InstanceContent.ReqInstance) and time limit in minutes (TimeLimitmin).
+    ic_hdr, ic_data = _read_table(csv_dir / "InstanceContent.csv")
+    if ic_hdr:
+        ich = {name: i for i, name in enumerate(ic_hdr) if name}
+        req_col = find_col(ich, "ReqInstance", default=55)
+        time_col = find_col(ich, "TimeLimitmin", default=3)
+        for ir in ic_data:
+            ic_id = _row_int(ir, 0)
+            did = ic_to_duty.get(ic_id)
+            if not did:
+                continue
+            tl = _row_int(ir, time_col)
+            if tl > 0:
+                duties[did]["timeLimit"] = tl
+            req_ic = _row_int(ir, req_col)
+            req_did = ic_to_duty.get(req_ic, 0)
+            if req_did and req_did != did:
+                duties[did]["reqDutyId"] = req_did
 
     return duties, ic_to_duty, dict(unlock_by_quest)
 
 
+def _load_quest_battles(csv_dir: Path) -> dict[int, dict]:
+    """Load legacy solo quest battle metadata from QuestBattle.csv (ID 1..200)."""
+    hdr, data = _read_table(csv_dir / "QuestBattle.csv")
+    if not hdr:
+        return {}
+    header = {name: i for i, name in enumerate(hdr) if name}
+    quest_col = find_col(header, "Quest", default=1)
+    scene_col = find_col(header, "QuestBattleScene", default=2)
+    time_col = find_col(header, "TimeLimit", default=3)
+    sync_col = find_col(header, "LevelSync", default=4)
+    result: dict[int, dict] = {}
+    for row in data:
+        if len(row) <= max(quest_col, scene_col, time_col, sync_col):
+            continue
+        qb_id = _row_int(row, 0)
+        if qb_id <= 0:
+            continue
+        result[qb_id] = {
+            "quest": _row_int(row, quest_col),
+            "scene": _row_int(row, scene_col),
+            "timeLimit": _row_int(row, time_col),
+            "levelSync": _row_int(row, sync_col),
+        }
+    return result
+
+
 def _load_param_grow(csv_dir: Path) -> dict[int, tuple[int, int]]:
     """Map level -> (ScaledQuestXP, QuestExpModifier) from ParamGrow.csv."""
-    path = csv_dir / "ParamGrow.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "ParamGrow.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    scaled_idx = header.get("ScaledQuestXP", 4)
-    mod_idx = header.get("QuestExpModifier", 8)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    scaled_idx = find_col(header, "ScaledQuestXP", default=4)
+    mod_idx = find_col(header, "QuestExpModifier", default=8)
     result: dict[int, tuple[int, int]] = {}
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= max(scaled_idx, mod_idx):
             continue
         lv = _row_int(row, 0)
@@ -792,13 +750,10 @@ def _load_gc_ranks(csv_dir: Path) -> dict[str, str]:
         (2, "GCRankGridaniaMaleText.csv"),
         (3, "GCRankUldahMaleText.csv"),
     ):
-        path = csv_dir / filename
-        if not path.is_file():
+        hdr, data = _read_table(csv_dir / filename)
+        if not hdr:
             continue
-        rows = _read_csv(path)
-        if len(rows) < 4:
-            continue
-        for row in rows[3:]:
+        for row in data:
             if len(row) < 2:
                 continue
             rank_id = _row_int(row, 0)
@@ -809,18 +764,15 @@ def _load_gc_ranks(csv_dir: Path) -> dict[str, str]:
 
 
 def _load_cfc_unlocks(csv_dir: Path) -> dict[int, list[str]]:
-    """Reverse-index ContentFinderCondition.UnlockQuest -> list of duty names."""
-    path = csv_dir / "ContentFinderCondition.csv"
-    if not path.is_file():
+    """Reverse-index ContentFinderCondition.UnlockCriteria -> list of duty names."""
+    hdr, data = _read_table(csv_dir / "ContentFinderCondition.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    uq_idx = header.get("UnlockQuest", 15)
-    name_idx = header.get("Name", 44)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    uq_idx = find_col(header, "UnlockCriteria", default=15)
+    name_idx = find_col(header, "Name", default=44)
     result: dict[int, list[str]] = defaultdict(list)
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= max(uq_idx, name_idx):
             continue
         qid = _row_int(row, uq_idx)
@@ -836,32 +788,26 @@ def _load_cfc_unlocks(csv_dir: Path) -> dict[int, list[str]]:
 
 def _load_mount_speed_unlocks(csv_dir: Path) -> dict[int, list[int]]:
     """Reverse-index MountSpeed.Quest -> list of PlaceName IDs via TerritoryType.csv."""
-    ms_path = csv_dir / "MountSpeed.csv"
-    tt_path = csv_dir / "TerritoryType.csv"
-    if not ms_path.is_file() or not tt_path.is_file():
+    tt_hdr, tt_data = _read_table(csv_dir / "TerritoryType.csv")
+    ms_hdr, ms_data = _read_table(csv_dir / "MountSpeed.csv")
+    if not tt_hdr or not ms_hdr:
         return {}
-    tt_rows = _read_csv(tt_path)
-    if len(tt_rows) < 4:
-        return {}
-    tth = {name: i for i, name in enumerate(tt_rows[1]) if name}
-    ms_col = tth.get("MountSpeed", -1)
-    place_col = tth.get("PlaceName", -1)
+    tth = {name: i for i, name in enumerate(tt_hdr) if name}
+    ms_col = find_col(tth, "MountSpeed")
+    place_col = find_col(tth, "PlaceName")
     if ms_col < 0 or place_col < 0:
         return {}
     ms_to_places: dict[int, list[int]] = defaultdict(list)
-    for row in tt_rows[3:]:
+    for row in tt_data:
         ms_id = _row_int(row, ms_col)
         pid = _row_int(row, place_col)
         if ms_id > 0 and pid > 0 and pid not in ms_to_places[ms_id]:
             ms_to_places[ms_id].append(pid)
 
-    ms_rows = _read_csv(ms_path)
-    if len(ms_rows) < 4:
-        return {}
-    msh = {name: i for i, name in enumerate(ms_rows[1]) if name}
-    q_col = msh.get("Quest", 1)
+    msh = {name: i for i, name in enumerate(ms_hdr) if name}
+    q_col = find_col(msh, "Quest", default=1)
     result: dict[int, list[int]] = defaultdict(list)
-    for row in ms_rows[3:]:
+    for row in ms_data:
         ms_id = _row_int(row, 0)
         qid = _row_int(row, q_col)
         if qid >= MIN_QUEST_ID:
@@ -873,17 +819,14 @@ def _load_mount_speed_unlocks(csv_dir: Path) -> dict[int, list[int]]:
 
 def _load_shop_unlocks(csv_dir: Path) -> dict[int, list[str]]:
     """Reverse-index GilShop.Quest -> named shops unlocked by the quest."""
-    path = csv_dir / "GilShop.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "GilShop.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    name_idx = header.get("Name", 1)
-    q_idx = header.get("Quest", 3)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    name_idx = find_col(header, "Name", default=1)
+    q_idx = find_col(header, "Quest", default=3)
     result: dict[int, list[str]] = defaultdict(list)
-    for row in rows[3:]:
+    for row in data:
         if len(row) <= max(name_idx, q_idx):
             continue
         qid = _row_int(row, q_idx)
@@ -895,16 +838,13 @@ def _load_shop_unlocks(csv_dir: Path) -> dict[int, list[str]]:
 
 def _load_satisfaction_npcs(csv_dir: Path) -> dict[int, int]:
     """Map SatisfactionNpc ID -> ENpcResident ID."""
-    path = csv_dir / "SatisfactionNpc.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "SatisfactionNpc.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    npc_idx = header.get("Npc", 1)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    npc_idx = find_col(header, "Npc", default=1)
     result: dict[int, int] = {}
-    for row in rows[3:]:
+    for row in data:
         sid = _row_int(row, 0)
         npc = _row_int(row, npc_idx)
         if sid > 0 and npc > 0:
@@ -914,16 +854,13 @@ def _load_satisfaction_npcs(csv_dir: Path) -> dict[int, int]:
 
 def _load_delivery_quests(csv_dir: Path) -> dict[int, int]:
     """Map DeliveryQuest row ID -> Quest ID."""
-    path = csv_dir / "DeliveryQuest.csv"
-    if not path.is_file():
+    hdr, data = _read_table(csv_dir / "DeliveryQuest.csv")
+    if not hdr:
         return {}
-    rows = _read_csv(path)
-    if len(rows) < 4:
-        return {}
-    header = {name: i for i, name in enumerate(rows[1]) if name}
-    q_idx = header.get("Quest", 1)
+    header = {name: i for i, name in enumerate(hdr) if name}
+    q_idx = find_col(header, "Quest", default=1)
     result: dict[int, int] = {}
-    for row in rows[3:]:
+    for row in data:
         did = _row_int(row, 0)
         qid = _row_int(row, q_idx)
         if did > 0 and qid >= MIN_QUEST_ID:
@@ -951,7 +888,7 @@ def _validate(
             raise ValueError(f"Invalid SortKey on quest {q['id']}")
         for pid in q["prev"]:
             if pid < MIN_QUEST_ID:
-                raise ValueError(f"Quest {q['id']} contains non-quest prev id {pid} (CN PreviousQuest[1] shift?)")
+                raise ValueError(f"Quest {q['id']} contains non-quest prev id {pid}")
     checks = {
         67140: {"genre": 3, "place": 62, "sort": 25, "gil": 753, "item": 10074},
         70126: {"genre": 244, "place": 53, "sort": 221, "gil": 679, "item": 36857},
@@ -984,14 +921,14 @@ def _validate(
             raise ValueError("Quest 67826 missing resolved BeastRankBonus item 21080")
     if q70598 := by_id.get(70598):
         if q70598.get("prev0Seq") != 4 or 4 in q70598["prev"]:
-            raise ValueError("Quest 70598 misparsed CN PreviousQuest[1] sequence step 4 as a quest id")
+            raise ValueError("Quest 70598 misparsed Unknown7 sequence step 4 as a quest id")
     if has_add_cond and (q70115 := by_id.get(70115)):
         if not {69661, 69667, 70000}.issubset(set(q70115.get("addPrev", []))):
             raise ValueError("Quest 70115 missing QuestAcceptAdditionCondition prerequisites")
     if has_text_files and (q67140 := by_id.get(67140)):
         todos = q67140.get("todos", [])
         if len(todos) < 5 or todos[4].get("qty") != 2:
-            raise ValueError("Quest 67140 missing ToDoQty +128 alignment (expected qty=2 on todo[4])")
+            raise ValueError("Quest 67140 missing TodoParamsToDoQty alignment (expected qty=2 on todo[4])")
     if q65540 := by_id.get(65540):
         if not any(t["itemId"] == 5498 and t["role"] == "script_turn_in" for t in q65540.get("turnIns", [])):
             raise ValueError("Quest 65540 missing RITEM0 script_turn_in item 5498")
@@ -1005,42 +942,54 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
     if not quest_csv.is_file():
         return None
 
-    quest_rows = _read_csv(quest_csv)
-    header = {name: index for index, name in enumerate(quest_rows[1]) if name}
-    missing = [field for field in FIELDS.values() if field not in header]
+    quest_hdr, quest_data = _read_table(quest_csv)
+    header = {name: index for index, name in enumerate(quest_hdr) if name}
+
+    columns: dict[str, int] = {}
+    missing: list[str] = []
+    for key, col_name in FIELDS.items():
+        idx = find_col(header, col_name)
+        if idx < 0:
+            missing.append(col_name)
+        else:
+            columns[key] = idx
     if missing:
         raise ValueError("Quest.csv is missing fields: " + ", ".join(missing))
 
-    columns = {key: header[field] for key, field in FIELDS.items()}
-    for key, field in OPTIONAL_FIELDS.items():
-        if field in header:
-            columns[key] = header[field]
-    for template, count in ARRAYS.values():
+    for key, col_name in OPTIONAL_FIELDS.items():
+        idx = find_col(header, col_name)
+        if idx >= 0:
+            columns[key] = idx
+
+    for key, (template, count) in ARRAYS.items():
         for i in range(count):
-            name = template.replace("{i}", str(i))
-            if name not in header:
-                raise ValueError(f"Quest.csv is missing field: {name}")
-            columns[name] = header[name]
-    for template, count in OPTIONAL_ARRAYS.values():
+            col_name = template.replace("{i}", str(i))
+            idx = find_col(header, col_name)
+            if idx < 0:
+                raise ValueError(f"Quest.csv is missing field: {col_name}")
+            columns[f"{key}:{i}"] = idx
+
+    for key, (template, count) in OPTIONAL_ARRAYS.items():
         for i in range(count):
-            name = template.replace("{i}", str(i))
-            if name in header:
-                columns[name] = header[name]
+            col_name = template.replace("{i}", str(i))
+            idx = find_col(header, col_name)
+            if idx >= 0:
+                columns[f"{key}:{i}"] = idx
 
     categories = {
         row[0]: {"name": row[1], "section": row[4]}
-        for row in _read_csv(csv_dir / "JournalCategory.csv")[3:]
+        for row in _read_table(csv_dir / "JournalCategory.csv")[1]
         if len(row) >= 5 and row[0] != "0"
     }
     genres = {
         row[0]: {"name": row[4], "category": row[2], "icon": row[1]}
-        for row in _read_csv(csv_dir / "JournalGenre.csv")[3:]
+        for row in _read_table(csv_dir / "JournalGenre.csv")[1]
         if len(row) >= 5 and row[0] != "0"
     }
-    places = _label_map(_read_csv(csv_dir / "PlaceName.csv"), 0, 1)
-    npcs = _label_map(_read_csv(csv_dir / "ENpcResident.csv"), 0, 1)
+    places = _label_map(_read_table(csv_dir / "PlaceName.csv")[1], 0, 1)
+    npcs = _label_map(_read_table(csv_dir / "ENpcResident.csv")[1], 0, 1)
     beast_tribes = _load_beast_tribes(csv_dir)
-    festivals = _label_map(_read_csv(csv_dir / "Festival.csv"), 0, 1)
+    festivals = _label_map(_read_table(csv_dir / "Festival.csv")[1], 0, 1)
     class_jobs = _optional_label_map(csv_dir, "ClassJob.csv", "Name", 1)
     grand_companies = _optional_label_map(csv_dir, "GrandCompany.csv", "Name", 1)
     beast_ranks = _optional_label_map(csv_dir, "BeastReputationRank.csv", "Name", 2)
@@ -1052,6 +1001,12 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
     tomestone_items = _load_tomestone_items(csv_dir)
     level_coords = _load_level_coords(csv_dir)
     duties_by_id, ic_to_duty, cfc_unlock_by_quest = _load_duties(csv_dir)
+    legacy_quest_battles = _load_quest_battles(csv_dir)
+    solo_duty_by_ic = {
+        ic_id: duties_by_id[did]
+        for ic_id, did in ic_to_duty.items()
+        if duties_by_id[did]["contentType"] == SOLO_BATTLE_CONTENT_TYPE
+    }
     param_grow = _load_param_grow(csv_dir)
     gc_ranks = _load_gc_ranks(csv_dir)
     cfc_unlocks = _load_cfc_unlocks(csv_dir)
@@ -1076,6 +1031,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
 
     quests = []
     quest_duties: list[tuple[int, int, str, int]] = []
+    quest_battles: list[tuple[int, int, str, int, int, str, int, int, int, int]] = []
     used_duty_ids: set[int] = set()
     used_genres: set[str] = set()
     used_places: set[str] = set()
@@ -1092,7 +1048,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
     used_mounts: set[str] = set()
     text_count = 0
 
-    for row in quest_rows[3:]:
+    for row in quest_data:
         name = _cell(row, columns, "name").strip()
         quest_id = _number(row, columns, "id")
         if not name or quest_id == 0:
@@ -1225,6 +1181,8 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
         script_arg_list = _array(row, columns, "script_arg")
         script_duties_clear: list[int] = []
         script_duties_req: list[int] = []
+        qb_seen: set[tuple[str, int]] = set()
+        qb_pos = 0
         for ins, arg in zip(script_ins_list, script_arg_list):
             if arg <= 0 or not ins:
                 continue
@@ -1238,6 +1196,28 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
                         "hq": False,
                         "meta": None,
                     })
+            elif QUESTBATTLE_RE.match(ins):
+                # Disambiguate new-style ContentType=7 InstanceContent (5000+) vs legacy QuestBattle.csv (1..200).
+                if arg in solo_duty_by_ic:
+                    sd = solo_duty_by_ic[arg]
+                    key = ("instance", sd["id"])
+                    if key not in qb_seen:
+                        qb_seen.add(key)
+                        quest_battles.append((
+                            quest_id, qb_pos, "instance", sd["id"], arg,
+                            sd["name"], sd["levelReq"], sd["levelSync"], sd["timeLimit"], 0,
+                        ))
+                        qb_pos += 1
+                elif arg in legacy_quest_battles:
+                    lqb = legacy_quest_battles[arg]
+                    key = ("legacy", arg)
+                    if key not in qb_seen:
+                        qb_seen.add(key)
+                        quest_battles.append((
+                            quest_id, qb_pos, "legacy", arg, 0,
+                            "", 0, lqb["levelSync"], lqb["timeLimit"], lqb["scene"],
+                        ))
+                        qb_pos += 1
             elif INSTANCEDUNGEON_RE.match(ins) and arg in ic_to_duty:
                 did = ic_to_duty[arg]
                 if did not in script_duties_clear:
@@ -1436,17 +1416,10 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
             if npc:
                 used_npcs.add(str(npc))
 
-        # CN Quest.csv mislabels col 11 (`PreviousQuest[1]`) where values < 65536 are
-        # actually the sequence-step requirement on PreviousQuest[0] (1..7 or 255).
+        # EXDSchema exposes the sequence-step requirement on PreviousQuest0 as Unknown7.
         raw_prev = _array(row, columns, "previous_quest")
-        prev_ids: list[int] = []
-        prev0_seq = 0
-        for idx, val in enumerate(raw_prev):
-            if val >= MIN_QUEST_ID:
-                if val not in prev_ids:
-                    prev_ids.append(val)
-            elif idx == 1 and val > 0:
-                prev0_seq = val
+        prev_ids = list(dict.fromkeys(val for val in raw_prev if val >= MIN_QUEST_ID))
+        prev0_seq = _number(row, columns, "previous_quest_0_seq")
         add_prev = [pid for pid in addition_conditions.get(quest_id, []) if pid not in prev_ids]
         lock_ids = [v for v in _array(row, columns, "quest_lock") if v >= MIN_QUEST_ID]
 
@@ -1519,7 +1492,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
             "kind": "datamining",
             "language": "chs",
             "commit": commit or "",
-            "tailOffset": TAIL_OFFSET,
+            "tailOffset": 0,
             "rewardFormat": "typed-v2",
             "count": len(quests),
             "textCount": text_count,
@@ -1545,5 +1518,6 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
         "scenarioTree": {str(qid): meta for qid, meta in sorted(scenario_tree.items())},
         "duties": kept_duties,
         "questDuties": quest_duties,
+        "questBattles": quest_battles,
         "quests": quests,
     }

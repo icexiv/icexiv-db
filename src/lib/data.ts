@@ -129,6 +129,17 @@ export interface QuestDutyEntry {
   ilvlReq: number;
   role: string;
 }
+export interface QuestSoloBattle {
+  pos: number;
+  kind: 'instance' | 'legacy';
+  battleId: number;
+  contentId: number;
+  name: string;
+  levelReq: number;
+  levelSync: number;
+  timeLimit: number;
+  scene: number;
+}
 export interface QuestRequirements {
   jobLabel: string;
   level2: number;
@@ -196,6 +207,7 @@ export interface Quest {
   steps: string[];
   todos: QuestTodo[];
   duties: QuestDutyEntry[];
+  soloBattles: QuestSoloBattle[];
   dialogues: [speaker: string, text: string][];
   requirements: QuestRequirements;
   unlocks: QuestUnlocks;
@@ -259,6 +271,7 @@ const hasMaps = existingTables.has('maps');
 const hasQuestLinks = existingTables.has('quest_links');
 const hasQuestDialogues = existingTables.has('quest_dialogues');
 const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
+const hasQuestBattles = existingTables.has('quest_battles');
 const hasCatalogRank = itemCols.has('catalog_rank');
 const hasUnifiedGearMembers = gearMemberCols.has('is_member');
 const hasSeriesMembersJson = seriesCols.has('member_ids_json');
@@ -426,6 +439,16 @@ const stmts: Record<string, SqliteStatement> = {
           JOIN duties d ON d.id = qd.duty_id
           WHERE qd.quest_id = ?
           ORDER BY qd.pos, d.id
+        `),
+      }
+    : {}),
+  ...(hasQuestBattles
+    ? {
+        questBattles: db.prepare(`
+          SELECT pos, kind, battle_id, content_id, name, level_req, level_sync, time_limit, scene
+          FROM quest_battles
+          WHERE quest_id = ?
+          ORDER BY pos
         `),
       }
     : {}),
@@ -767,6 +790,23 @@ export function questDetail(questId: number): Quest | null {
       }))
     : [];
 
+  const soloBattles: QuestSoloBattle[] = hasQuestBattles
+    ? stmts.questBattles.all<{
+        pos: number; kind: string; battle_id: number; content_id: number; name: string;
+        level_req: number; level_sync: number; time_limit: number; scene: number;
+      }>(id).map(b => ({
+        pos: Number(b.pos),
+        kind: b.kind === 'instance' ? 'instance' : 'legacy',
+        battleId: Number(b.battle_id),
+        contentId: Number(b.content_id),
+        name: String(b.name || ''),
+        levelReq: Number(b.level_req),
+        levelSync: Number(b.level_sync),
+        timeLimit: Number(b.time_limit),
+        scene: Number(b.scene),
+      }))
+    : [];
+
   const rawReqs = row.requirements_json
     ? (JSON.parse(String(row.requirements_json)) as {
         jobCategory?: number;
@@ -973,6 +1013,7 @@ export function questDetail(questId: number): Quest | null {
     steps: steps.slice(1),
     todos,
     duties,
+    soloBattles,
     dialogues,
     requirements,
     unlocks,

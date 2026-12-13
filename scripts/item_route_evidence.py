@@ -3,7 +3,8 @@
 from collections import Counter, defaultdict
 import re
 
-from db_data.csv_io import as_int, raw_rows, sheet
+from db_data.csv_io import as_int, find_col, raw_rows, sheet
+from db_data.tables import OUTFIT_SLOT_COLS
 
 
 # The 7.0 notes name these four styles. Pair each historical item with its
@@ -58,7 +59,7 @@ class RouteEvidence:
         self.bardings = indexed("BuddyEquip")
         self.equipment_ids = equipment_ids
         self.outfits = {
-            key: [member for i in range(9) if (member := int(row[f"Item[{i}]"]))]
+            key: [member for col in OUTFIT_SLOT_COLS if col in row and (member := as_int(row, col))]
             for key, row in indexed("MirageStoreSetItem").items()
         }
         self.creatures = {name: indexed(name) for _, name, _ in CHARACTER_TYPES.values()}
@@ -74,7 +75,7 @@ class RouteEvidence:
         self.customize = defaultdict(list)
         for row in sheet(directory / "CharaMakeCustomize.csv"):
             if as_int(row, "HintItem") and as_int(row, "FeatureID"):
-                self.customize[as_int(row, "HintItem")].append((as_int(row, "Data"), as_int(row, "FeatureID")))
+                self.customize[as_int(row, "HintItem")].append((as_int(row, "UnlockLink"), as_int(row, "FeatureID")))
 
         # These CN CSV columns are unnamed. Index zero is the row ID.
         self.speeds = defaultdict(set)
@@ -85,14 +86,18 @@ class RouteEvidence:
         self.speed_places = defaultdict(set)
         for row in sheet(directory / "TerritoryType.csv"):
             if speed := as_int(row, "MountSpeed"):
-                self.speed_places[speed].update([as_int(row, "PlaceName"), as_int(row, "PlaceName{Zone}")])
+                self.speed_places[speed].update([as_int(row, "PlaceName"), as_int(row, "PlaceNameZone")])
         self.voices = defaultdict(list)
-        for row in raw_rows(directory / "EmjVoiceNpc.csv")[1]:
+        v_hdr, v_rows = raw_rows(directory / "EmjVoiceNpc.csv")
+        v_name_i = find_col(v_hdr, "Name", default=29)
+        for row in v_rows:
             if int(row[1]):
-                self.voices[int(row[1])].append((int(row[0]), row[29]))
+                self.voices[int(row[1])].append((int(row[0]), row[v_name_i]))
         header, rows = raw_rows(directory / "Glasses.csv")
+        style_idx = find_col(header, "Style")
+        singular_idx = find_col(header, "Singular")
         self.glasses = {
-            int(row[0]): (row[1], int(row[header.index("GlassesStyle")]), row[header.index("Singular")])
+            int(row[0]): (row[1], int(row[style_idx]), row[singular_idx])
             for row in rows if int(row[0]) and int(row[1])
         }
         replacement_ids = set(MIGRATED_FACEWEAR.values())
@@ -245,7 +250,7 @@ class RouteEvidence:
         if action.kind == 1013:
             key = action.data[0]
             row = self.bardings.get(key, {})
-            parts = [as_int(row, "Model{" + part + "}") for part in ("Top", "Body", "Legs")]
+            parts = [as_int(row, f"Model{part}") for part in ("Top", "Body", "Legs")]
             actual = preview or {}
             return result("barding", {"target": key, "parts": parts}, preview,
                           actual.get("target") == key and parts == actual.get("parts"),

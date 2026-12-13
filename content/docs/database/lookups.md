@@ -27,7 +27,7 @@ CREATE TABLE lookups (
 
 | `kind` | 来源 CSV | `value_json` 结构 | 说明 |
 | --- | --- | --- | --- |
-| `categories` | `ItemUICategory.csv` + `scripts/categories.json` | `[name, iconId]` | 物品 UI 分类名称与图标 |
+| `categories` | `ItemUICategory.csv` + `scripts/categories.json` | `[name, group]` | 物品 UI 分类名称与大类分组（如 `["双手剑", "武器"]`） |
 | `equip_slots` | `EquipSlotCategory.csv` | `["头部", "身体", ...]` | 装备部位组合名称列表 |
 | `job_categories` | `ClassJobCategory.csv` + `ClassJob.csv` | `{"label": "所有职业", "members": ["骑士", ...]}` | 职业组显示标签与成员职业列表 |
 | `stains` | `Stain.csv` | `{"name": "素雪白", "color": "#...", "shade": 1}` | 染料名称、十六进制色值与色系分组 |
@@ -38,7 +38,7 @@ CREATE TABLE lookups (
 | `eobjs` | `EObjName.csv` | `"熔炉"` | 商店交互物件名称字符串 |
 | `achievements` | `Achievement.csv` | `"胜利的荣光1"` | 被商店解锁条件引用的成就名称字符串 |
 | `expansions` | `ExVersion.csv` | `"重生之境"` | 资料片名称字符串 |
-| `beast_tribes` | `BeastTribe.csv` | `"蜥蜴人族：灰党"` | 友好部族名称字符串（国服 `Name` 实际右移 1 列至第 12 列） |
+| `beast_tribes` | `BeastTribe.csv` | `"蜥蜴人族：灰党"` | 友好部族名称字符串（`BeastTribe.Name`） |
 | `festivals` | `Festival.csv` | `"红莲节"` | 季节活动名称字符串 |
 | `class_jobs` | `ClassJob.csv` | `"园艺工"` | 被任务要求或解锁引用的单个职业名称 |
 | `grand_companies` | `GrandCompany.csv` | `"双蛇党"` | 被任务引用的大国防联军名称 |

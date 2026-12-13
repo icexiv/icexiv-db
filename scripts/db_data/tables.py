@@ -6,8 +6,15 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import re
 
-from .csv_io import as_flag, as_int, raw_rows, sheet
+from .csv_io import as_flag, as_int, find_col, raw_rows, sheet
+
+EMOTE_TIMELINE_RE = re.compile(r"^ActionTimeline\d+$")
+OUTFIT_SLOT_COLS = (
+    "MainHand", "OffHand", "Head", "Body", "Hands", "Legs", "Feet",
+    "Earrings", "Necklace", "Bracelets", "Ring",
+)
 
 SLOT_NAMES = [
     "主手", "副手", "头部", "身体", "手部", "腰部", "腿部", "脚部",
@@ -113,9 +120,9 @@ def load_actions(csv_dir: Path) -> dict[int, ActionRow]:
     for row in sheet(path):
         aid = as_int(row, "#")
         out[aid] = ActionRow(
-            kind=as_int(row, "Type"),
-            data=tuple(as_int(row, f"Data[{i}]") for i in range(9)),
-            data_hq=tuple(as_int(row, f"Data{{HQ}}[{i}]") for i in range(9)),
+            kind=as_int(row, "Action"),
+            data=tuple(as_int(row, f"Data{i}") for i in range(9)),
+            data_hq=tuple(as_int(row, f"DataHQ{i}") for i in range(9)),
         )
     return out
 
@@ -153,7 +160,7 @@ def load_tables(csv_dir: Path, categories_base: Path) -> Tables:
             link = as_int(row, "UnlockLink")
             if not eid or not link:
                 continue
-            timeline_ids = [as_int(row, col) for col in row if col.startswith("ActionTimeline[")]
+            timeline_ids = [as_int(row, col) for col in row if EMOTE_TIMELINE_RE.match(col)]
             target = {"emote": eid, "name": row["Name"],
                       "timelines": [[tid, timelines[tid]] for tid in timeline_ids if tid and timelines.get(tid)]}
             spec = tables.emotes_by_unlock.setdefault(link, {"kind": "emote", "emotes": []})
@@ -176,7 +183,7 @@ def load_tables(csv_dir: Path, categories_base: Path) -> Tables:
     if (csv_dir / "MirageStoreSetItem.csv").is_file():
         for row in sheet(csv_dir / "MirageStoreSetItem.csv"):
             item_id = as_int(row, "#")
-            members = [as_int(row, col) for col in row if col.startswith("Item[")]
+            members = [as_int(row, col) for col in OUTFIT_SLOT_COLS if col in row]
             if item_id and any(members):
                 tables.outfits[item_id] = [member for member in members if member]
 
@@ -208,14 +215,14 @@ def load_tables(csv_dir: Path, categories_base: Path) -> Tables:
             bid = as_int(row, "#")
             if bid:
                 tables.bardings[bid] = [
-                    as_int(row, "Model{Top}"),
-                    as_int(row, "Model{Body}"),
-                    as_int(row, "Model{Legs}"),
+                    as_int(row, "ModelTop"),
+                    as_int(row, "ModelBody"),
+                    as_int(row, "ModelLegs"),
                 ]
 
     if (csv_dir / "Glasses.csv").is_file():
         hdr, rows = raw_rows(csv_dir / "Glasses.csv")
-        style_idx = hdr.index("GlassesStyle") if "GlassesStyle" in hdr else 2
+        style_idx = find_col(hdr, "Style", default=2)
         for row in rows:
             if len(row) <= max(1, style_idx):
                 continue
@@ -282,18 +289,19 @@ def build_recipes(
     contents: dict[int, list] = {}
     by_result: dict[int, list] = {}
     for row in sheet(recipes_csv):
-        key, result = as_int(row, "SecretRecipeBook"), as_int(row, "Item{Result}")
+        key = as_int(row, "SecretRecipeBook")
+        result = as_int(row, "ItemResult")
         if not result:
             continue
         if result not in raw_by_id:
             raise ValueError(f"Unknown result item: {result}")
-        recipe, yield_ = as_int(row, "#"), as_int(row, "Amount{Result}")
+        recipe, yield_ = as_int(row, "#"), as_int(row, "AmountResult")
         level, stars = rlt_map.get(as_int(row, "RecipeLevelTable"), (0, 0))
         ingredients = []
         for slot in range(8):
-            amount = as_int(row, f"Amount{{Ingredient}}[{slot}]")
+            amount = as_int(row, f"AmountIngredient{slot}")
             if amount:
-                ing = as_int(row, f"Item{{Ingredient}}[{slot}]")
+                ing = as_int(row, f"Ingredient{slot}")
                 if ing not in raw_by_id:
                     raise ValueError(f"Unknown ingredient {ing} in recipe {recipe}")
                 ingredients.append([ing, amount])
@@ -338,7 +346,8 @@ def build_portraits(
 
     conditions: dict[str, set[int]] = defaultdict(set)
     for r in sheet(csv_dir / "BannerCondition.csv"):
-        kind, key = r["UnlockType1"], r["UnlockCriteria1[0]"]
+        kind = r["UnlockType1"]
+        key = r["UnlockCriteria10"]
         candidates = [("9", i) for i in arrays[key]] if kind == "11" else [(kind, key)]
         conditions[r["#"]].update(keys[k] for k in candidates if k in keys)
 
@@ -371,7 +380,7 @@ def build_portraits(
                     if row[field] != "0"
                 ]
             else:
-                parts = [(kind or PORTRAIT_DECOR[row["Category"]], row["Image"])]
+                parts = [(kind or PORTRAIT_DECOR[row["Component"]], row["Image"])]
             for owner in owners:
                 kits[owner][group].extend([title, label, int(image)] for title, image in parts)
 
@@ -381,15 +390,15 @@ def build_portraits(
 def food_stats(food: dict[str, str], base_params: dict[int, str]) -> list[dict]:
     stats = []
     for slot in range(3):
-        bp = as_int(food, f"BaseParam[{slot}]")
+        bp = as_int(food, f"BaseParam{slot}")
         if not bp:
             continue
         stats.append({
             "name": base_params.get(bp, f"参数 #{bp}"),
-            "relative": as_flag(food, f"IsRelative[{slot}]"),
-            "value": as_int(food, f"Value[{slot}]"),
-            "max": as_int(food, f"Max[{slot}]"),
-            "hqValue": as_int(food, f"Value{{HQ}}[{slot}]"),
-            "hqMax": as_int(food, f"Max{{HQ}}[{slot}]"),
+            "relative": as_flag(food, f"IsRelative{slot}"),
+            "value": as_int(food, f"Value{slot}"),
+            "max": as_int(food, f"Max{slot}"),
+            "hqValue": as_int(food, f"ValueHQ{slot}"),
+            "hqMax": as_int(food, f"MaxHQ{slot}"),
         })
     return stats

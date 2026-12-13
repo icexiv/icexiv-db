@@ -21,6 +21,7 @@ from .tables import CRAFT_TYPES, PORTRAIT_CSVS, build_portraits, build_recipes, 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_VERSION = 3
 DEFAULT_REPO = "thewakingsands/ffxiv-datamining-cn"
+DEFAULT_BRANCH = "exd-schema"
 
 USED_CSVS = (
     "Item.csv", "ItemUICategory.csv", "ClassJob.csv", "ClassJobCategory.csv",
@@ -30,7 +31,7 @@ USED_CSVS = (
     "ModelChara.csv", "BuddyEquip.csv", "Glasses.csv", "HousingFurniture.csv",
     "HousingYardObject.csv", "CharaMakeCustomize.csv", "Stain.csv",
     "MirageStoreSetItem.csv", "MountSpeed.csv", "EmjVoiceNpc.csv",
-    "Quest.csv", "QuestClassJobReward.csv", "QuestClassJobSupply.csv", "BeastRankBonus.csv",
+    "Quest.csv", "QuestBattle.csv", "QuestClassJobReward.csv", "QuestClassJobSupply.csv", "BeastRankBonus.csv",
     "QuestAcceptAdditionCondition.csv", "ScenarioTree.csv", "QuestChapter.csv", "QuestRedoChapterUI.csv",
     "ExVersion.csv", "JournalGenre.csv", "JournalCategory.csv",
     "PlaceName.csv", "ENpcResident.csv", "ENpcBase.csv", "BeastTribe.csv", "BeastReputationRank.csv",
@@ -45,7 +46,7 @@ USED_CSVS = (
     "GatheringItem.csv", "FishParameter.csv", "LotteryExchangeShop.csv",
     "InclusionShop.csv", "InclusionShopCategory.csv", "InclusionShopSeries.csv", "FateShop.csv",
     "TopicSelect.csv", "PreHandler.csv", "CustomTalk.csv", "CustomTalkNestHandlers.csv", "CustomTalkSimpleNest.csv",
-    "Currency.csv", "Achievement.csv",
+    "Achievement.csv",
     "SatisfactionNpc.csv", "DeliveryQuest.csv",
     "GCRankLimsaMaleText.csv", "GCRankGridaniaMaleText.csv", "GCRankUldahMaleText.csv",
     "EventItem.csv", "EObj.csv", "EObjName.csv", "BNpcName.csv",
@@ -445,21 +446,21 @@ def build(
             "icon": as_int(row, "Icon"),
             "category": category,
             "searchCategory": as_int(row, "ItemSearchCategory"),
-            "equipLevel": as_int(row, "Level{Equip}"),
+            "equipLevel": as_int(row, "LevelEquip"),
             "rarity": as_int(row, "Rarity"),
             "stackSize": as_int(row, "StackSize"),
             "unique": as_flag(row, "IsUnique"),
             "untradable": as_flag(row, "IsUntradable"),
             "hq": as_flag(row, "CanBeHq"),
-            "priceMid": as_int(row, "Price{Mid}"),
-            "priceLow": as_int(row, "Price{Low}"),
+            "priceMid": as_int(row, "PriceMid"),
+            "priceLow": as_int(row, "PriceLow"),
         }
 
         if dye_count := as_int(row, "DyeCount"):
             rec["dyeCount"] = dye_count
         if tables.has_equipment and slot:
             rec["equip"] = {
-                "itemLevel": as_int(row, "Level{Item}"),
+                "itemLevel": as_int(row, "LevelItem"),
                 "slot": slot,
                 "jobCategory": as_int(row, "ClassJobCategory"),
             }
@@ -566,15 +567,16 @@ def build(
     return manifest
 
 
-def _resolve_head_commit(repo: str) -> str:
+def _resolve_head_commit(repo: str, branch: str = DEFAULT_BRANCH) -> str:
+    ref = f"refs/heads/{branch}" if branch else "HEAD"
     out = subprocess.check_output(
-        ["git", "ls-remote", f"https://github.com/{repo}", "HEAD"],
+        ["git", "ls-remote", f"https://github.com/{repo}", ref],
         text=True,
         timeout=30,
     ).strip()
     commit = out.split()[0]
     if len(commit) != 40:
-        raise ValueError(f"Unexpected HEAD commit from {repo}: {out!r}")
+        raise ValueError(f"Unexpected commit for {repo} {ref}: {out!r}")
     return commit
 
 
@@ -582,10 +584,11 @@ def fetch(
     output_dir: Path,
     *,
     repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
     commit: str | None = None,
     game_version: str | None = None,
 ) -> dict:
-    commit = (commit or "").strip() or _resolve_head_commit(repo)
+    commit = (commit or "").strip() or _resolve_head_commit(repo, branch)
     url = f"https://codeload.github.com/{repo}/tar.gz/{commit}"
     print(f"Fetching {url} ...")
     with tempfile.TemporaryDirectory(prefix="datamining-cn-") as tmp_str:

@@ -2,7 +2,7 @@
 
 # `quest_duties`
 
-记录任务（[`quests`](quests.md)）与副本（[`duties`](duties.md)）之间的全部有向关系，整合自四处上游来源：`Quest.csv` 脚本槽位 `INSTANCEDUNGEON0..9` / `CONTENT_START`、`Quest.InstanceContent{Unlock}`、`ContentFinderCondition.UnlockQuest`（含第 2 组条件列 col 16/17，如幻巧战与初学者学堂）与 `Quest.InstanceContent[0..2]` / `COMPLETED_CONTENTS_01`。
+记录任务（[`quests`](quests.md)）与副本（[`duties`](duties.md)）之间的全部有向关系，整合自四处上游来源：`Quest.csv` 脚本槽位 `INSTANCEDUNGEON0..9` / `CONTENT_START`、`Quest.InstanceContentUnlock`、`ContentFinderCondition.UnlockCriteria`（含第 2 组条件列 col 16/17，如幻巧战与初学者学堂）与 `Quest.InstanceContent0..2` / `COMPLETED_CONTENTS_01`。
 
 ## 表结构
 

@@ -10,12 +10,11 @@ from typing import Iterator
 
 
 def sheet(path: Path) -> Iterator[dict[str, str]]:
-    """Yield dict rows from a 3-row-header FFXIV datamining CSV."""
+    """Yield dict rows from a 2-row EXDSchema FFXIV datamining CSV."""
     with path.open(encoding="utf-8-sig", newline="") as f:
         rows = csv.reader(f)
-        next(rows, None)
         header = next(rows, None)
-        next(rows, None)
+        next(rows, None)  # type row
         if not header:
             return
         for row in rows:
@@ -23,12 +22,22 @@ def sheet(path: Path) -> Iterator[dict[str, str]]:
 
 
 def raw_rows(path: Path) -> tuple[list[str], list[list[str]]]:
-    """Read a 3-row-header CSV keeping positional columns (needed for repeated/unnamed headers)."""
+    """Read a 2-row EXDSchema CSV keeping positional columns."""
     with path.open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.reader(f))
-    if len(rows) < 4:
+    if len(rows) < 2:
         return [], []
-    return rows[1], rows[3:]
+    return rows[0], rows[2:]
+
+
+def find_col(header: list[str] | dict[str, int], name: str, default: int = -1) -> int:
+    """Return the column index for ``name``, or ``default``."""
+    if isinstance(header, dict):
+        return header.get(name, default)
+    try:
+        return header.index(name)
+    except ValueError:
+        return default
 
 
 def as_int(row: dict[str, str], col: str, default: int = 0) -> int:
@@ -46,7 +55,7 @@ def as_flag(row: dict[str, str], col: str) -> bool:
 
 
 def pack_model(raw: str) -> int:
-    """Pack a SaintCoinach/EXDSchema quad string ``'a, b, c, d'`` (or decimal int) into u64."""
+    """Pack an EXDSchema quad string ``'a, b, c, d'`` (or decimal int) into u64."""
     text = (raw or "").strip()
     if not text:
         return 0

@@ -4,7 +4,7 @@
 
 存放任务之间的有向依赖与互斥关系（常规前置 `prev`、附加前置条件 `add_prev` 与互斥锁定 `lock`），替代旧版冗余的 `prev_json` / `next_json` / `lock_json` 列。通过正反向两个索引，既能查某任务的前置与互斥条件，也能直接反查它的全部后续任务。
 
-> **CN `Quest.csv` 解析说明**：国服 `Quest.csv` 的列 11（表头误标为 `PreviousQuest[1]`）中 `< 65536` 的小整数实为 `PreviousQuest[0]` 的进度步骤要求（`1..7` 或 `255`），并非任务 ID；构建脚本仅将 `>= 65536` 的合法任务 ID 写入 `prev`。超出 3 个前置槽位或后期追加的跨系列前置（如 5 线职能总纲、水晶塔主线门槛、塔塔露大繁荣）来自 `QuestAcceptAdditionCondition.csv`，写入 `add_prev`。
+> **EXDSchema `Quest.csv` 解析说明**：`PreviousQuest0..2` 保存常规前置任务 ID（`>= 65536`），`Unknown7` 保存 `PreviousQuest0` 的进度步骤要求（`1..7` 或 `255`，写入 `quests.prev0_seq`）。超出 3 个前置槽位或后期追加的跨系列前置（如 5 线职能总纲、水晶塔主线门槛、塔塔露大繁荣）来自 `QuestAcceptAdditionCondition.csv`，写入 `add_prev`。
 
 ## 表结构
 

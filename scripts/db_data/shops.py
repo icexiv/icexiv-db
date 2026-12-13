@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
-import csv
 from pathlib import Path
+import re
 
-from .csv_io import as_flag, as_int, sheet
+from .csv_io import as_flag, as_int, find_col, raw_rows, sheet
 
 # Virtual shop IDs for trade sheets that lack an EventHandler row ID.
 ANIMA_SAND_SHOP_ID = 0x7F000001
@@ -29,12 +29,18 @@ SKYBUILDERS_SCRIP_ITEM_ID = 28063  # 天穹街振兴票
 RETIRED_PLACEHOLDER_ITEM_ID = 4551
 RETIRED_PLACEHOLDER_COST_COUNT = 999
 
+_TOPIC_SHOP_RE = re.compile(r"^Shop\d+$")
+_CUSTOM_ARG_RE = re.compile(r"^Script\d+ScriptArg$")
+_INCL_CAT_RE = re.compile(r"^Category\d+$")
+_FATE_SS_RE = re.compile(r"^SpecialShop\d+$")
+_ENPC_DATA_RE = re.compile(r"^ENpcData\d+$")
+_COLL_ITEMS_RE = re.compile(r"^ShopItems\d+$")
 
-def _read_csv_raw(path: Path) -> list[list[str]]:
+
+def _read_table(path: Path) -> tuple[list[str], list[list[str]]]:
     if not path.is_file():
-        return []
-    with path.open("r", encoding="utf-8-sig", newline="") as f:
-        return list(csv.reader(f))
+        return [], []
+    return raw_rows(path)
 
 
 def _row_int(row: list[str], idx: int) -> int:
@@ -72,10 +78,10 @@ def _load_tomestone_map(csv_dir: Path) -> dict[int, int]:
     return result
 
 
-def _load_scrip_map(csv_dir: Path, raw_items: dict[int, dict[str, str]]) -> dict[int, int]:
+def _load_scrip_map(raw_items: dict[int, dict[str, str]]) -> dict[int, int]:
     """Resolve current crafter/gatherer scrip currency indices (2, 4, 6, 7) -> Item IDs.
 
-    In modern FFXIV (6.x/7.x+), SpecialShop HQ{Cost}==3 and CollectablesShopRewardScrip.Currency
+    In modern FFXIV (6.x/7.x+), SpecialShop Item*CostType*==3 and CollectablesShopRewardScrip.Currency
     use slots 2/4 for low-tier crafter/gatherer scrips and 6/7 for high-tier scrips.
     We derive the active pair dynamically from Item.csv (FilterGroup=29, ItemUICategory=100)
     so future expansions (8.0+) stay accurate without hardcoding item IDs.
@@ -107,14 +113,6 @@ def _load_scrip_map(csv_dir: Path, raw_items: dict[int, dict[str, str]]) -> dict
         mapping[4] = gatherer_scrips[0]
         mapping[7] = gatherer_scrips[0]
 
-    # Fallback to Currency.csv for any unmapped slots (useful in minimal unit-test fixtures).
-    cur_path = csv_dir / "Currency.csv"
-    if cur_path.is_file():
-        for row in sheet(cur_path):
-            cid = as_int(row, "#")
-            iid = as_int(row, "Item")
-            if cid in (2, 4, 6, 7) and iid > 0 and cid not in mapping:
-                mapping[cid] = iid
     return mapping
 
 
@@ -125,34 +123,34 @@ def _load_actor_locations(csv_dir: Path) -> dict[int, list[tuple[int, int, float
     if not level_path.is_file() or not map_path.is_file():
         return {}
 
-    map_rows = _read_csv_raw(map_path)
-    if len(map_rows) < 4:
+    map_hdr, map_data = _read_table(map_path)
+    if not map_hdr or not map_data:
         return {}
-    mh = {name: i for i, name in enumerate(map_rows[1]) if name}
-    sf_idx = mh.get("SizeFactor", 8)
-    ox_idx = mh.get("Offset{X}", 9)
-    oy_idx = mh.get("Offset{Y}", 10)
-    place_idx = mh.get("PlaceName", 12)
+    mh = {name: i for i, name in enumerate(map_hdr) if name}
+    sf_idx = find_col(mh, "SizeFactor", default=8)
+    ox_idx = find_col(mh, "OffsetX", default=9)
+    oy_idx = find_col(mh, "OffsetY", default=10)
+    place_idx = find_col(mh, "PlaceName", default=12)
     maps: dict[int, tuple[float, float, float, int]] = {}
-    for row in map_rows[3:]:
+    for row in map_data:
         mid = _row_int(row, 0)
         sf = _row_int(row, sf_idx)
         pid = _row_int(row, place_idx)
         if mid > 0 and sf > 0 and pid > 0:
             maps[mid] = (float(sf), float(_row_int(row, ox_idx)), float(_row_int(row, oy_idx)), pid)
 
-    level_rows = _read_csv_raw(level_path)
-    if len(level_rows) < 4:
+    level_hdr, level_data = _read_table(level_path)
+    if not level_hdr or not level_data:
         return {}
-    lh = {name: i for i, name in enumerate(level_rows[1]) if name}
-    x_idx = lh.get("X", 1)
-    z_idx = lh.get("Z", 3)
-    obj_idx = lh.get("Object", 7)
-    m_idx = lh.get("Map", 8)
+    lh = {name: i for i, name in enumerate(level_hdr) if name}
+    x_idx = find_col(lh, "X", default=1)
+    z_idx = find_col(lh, "Z", default=3)
+    obj_idx = find_col(lh, "Object", default=7)
+    m_idx = find_col(lh, "Map", default=8)
 
     by_actor: dict[int, list[tuple[int, int, float, float]]] = defaultdict(list)
     seen: dict[int, set[tuple[int, int, float, float]]] = defaultdict(set)
-    for row in level_rows[3:]:
+    for row in level_data:
         oid = _row_int(row, obj_idx)
         mid = _row_int(row, m_idx)
         m = maps.get(mid)
@@ -186,13 +184,12 @@ def _build_actor_shop_links(
     # Directed edges: handler_id -> list of (child_id, tab_name, unlock_quest)
     edges: dict[int, list[tuple[int, str, int]]] = defaultdict(list)
 
-    # TopicSelect -> Shop[0..9]
-    ts_rows = _read_csv_raw(csv_dir / "TopicSelect.csv")
-    if len(ts_rows) >= 4:
-        h = ts_rows[1]
-        name_i = h.index("Name") if "Name" in h else 1
-        shop_cols = [i for i, c in enumerate(h) if c.startswith("Shop[")]
-        for r in ts_rows[3:]:
+    # TopicSelect -> Shop0..9
+    h, ts_data = _read_table(csv_dir / "TopicSelect.csv")
+    if h:
+        name_i = find_col(h, "Name", default=1)
+        shop_cols = [i for i, c in enumerate(h) if _TOPIC_SHOP_RE.match(c)]
+        for r in ts_data:
             pid = _row_int(r, 0)
             tname = r[name_i].strip() if name_i < len(r) else ""
             for ci in shop_cols:
@@ -201,26 +198,24 @@ def _build_actor_shop_links(
                     edges[pid].append((cid, tname, 0))
 
     # PreHandler -> Target (carries UnlockQuest)
-    ph_rows = _read_csv_raw(csv_dir / "PreHandler.csv")
-    if len(ph_rows) >= 4:
-        h = ph_rows[1]
-        target_i = h.index("Target") if "Target" in h else 3
-        uq_i = h.index("UnlockQuest") if "UnlockQuest" in h else 4
-        for r in ph_rows[3:]:
+    h, ph_data = _read_table(csv_dir / "PreHandler.csv")
+    if h:
+        target_i = find_col(h, "Target", default=3)
+        uq_i = find_col(h, "UnlockQuest", default=4)
+        for r in ph_data:
             pid = _row_int(r, 0)
             cid = _row_int(r, target_i)
             uq = _row_int(r, uq_i)
             if cid > 0:
                 edges[pid].append((cid, "", uq))
 
-    # CustomTalk -> Script{Arg}[0..29] + SpecialLinks
-    ct_rows = _read_csv_raw(csv_dir / "CustomTalk.csv")
-    if len(ct_rows) >= 4:
-        h = ct_rows[1]
-        name_i = h.index("Name") if "Name" in h else 3
-        arg_cols = [i for i, c in enumerate(h) if c.startswith("Script{Arg}[")]
-        sl_i = h.index("SpecialLinks") if "SpecialLinks" in h else -1
-        for r in ct_rows[3:]:
+    # CustomTalk -> Script0..29ScriptArg + SpecialLinks
+    h, ct_data = _read_table(csv_dir / "CustomTalk.csv")
+    if h:
+        name_i = find_col(h, "Name", default=3)
+        arg_cols = [i for i, c in enumerate(h) if _CUSTOM_ARG_RE.match(c)]
+        sl_i = find_col(h, "SpecialLinks", default=-1)
+        for r in ct_data:
             pid = _row_int(r, 0)
             cname = r[name_i].strip() if name_i < len(r) else ""
             for ci in arg_cols:
@@ -234,46 +229,42 @@ def _build_actor_shop_links(
 
     # CustomTalkNestHandlers & CustomTalkSimpleNest
     for fname in ("CustomTalkNestHandlers.csv", "CustomTalkSimpleNest.csv"):
-        rows = _read_csv_raw(csv_dir / fname)
-        if len(rows) >= 4:
-            for r in rows[3:]:
-                if not r or "." not in r[0]:
-                    continue
-                pid = int(r[0].split(".")[0])
-                cid = _row_int(r, 1)
-                if cid > 0:
-                    edges[pid].append((cid, "", 0))
+        _, rows = _read_table(csv_dir / fname)
+        for r in rows:
+            if not r or "." not in r[0]:
+                continue
+            pid = int(r[0].split(".")[0])
+            cid = _row_int(r, 1)
+            if cid > 0:
+                edges[pid].append((cid, "", 0))
 
     # InclusionShop -> Category -> InclusionShopSeries -> SpecialShop
     series_to_ss: dict[int, list[int]] = defaultdict(list)
-    iss_rows = _read_csv_raw(csv_dir / "InclusionShopSeries.csv")
-    if len(iss_rows) >= 4:
-        for r in iss_rows[3:]:
-            if not r or "." not in r[0]:
-                continue
-            sid = int(r[0].split(".")[0])
-            ss = _row_int(r, 1)
-            if ss > 0:
-                series_to_ss[sid].append(ss)
+    _, iss_data = _read_table(csv_dir / "InclusionShopSeries.csv")
+    for r in iss_data:
+        if not r or "." not in r[0]:
+            continue
+        sid = int(r[0].split(".")[0])
+        ss = _row_int(r, 1)
+        if ss > 0:
+            series_to_ss[sid].append(ss)
 
     cat_info: dict[int, tuple[str, int]] = {}
-    isc_rows = _read_csv_raw(csv_dir / "InclusionShopCategory.csv")
-    if len(isc_rows) >= 4:
-        h = isc_rows[1]
-        name_i = h.index("Name") if "Name" in h else 1
-        ser_i = h.index("InclusionShopSeries") if "InclusionShopSeries" in h else 3
-        for r in isc_rows[3:]:
+    h, isc_data = _read_table(csv_dir / "InclusionShopCategory.csv")
+    if h:
+        name_i = find_col(h, "Name", default=1)
+        ser_i = find_col(h, "InclusionShopSeries", default=3)
+        for r in isc_data:
             cid = _row_int(r, 0)
             ser = _row_int(r, ser_i)
             cname = r[name_i].strip() if name_i < len(r) else ""
             if cid > 0 and ser > 0:
                 cat_info[cid] = (cname, ser)
 
-    is_rows = _read_csv_raw(csv_dir / "InclusionShop.csv")
-    if len(is_rows) >= 4:
-        h = is_rows[1]
-        cat_cols = [i for i, c in enumerate(h) if c.startswith("Category[")]
-        for r in is_rows[3:]:
+    h, is_data = _read_table(csv_dir / "InclusionShop.csv")
+    if h:
+        cat_cols = [i for i, c in enumerate(h) if _INCL_CAT_RE.match(c)]
+        for r in is_data:
             pid = _row_int(r, 0)
             for ci in cat_cols:
                 cat_id = _row_int(r, ci)
@@ -284,13 +275,12 @@ def _build_actor_shop_links(
                 for ss in series_to_ss.get(ser, ()):
                     edges[pid].append((ss, cname, 0))
 
-    # FateShop: key is ENpc ID -> SpecialShop[0..2]
+    # FateShop: key is ENpc ID -> SpecialShop0..2
     fate_npcs: dict[int, list[int]] = defaultdict(list)
-    fs_rows = _read_csv_raw(csv_dir / "FateShop.csv")
-    if len(fs_rows) >= 4:
-        h = fs_rows[1]
-        ss_cols = [i for i, c in enumerate(h) if c.startswith("SpecialShop[")]
-        for r in fs_rows[3:]:
+    h, fs_data = _read_table(csv_dir / "FateShop.csv")
+    if h:
+        ss_cols = [i for i, c in enumerate(h) if _FATE_SS_RE.match(c)]
+        for r in fs_data:
             nid = _row_int(r, 0)
             if nid <= 0:
                 continue
@@ -323,11 +313,10 @@ def _build_actor_shop_links(
                 if nstate not in visited:
                     stack.append(nstate)
 
-    eb_rows = _read_csv_raw(csv_dir / "ENpcBase.csv")
-    if len(eb_rows) >= 4:
-        h = eb_rows[1]
-        data_cols = [i for i, c in enumerate(h) if c.startswith("ENpcData[")]
-        for r in eb_rows[3:]:
+    h, eb_data = _read_table(csv_dir / "ENpcBase.csv")
+    if h:
+        data_cols = [i for i, c in enumerate(h) if _ENPC_DATA_RE.match(c)]
+        for r in eb_data:
             nid = _row_int(r, 0)
             if nid <= 0:
                 continue
@@ -336,11 +325,10 @@ def _build_actor_shop_links(
             if roots:
                 traverse("npc", nid, roots)
 
-    eobj_rows = _read_csv_raw(csv_dir / "EObj.csv")
-    if len(eobj_rows) >= 4:
-        h = eobj_rows[1]
-        data_i = h.index("Data") if "Data" in h else 10
-        for r in eobj_rows[3:]:
+    h, eobj_data = _read_table(csv_dir / "EObj.csv")
+    if h:
+        data_i = find_col(h, "Data", default=10)
+        for r in eobj_data:
             eid = _row_int(r, 0)
             val = _row_int(r, data_i)
             if eid > 0 and val >= 262144:
@@ -365,9 +353,9 @@ def build_shops(
         return None
 
     valid_items = set(raw_items)
-    price_mid = {iid: as_int(row, "Price{Mid}") for iid, row in raw_items.items()}
+    price_mid = {iid: as_int(row, "PriceMid") for iid, row in raw_items.items()}
     tomestone_map = _load_tomestone_map(csv_dir)
-    scrip_map = _load_scrip_map(csv_dir, raw_items)
+    scrip_map = _load_scrip_map(raw_items)
     actor_locs = _load_actor_locations(csv_dir)
     shop_links, has_actor_tables = _build_actor_shop_links(csv_dir)
 
@@ -422,14 +410,13 @@ def build_shops(
             if sid > 0:
                 gil_meta[sid] = (row.get("Name", "").strip(), as_int(row, "Quest"))
 
-    gsi_rows = _read_csv_raw(csv_dir / "GilShopItem.csv")
-    if len(gsi_rows) >= 4:
-        h = gsi_rows[1]
-        item_i = h.index("Item") if "Item" in h else 1
-        q0_i = h.index("Quest{Required}[0]") if "Quest{Required}[0]" in h else -1
-        q1_i = h.index("Quest{Required}[1]") if "Quest{Required}[1]" in h else -1
-        ach_i = h.index("Achievement{Required}") if "Achievement{Required}" in h else -1
-        for r in gsi_rows[3:]:
+    h, gsi_data = _read_table(csv_dir / "GilShopItem.csv")
+    if h:
+        item_i = find_col(h, "Item", default=1)
+        q0_i = find_col(h, "QuestRequired0")
+        q1_i = find_col(h, "QuestRequired1")
+        ach_i = find_col(h, "AchievementRequired")
+        for r in gsi_data:
             if not r or "." not in r[0]:
                 continue
             sid = int(r[0].split(".")[0])
@@ -456,44 +443,43 @@ def build_shops(
             })
 
     # 2. SpecialShop
-    ss_rows = _read_csv_raw(csv_dir / "SpecialShop.csv")
-    if len(ss_rows) >= 4:
-        h = ss_rows[1]
+    h, ss_data = _read_table(csv_dir / "SpecialShop.csv")
+    if h:
         col = {name: i for i, name in enumerate(h) if name}
-        name_i = col.get("Name", 1)
-        uct_i = col.get("UseCurrencyType", -1)
-        uq_i = col.get("Quest{Unlock}", -1)
+        name_i = find_col(col, "Name", default=1)
+        uct_i = find_col(col, "UseCurrencyType")
+        uq_i = find_col(col, "Quest")
 
         # Precompute per-entry column indices for speed across 1,500 shops x 60 slots.
         slot_cols = []
         for i in range(60):
-            if f"Item{{Receive}}[{i}][0]" not in col:
+            if f"Item{i}Item0" not in col:
                 break
             recvs = [
                 (
-                    col.get(f"Item{{Receive}}[{i}][{j}]", -1),
-                    col.get(f"Count{{Receive}}[{i}][{j}]", -1),
-                    col.get(f"HQ{{Receive}}[{i}][{j}]", -1),
+                    find_col(col, f"Item{i}Item{j}"),
+                    find_col(col, f"Item{i}ReceiveCount{j}"),
+                    find_col(col, f"Item{i}ReceiveHq{j}"),
                 )
                 for j in range(2)
             ]
             costs = [
                 (
-                    col.get(f"Item{{Cost}}[{i}][{j}]", -1),
-                    col.get(f"Count{{Cost}}[{i}][{j}]", -1),
-                    col.get(f"HQ{{Cost}}[{i}][{j}]", -1),
-                    col.get(f"CollectabilityRating{{Cost}}[{i}][{j}]", -1),
+                    find_col(col, f"Item{i}ItemCost{j}"),
+                    find_col(col, f"Item{i}CurrencyCost{j}"),
+                    find_col(col, f"Item{i}CostType{j}"),
+                    find_col(col, f"Item{i}CollectabilityCost{j}"),
                 )
                 for j in range(3)
             ]
             slot_cols.append((
                 recvs,
                 costs,
-                col.get(f"Quest{{Item}}[{i}]", -1),
-                col.get(f"AchievementUnlock[{i}]", -1),
+                find_col(col, f"Item{i}Quest"),
+                find_col(col, f"Item{i}AchievementUnlock"),
             ))
 
-        for r in ss_rows[3:]:
+        for r in ss_data:
             sid = _row_int(r, 0)
             if sid <= 0:
                 continue
@@ -594,13 +580,12 @@ def build_shops(
                 gc_cat_to_gc[cid] = gc
 
     gc_names = {1: "黑涡团军票兑换", 2: "双蛇党军票兑换", 3: "恒辉队军票兑换"}
-    gcsi_rows = _read_csv_raw(csv_dir / "GCScripShopItem.csv")
-    if len(gcsi_rows) >= 4:
-        h = gcsi_rows[1]
-        item_i = h.index("Item") if "Item" in h else 1
-        rank_i = h.index("Required{GrandCompanyRank}") if "Required{GrandCompanyRank}" in h else 2
-        cost_i = h.index("Cost{GCSeals}") if "Cost{GCSeals}" in h else 3
-        for r in gcsi_rows[3:]:
+    h, gcsi_data = _read_table(csv_dir / "GCScripShopItem.csv")
+    if h:
+        item_i = find_col(h, "Item", default=1)
+        rank_i = find_col(h, "RequiredGrandCompanyRank", default=2)
+        cost_i = find_col(h, "CostGCSeals", default=3)
+        for r in gcsi_data:
             if not r or "." not in r[0]:
                 continue
             cat_id = int(r[0].split(".")[0])
@@ -624,11 +609,11 @@ def build_shops(
             })
 
     # 4. FccShop (Free Company Credits)
-    fcc_rows = _read_csv_raw(csv_dir / "FccShop.csv")
-    if len(fcc_rows) >= 4:
-        h = fcc_rows[1]
-        name_i = h.index("Name") if "Name" in h else 1
-        for r in fcc_rows[3:]:
+    h, fcc_data = _read_table(csv_dir / "FccShop.csv")
+    if h:
+        col = {name: i for i, name in enumerate(h) if name}
+        name_i = find_col(col, "Name", default=1)
+        for r in fcc_data:
             sid = _row_int(r, 0)
             if sid <= 0:
                 continue
@@ -636,18 +621,18 @@ def build_shops(
                 continue
             sname = (r[name_i].strip() if name_i < len(r) else "") or "部队战绩交易"
             for i in range(10):
-                item_col = f"Item[{i}]"
-                cost_col = f"Cost[{i}]"
-                rank_col = f"FCRank{{Required}}[{i}]"
-                if item_col not in h:
+                item_i = find_col(col, f"ItemData{i}Item")
+                if item_i < 0:
                     break
-                iid = _row_int(r, h.index(item_col))
-                cost = _row_int(r, h.index(cost_col))
+                cost_i = find_col(col, f"ItemData{i}Cost")
+                rank_i = find_col(col, f"ItemData{i}FCRankRequired")
+                iid = _row_int(r, item_i)
+                cost = _row_int(r, cost_i)
                 if iid not in valid_items or cost <= 0:
                     continue
                 ensure_shop(sid, "fcc", sname)
                 req = {}
-                fcrank = _row_int(r, h.index(rank_col)) if rank_col in h else 0
+                fcrank = _row_int(r, rank_i) if rank_i >= 0 else 0
                 if fcrank > 0:
                     req["fcRank"] = fcrank
                 trades_by_shop[sid].append({
@@ -665,13 +650,12 @@ def build_shops(
             if sid > 0:
                 disp_names[sid] = row.get("ShopName", "").strip()
 
-    dsi_rows = _read_csv_raw(csv_dir / "DisposalShopItem.csv")
-    if len(dsi_rows) >= 4:
-        h = dsi_rows[1]
-        disp_i = h.index("Item{Disposed}") if "Item{Disposed}" in h else 1
-        recv_i = h.index("Item{Received}") if "Item{Received}" in h else 3
-        qty_i = h.index("Quantity{Received}") if "Quantity{Received}" in h else 5
-        for r in dsi_rows[3:]:
+    h, dsi_data = _read_table(csv_dir / "DisposalShopItem.csv")
+    if h:
+        disp_i = find_col(h, "ItemDisposed", default=1)
+        recv_i = find_col(h, "ItemReceived", default=3)
+        qty_i = find_col(h, "QuantityReceived", default=5)
+        for r in dsi_data:
             if not r or "." not in r[0]:
                 continue
             sid = int(r[0].split(".")[0])
@@ -733,16 +717,15 @@ def build_shops(
 
         # Group CollectablesShopItem rows by parent key (X in "X.Y")
         csi_by_list: dict[int, list[dict]] = defaultdict(list)
-        csi_rows = _read_csv_raw(csv_dir / "CollectablesShopItem.csv")
-        if len(csi_rows) >= 4:
-            h = csi_rows[1]
-            item_i = h.index("Item") if "Item" in h else 1
-            grp_i = h.index("CollectablesShopItemGroup") if "CollectablesShopItemGroup" in h else 2
-            lvmin_i = h.index("LevelMin") if "LevelMin" in h else 3
-            lvmax_i = h.index("LevelMax") if "LevelMax" in h else 5
-            ref_i = h.index("CollectablesShopRefine") if "CollectablesShopRefine" in h else 8
-            rew_i = h.index("CollectablesShopRewardScrip") if "CollectablesShopRewardScrip" in h else 9
-            for r in csi_rows[3:]:
+        h, csi_data = _read_table(csv_dir / "CollectablesShopItem.csv")
+        if h:
+            item_i = find_col(h, "Item", default=1)
+            grp_i = find_col(h, "CollectablesShopItemGroup", default=2)
+            lvmin_i = find_col(h, "LevelMin", default=3)
+            lvmax_i = find_col(h, "LevelMax", default=5)
+            ref_i = find_col(h, "CollectablesShopRefine", default=8)
+            rew_i = find_col(h, "CollectablesShopRewardScrip", default=9)
+            for r in csi_data:
                 if not r or "." not in r[0]:
                     continue
                 list_id = int(r[0].split(".")[0])
@@ -758,14 +741,13 @@ def build_shops(
                     "rewardId": _row_int(r, rew_i),
                 })
 
-        cs_rows = _read_csv_raw(csv_dir / "CollectablesShop.csv")
-        if len(cs_rows) >= 4:
-            h = cs_rows[1]
-            name_i = h.index("Name") if "Name" in h else 1
-            q_i = h.index("Quest") if "Quest" in h else 2
-            rt_i = h.index("RewardType") if "RewardType" in h else 3
-            list_cols = [i for i, c in enumerate(h) if c.startswith("ShopItems[")]
-            for r in cs_rows[3:]:
+        h, cs_data = _read_table(csv_dir / "CollectablesShop.csv")
+        if h:
+            name_i = find_col(h, "Name", default=1)
+            q_i = find_col(h, "Quest", default=2)
+            rt_i = find_col(h, "RewardType", default=3)
+            list_cols = [i for i, c in enumerate(h) if _COLL_ITEMS_RE.match(c)]
+            for r in cs_data:
                 sid = _row_int(r, 0)
                 if sid <= 0:
                     continue
@@ -822,28 +804,28 @@ def build_shops(
                         })
 
     # 7. AnimaWeapon5TradeItem (Crystal Sand trade with Ulan)
-    aw_rows = _read_csv_raw(csv_dir / "AnimaWeapon5TradeItem.csv")
-    if len(aw_rows) >= 4:
-        h = aw_rows[1]
-        cs_i = h.index("CrystalSand") if "CrystalSand" in h else 2
-        qty_i = h.index("Qty") if "Qty" in h else 3
-        for r in aw_rows[3:]:
+    h, aw_data = _read_table(csv_dir / "AnimaWeapon5TradeItem.csv")
+    if h:
+        col = {name: i for i, name in enumerate(h) if name}
+        cs_i = find_col(col, "CrystalSand", default=2)
+        qty_i = find_col(col, "ReceiveQuantity", default=3)
+        for r in aw_data:
             recv_id = _row_int(r, cs_i)
             recv_qty = _row_int(r, qty_i) or 1
             if recv_id not in valid_items:
                 continue
             costs = []
             for i in range(8):
-                ic = f"ItemName[{i}]"
-                qc = f"Quantity[{i}]"
-                hc = f"IsHQ[{i}]"
-                if ic not in h:
+                ci = find_col(col, f"Item{i}")
+                if ci < 0:
                     break
-                cid = _row_int(r, h.index(ic))
-                cqty = _row_int(r, h.index(qc))
+                qi = find_col(col, f"Quantity{i}")
+                hi = find_col(col, f"IsHQ{i}")
+                cid = _row_int(r, ci)
+                cqty = _row_int(r, qi)
                 if cid in valid_items and cqty > 0:
                     cobj: dict = {"itemId": cid, "qty": cqty}
-                    if hc in h and _row_bool(r, h.index(hc)):
+                    if hi >= 0 and _row_bool(r, hi):
                         cobj["hq"] = True
                     costs.append(cobj)
             if not costs:
@@ -857,8 +839,8 @@ def build_shops(
             })
 
     # 8. HWDGathererInspection (Diadem resource inspection with Flotpassant)
-    hwd_rows = _read_csv_raw(csv_dir / "HWDGathererInspection.csv")
-    if len(hwd_rows) >= 4:
+    h, hwd_data = _read_table(csv_dir / "HWDGathererInspection.csv")
+    if h:
         gi_to_item: dict[int, int] = {}
         for row in sheet(csv_dir / "GatheringItem.csv") if (csv_dir / "GatheringItem.csv").is_file() else ():
             gid = as_int(row, "#")
@@ -880,22 +862,21 @@ def build_shops(
             if rid > 0 and scrips > 0:
                 hwd_scrips[rid] = scrips
 
-        h = hwd_rows[1]
         col = {name: i for i, name in enumerate(h) if name}
-        for r in hwd_rows[3:]:
+        for r in hwd_data:
             for i in range(120):
-                req_k = f"ItemRequired[{i}]"
-                if req_k not in col:
+                req_i = find_col(col, f"HWDGathererInspectionData{i}RequiredItem")
+                if req_i < 0:
                     break
-                gi_id = _row_int(r, col[req_k])
-                fp_id = _row_int(r, col.get(f"FishParameter[{i}]", -1))
+                gi_id = _row_int(r, req_i)
+                fp_id = _row_int(r, find_col(col, f"HWDGathererInspectionData{i}FishParameter"))
                 req_item = gi_to_item.get(gi_id, 0) if gi_id > 0 else fp_to_item.get(fp_id, 0)
-                recv_item = _row_int(r, col.get(f"ItemReceived[{i}]", -1))
-                amt = _row_int(r, col.get(f"AmountRequired[{i}]", -1)) or 1
+                recv_item = _row_int(r, find_col(col, f"HWDGathererInspectionData{i}ItemReceived"))
+                amt = _row_int(r, find_col(col, f"HWDGathererInspectionData{i}AmountRequired")) or 1
                 if req_item not in valid_items or recv_item not in valid_items:
                     continue
                 receives = [{"itemId": recv_item, "qty": amt}]
-                rw_id = _row_int(r, col.get(f"Reward[1][{i}]", -1))
+                rw_id = _row_int(r, find_col(col, f"HWDGathererInspectionData{i}Reward0"))
                 scrips = hwd_scrips.get(rw_id, 0)
                 if scrips > 0 and SKYBUILDERS_SCRIP_ITEM_ID in valid_items:
                     receives.append({"itemId": SKYBUILDERS_SCRIP_ITEM_ID, "qty": scrips})
@@ -908,22 +889,21 @@ def build_shops(
                 })
 
     # 9. LotteryExchangeShop (Lockboxes / Accursed Hoard / Logos / Lost Fragments appraisal — use only)
-    lot_rows = _read_csv_raw(csv_dir / "LotteryExchangeShop.csv")
-    if len(lot_rows) >= 4:
-        h = lot_rows[1]
+    h, lot_data = _read_table(csv_dir / "LotteryExchangeShop.csv")
+    if h:
         col = {name: i for i, name in enumerate(h) if name}
-        for r in lot_rows[3:]:
+        for r in lot_data:
             sid = _row_int(r, 0)
             if sid <= 0:
                 continue
             sname = (r[1].strip() if len(r) > 1 else "") or "鉴定/交换"
             for i in range(32):
-                ic = f"ItemAccepted[{i}]"
-                ac = f"AmountAccepted[{i}]"
-                if ic not in col:
+                ic = find_col(col, f"LotteryExchangeParams{i}ItemAccepted")
+                if ic < 0:
                     break
-                iid = _row_int(r, col[ic])
-                amt = _row_int(r, col.get(ac, -1)) or 1
+                ac = find_col(col, f"LotteryExchangeParams{i}AmountAccepted")
+                iid = _row_int(r, ic)
+                amt = _row_int(r, ac) or 1
                 if iid not in valid_items:
                     continue
                 ensure_shop(sid, "lottery", sname)

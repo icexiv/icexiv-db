@@ -11,18 +11,17 @@ from scripts import db_data
 def write_sheet(path, fields, rows):
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["key"] + [str(index) for index in range(len(fields))])
         writer.writerow([name for name, _ in fields])
         writer.writerow([kind for _, kind in fields])
         writer.writerows(rows)
 
 
 def action_fields():
-    fields = [("#", "int32"), ("Type", "uint16")]
+    fields = [("#", "int32"), ("Action", "uint16")]
     for slot in range(9):
-        fields.append((f"Data[{slot}]", "uint16"))
+        fields.append((f"Data{slot}", "uint16"))
     for slot in range(9):
-        fields.append((f"Data{{HQ}}[{slot}]", "uint16"))
+        fields.append((f"DataHQ{slot}", "uint16"))
     return fields
 
 
@@ -31,15 +30,15 @@ def action_row(key, kind, data, data_hq):
 
 
 def food_fields():
-    fields = [("#", "int32"), ("EXPBonus%", "byte")]
+    fields = [("#", "int32"), ("EXPBonusPercent", "byte")]
     for slot in range(3):
         fields.extend([
-            (f"BaseParam[{slot}]", "BaseParam"),
-            (f"IsRelative[{slot}]", "bool"),
-            (f"Value[{slot}]", "sbyte"),
-            (f"Max[{slot}]", "int16"),
-            (f"Value{{HQ}}[{slot}]", "sbyte"),
-            (f"Max{{HQ}}[{slot}]", "int16"),
+            (f"BaseParam{slot}", "BaseParam"),
+            (f"IsRelative{slot}", "bool"),
+            (f"Value{slot}", "sbyte"),
+            (f"Max{slot}", "int16"),
+            (f"ValueHQ{slot}", "sbyte"),
+            (f"MaxHQ{slot}", "int16"),
         ])
     return fields
 

@@ -9,6 +9,7 @@
 # 数据库表设计
 
 - [数据库总览](database.md)
+  - [上游 CSV 实体关系](database/relationship.md)
   - [meta](database/meta.md)
   - [lookups](database/lookups.md)
   - [items](database/items.md)
@@ -23,4 +24,5 @@
   - [quest_series](database/quest_series.md)
   - [duties](database/duties.md)
   - [quest_duties](database/quest_duties.md)
+  - [quest_battles](database/quest_battles.md)
   - [item_routes](database/item_routes.md)

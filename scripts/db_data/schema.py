@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema (v4) and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v5) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 4
+DB_SCHEMA_VERSION = 5
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -173,6 +173,20 @@ CREATE TABLE quest_duties (
   PRIMARY KEY (quest_id, duty_id, role)
 ) WITHOUT ROWID;
 CREATE INDEX idx_quest_duties_duty ON quest_duties(duty_id, role, quest_id);
+
+CREATE TABLE quest_battles (
+  quest_id INTEGER NOT NULL,
+  pos INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL,
+  battle_id INTEGER NOT NULL,
+  content_id INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL DEFAULT '',
+  level_req INTEGER NOT NULL DEFAULT 0,
+  level_sync INTEGER NOT NULL DEFAULT 0,
+  time_limit INTEGER NOT NULL DEFAULT 0,
+  scene INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (quest_id, pos)
+) WITHOUT ROWID;
 
 CREATE TABLE shops (
   id INTEGER PRIMARY KEY,
@@ -646,6 +660,18 @@ class IcexivDbWriter:
             self._conn.executemany(
                 "INSERT INTO quest_duties (quest_id, duty_id, role, pos) VALUES (?, ?, ?, ?)",
                 quest_duty_rows,
+            )
+
+        quest_battle_rows = quests_doc.get("questBattles", [])
+        if quest_battle_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO quest_battles (
+                  quest_id, pos, kind, battle_id, content_id,
+                  name, level_req, level_sync, time_limit, scene
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                quest_battle_rows,
             )
 
     def write_shops(self, shops_doc: dict) -> None:

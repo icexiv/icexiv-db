@@ -46,7 +46,7 @@ class QuestSnapshotTest(unittest.TestCase):
 
     def test_source_shape(self):
         self.assertEqual(self.source["language"], "chs")
-        self.assertEqual(self.source["tailOffset"], 128)
+        self.assertEqual(self.source["tailOffset"], 0)
         self.assertGreaterEqual(self.source["count"], 5300)
         self.assertEqual(len(self.quests), self.source["count"])
         self.assertGreater(self.source["textCount"], 5000)

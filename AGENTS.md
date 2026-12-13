@@ -14,8 +14,8 @@
   - 新增或变更 `quest_links.kind`、`item_relations` 的 `direction` / `kind` / `role` / `meta_json` 结构
   - 新增、替换或修正上游 `ffxiv-datamining-cn` CSV 来源与字段映射规则（例如字段偏移、过滤条件、多态奖励分派等）
 - 必须同步更新的文件：
-  - 表总览与数据流：[`content/docs/database.md`](content/docs/database.md)
-  - 对应单表文档：[`content/docs/database/`](content/docs/database/) 下的 `meta.md`、`lookups.md`、`items.md`、`recipes.md`、`item_relations.md`、`gear_groups.md`、`quests.md`、`quest_links.md`、`quest_series.md`、`item_routes.md`
+  - 表总览与上游实体关系：[`content/docs/database.md`](content/docs/database.md)、[`content/docs/database/relationship.md`](content/docs/database/relationship.md)
+  - 对应单表文档：[`content/docs/database/`](content/docs/database/) 下对应表文件
   - 若增删表文档，同步更新 [`content/docs/SUMMARY.md`](content/docs/SUMMARY.md)
 - 改动后必须验证文档可编译并同步生成片段：
   - 运行 `python3 scripts/prepare_documents.py`（或 `bun run site:prepare`）以及 `python3 -m unittest tests/test_document_assets.py`
@@ -67,16 +67,35 @@
 
 - **改动后核验**：修改或新增日志后运行 `python3 scripts/prepare_documents.py`（或 `bun run site:prepare`）刷新编译产物；若新增了最新日期日志，同步留意 [`tests/browser/site.spec.mjs`](tests/browser/site.spec.mjs) 中针对最新日志日期与预览内容的断言。
 
-## 4. 常用开发与验证命令
+## 4. 验证与发布前门禁
 
-本仓库使用 Nix flake / `direnv` 提供 Bun、Python 3 与 Notist 工具链（无交互 shell 下可用 `direnv exec . <cmd>`）：
+本仓库使用 Nix flake / `direnv` 提供 Bun、Python 3 与 Notist 工具链（无交互 shell 下可用 `direnv exec . <cmd>`）。升级 `@icexiv/renderer`、改动前端布局/交互或向 `main` 推送部署前，按顺序通过以下门禁：
 
-```sh
-python3 -m unittest discover -s tests -p "test_*.py"
-bun run test:unit
-bun run check
-bun run site:prepare
-bun run build:domestic
-python3 scripts/check_site.py dist/domestic --domestic
-PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:browser
-```
+1. **单测与文档核验**
+   ```sh
+   python3 -m unittest discover -s tests -p "test_*.py"
+   bun run test:unit
+   python3 scripts/prepare_documents.py            # 改动数据库/文档/日志时必跑
+   python3 -m unittest tests/test_document_assets.py
+   ```
+2. **类型检查与生产构建**
+   ```sh
+   bun run check
+   GAME_ASSETS_SOURCE=prod bun run build:domestic
+   python3 scripts/check_site.py dist/domestic --domestic
+   ```
+   升级 `@icexiv/renderer` 时确认 `package.json`、`bun.lock`、`static/model-sdk/`（`bun run renderer:sync`）与 `src/client/preview-viewer.js` 的 `RENDERER_RELEASE` 版本和 SHA-256 一致。
+3. **浏览器回归测试（桌面 + 移动端）**
+   ```sh
+   PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:browser
+   ```
+4. **真实 WebGPU 测试（渲染器或 3D 预览改动必跑）**
+   无头 mock `navigator.gpu` 无法覆盖 WGSL 编译与真实帧输出；需在具备 Vulkan/GPU 的环境执行：
+   ```sh
+   PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(which chromium) bun run test:webgpu
+   ```
+   校验代表性物品（`#30690`、`#47470`、`#708`、`#6003`、`#10074`）零 `pageerror`/`console.error`/`gpu.uncapturedErrors` 且 canvas 渲染出真实非背景像素。
+5. **上线后抽检（`https://db.icexiv.top`）**
+   确认 GitHub Actions `Database website` 绿灯后，抽检 `/healthz`、当日 `/updates/YYYY-MM-DD.html`、`/model-sdk/*` 摘要一致性、真实 WebGPU 渲染与移动端 `390×844` 零横向溢出。
+
+- **部署与资产说明**：CI 由 [`.github/workflows/update-data.yml`](.github/workflows/update-data.yml) 从 `ffxiv-datamining-cn@exd-schema` 构建并发布 `icexiv.sqlite` 至 TOS `/data/*`；[`.github/workflows/documentation.yml`](.github/workflows/documentation.yml) 构建 SSR 发布包并经 [`ops/`](ops/) 原子切换部署。情感动作资产可用 `just export-actions /path/to/ffxiv` 与 `just import-actions /path/to/ffxiv` 复跑。

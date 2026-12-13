@@ -82,8 +82,8 @@ CREATE INDEX idx_shop_trades_shop ON shop_trades(shop_id, pos, id);
 
 ## 上游映射与过滤规则
 
-- **NPC / 物件图谱追踪**：从 `ENpcBase.ENpcData[0..31]`、`EObj.Data` 与 `FateShop` 出发，沿 `TopicSelect.Shop`、`PreHandler.Target`、`CustomTalk`（`Script{Arg}` / `SpecialLinks` / `CustomTalkNestHandlers` / `CustomTalkSimpleNest`）以及 `InclusionShop` → `InclusionShopCategory` → `InclusionShopSeries` 递归追踪到具体商店。存在 `ENpcBase.csv` 时，`GilShop`、`SpecialShop`、`FccShop`、`DisposalShop` 与 `CollectablesShop` 仅保留挂载到有效 NPC/物件的商店，自动过滤测试与退役商店。
-- **`SpecialShop` 货币分派**：`HQ{Cost}` 为 4 态枚举：`0` 直指物品 ID、`1` 要求 HQ 物品、`2` 按 `TomestonesItem.csv` 解析神典石、`3` 按 `Item.csv`（`FilterGroup = 29, ItemUICategory = 100`）动态映射当前巧手/大地紫票与橙票（槽位 `2/4/6/7`）。自动跳过退役占位项（`恢复药 4551 ×999`）。
+- **NPC / 物件图谱追踪**：从 `ENpcBase.ENpcData0..31`、`EObj.Data` 与 `FateShop` 出发，沿 `TopicSelect.Shop0..9`、`PreHandler.Target`、`CustomTalk`（`Script0..29ScriptArg` / `SpecialLinks` / `CustomTalkNestHandlers` / `CustomTalkSimpleNest`）以及 `InclusionShop` → `InclusionShopCategory` → `InclusionShopSeries` 递归追踪到具体商店。存在 `ENpcBase.csv` 时，`GilShop`、`SpecialShop`、`FccShop`、`DisposalShop` 与 `CollectablesShop` 仅保留挂载到有效 NPC/物件的商店，自动过滤测试与退役商店。
+- **`SpecialShop` 货币分派**：`Item*CostType*` 为 4 态枚举：`0` 直指物品 ID、`1` 要求 HQ 物品、`2` 按 `TomestonesItem.csv` 解析神典石、`3` 按 `Item.csv`（`FilterGroup = 29, ItemUICategory = 100`）动态映射当前巧手/大地紫票与橙票（槽位 `2/4/6/7`）。自动跳过退役占位项（`恢复药 4551 ×999`）。
 - **军票与工票**：`GCShop` / `GCScripShopCategory` 按大国防联军 `1/2/3` 分别映射到黑涡/双蛇/恒辉军票（`20`/`21`/`22`）；`CollectablesShop` 依据 `RewardType`（`1` 票据 / `2` 物品）分别关联 `CollectablesShopRewardScrip` 或 `CollectablesShopRewardItem` 与 `CollectablesShopRefine` 三档收藏价值。
 - **脚本驱动交易**：`AnimaWeapon5TradeItem` 归入虚拟商店 `0x7F000001`（绑定 NPC `1017108` 乌兰）；`HWDGathererInspection` 通过 `GatheringItem.csv` / `FishParameter.csv` 还原采集/钓鱼原物品并附带 `HWDGathererInspectionReward.Scrips` 对应天穹街振兴票（`28063`），归入虚拟商店 `0x7F000002`（绑定 NPC `1031693` 弗洛帕桑）。
 

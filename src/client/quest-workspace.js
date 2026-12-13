@@ -29,6 +29,7 @@ const DUTY_TYPE_COLORS = {
   2: '#2563eb',  // 迷宫挑战
   4: '#c2410c',  // 讨伐歼灭战
   5: '#7c3aed',  // 大型任务
+  7: '#0f766e',  // 单人任务
   21: '#b45309', // 深层迷宫
   28: '#be123c', // 绝境战
 };
@@ -82,6 +83,7 @@ function start() {
   const placeSelect = document.querySelector('#qw-place');
   const lvlMinInput = document.querySelector('#qw-lvl-min');
   const lvlMaxInput = document.querySelector('#qw-lvl-max');
+  const soloOnlyBtn = document.querySelector('#qw-solo-only');
   const resetBtn = document.querySelector('#qw-reset-filters');
   const layersWrap = document.querySelector('#qw-layers');
   const hitCountEl = document.querySelector('#qw-hit-count');
@@ -97,6 +99,8 @@ function start() {
   const pagerTop = document.querySelector('#qw-table-pager-top');
   const pagerBottom = document.querySelector('#qw-table-pager-bottom');
   const inspector = document.querySelector('#qw-inspector');
+  const sheetHandle = document.querySelector('#qwi-sheet-handle');
+  const locateHeadBtn = document.querySelector('#qwi-locate-head');
   const expandBtn = document.querySelector('#qwi-expand');
   const expandLabel = document.querySelector('#qwi-expand-label');
   const copyLinkBtn = document.querySelector('#qwi-copy-link');
@@ -108,12 +112,18 @@ function start() {
 
   function setInspectorExpanded(expanded) {
     inspectorExpanded = Boolean(expanded && !inspector.hidden);
+    inspector.classList.remove('is-dragging');
+    inspector.style.height = '';
+    inspector.style.transform = '';
     inspector.classList.toggle('is-expanded', inspectorExpanded);
     if (expandBtn) {
       expandBtn.setAttribute('aria-expanded', String(inspectorExpanded));
-      expandBtn.title = inspectorExpanded ? '缩小回到右侧' : '放大展开阅读';
+      expandBtn.title = inspectorExpanded
+        ? (isSheetViewport() ? '收起回半屏' : '缩小回到右侧')
+        : '放大展开阅读';
     }
     if (expandLabel) expandLabel.textContent = inspectorExpanded ? '缩小' : '放大';
+    if (sheetHandle) sheetHandle.setAttribute('aria-expanded', String(inspectorExpanded));
   }
 
   const ctx = canvas.getContext('2d');
@@ -134,7 +144,7 @@ function start() {
   shell.hidden = false;
 
   const isNarrowViewport = () => window.matchMedia('(max-width: 48rem)').matches;
-  const isSheetViewport = () => window.matchMedia('(max-width: 52rem)').matches;
+  const isSheetViewport = () => isNarrowViewport();
 
   function setFilterPanelOpen(open, { resize = true } = {}) {
     if (!filterPanel || !filterToggleBtn) return;
@@ -155,7 +165,7 @@ function start() {
     if (isNarrowViewport() && !hasUrlFilter) {
       setFilterPanelOpen(false, { resize: false });
     }
-    if (isSheetViewport() && legendBox && legendToggle) {
+    if (window.matchMedia('(max-width: 58rem)').matches && legendBox && legendToggle) {
       legendBox.classList.add('is-collapsed');
       legendToggle.textContent = '+';
       legendToggle.setAttribute('aria-expanded', 'false');
@@ -192,6 +202,7 @@ function start() {
     place: '',
     lvlMin: '',
     lvlMax: '',
+    soloOnly: false,
     sort: 'story',
     page: 1,
     activeSections: new Set(),
@@ -199,6 +210,7 @@ function start() {
     showCross: true,
     showLabels: true,
     showDuties: true,
+    showSolo: true,
     inspectorTab: 'overview',
   };
 
@@ -246,7 +258,7 @@ function start() {
     if (explicitMode === 'atlas' || explicitMode === 'table') {
       state.mode = explicitMode;
     } else {
-      state.mode = window.innerWidth >= 832 ? 'atlas' : 'table';
+      state.mode = isNarrowViewport() ? 'table' : 'atlas';
     }
     state.query = params.get('q') || '';
     state.expansion = params.get('exp') || '';
@@ -254,6 +266,8 @@ function start() {
     state.place = params.get('place') || '';
     state.lvlMin = params.get('lvlMin') || '';
     state.lvlMax = params.get('lvlMax') || '';
+    state.soloOnly = params.get('soloOnly') === '1';
+    if (soloOnlyBtn) soloOnlyBtn.setAttribute('aria-pressed', String(state.soloOnly));
     const sort = params.get('sort') || 'story';
     state.sort = ['story', 'level', '-level', 'name', 'id'].includes(sort) ? sort : 'story';
     const page = Number(params.get('page') || 1);
@@ -272,6 +286,9 @@ function start() {
     state.showDuties = params.get('duties') !== '0';
     const showDutiesCheckbox = document.querySelector('#qw-show-duties');
     if (showDutiesCheckbox) showDutiesCheckbox.checked = state.showDuties;
+    state.showSolo = params.get('solo') !== '0';
+    const showSoloCheckbox = document.querySelector('#qw-show-solo');
+    if (showSoloCheckbox) showSoloCheckbox.checked = state.showSolo;
 
     const initialQuest = Number(params.get('quest') || params.get('focus') || 0);
     const initialDuty = Number(params.get('duty') || 0);
@@ -284,7 +301,7 @@ function start() {
   function syncUrl({ push = false, historyState = undefined } = {}) {
     const url = new URL(location.href);
     const set = (k, v) => (v ? url.searchParams.set(k, v) : url.searchParams.delete(k));
-    const defaultMode = window.innerWidth >= 832 ? 'atlas' : 'table';
+    const defaultMode = isNarrowViewport() ? 'table' : 'atlas';
     set('mode', state.mode !== defaultMode ? state.mode : '');
     set('q', state.query.trim());
     set('exp', state.expansion);
@@ -292,11 +309,13 @@ function start() {
     set('place', state.place);
     set('lvlMin', state.lvlMin);
     set('lvlMax', state.lvlMax);
+    set('soloOnly', state.soloOnly ? '1' : '');
     set('sort', state.sort !== 'story' ? state.sort : '');
     set('page', state.mode === 'table' && state.page > 1 ? String(state.page) : '');
     const allActive = state.activeSections.size === sections.length;
     set('view', allActive ? '' : [...state.activeSections].join(','));
     set('duties', state.showDuties ? '' : '0');
+    set('solo', state.showSolo ? '' : '0');
     set('quest', selected ? String(selected.id) : '');
     set('duty', selectedDuty ? String(selectedDuty.id) : '');
     url.searchParams.delete('focus');
@@ -446,6 +465,9 @@ function start() {
         eventIcon: row[14] ?? 0,
         structIn: row[15] ?? 0,
         structOut: row[16] ?? 0,
+        soloBattleCount: Number(row[17] || 0),
+        soloBattleLabel: String(row[18] || ''),
+        hasSoloBattle: Number(row[17] || 0) > 0,
         storyIdx: extra.storyIdx,
         gil: extra.gil,
         expReward: extra.expReward,
@@ -481,6 +503,7 @@ function start() {
         name: String(row[1]),
         typeName: String(row[2] || '副本'),
         contentType,
+        isSolo: contentType === 7,
         color: dutyColor(contentType),
         levelReq: Number(row[4] || 0),
         ilvlReq: Number(row[5] || 0),
@@ -493,6 +516,8 @@ function start() {
         y: Number(row[9]),
         image: Number(row[10] || 0),
         memberNames: Array.isArray(row[11]) ? row[11] : [],
+        levelSync: Number(row[12] || 0),
+        timeLimit: Number(row[13] || 0),
         visible: true,
         labelSide: 'left',
         edges: [],
@@ -522,6 +547,10 @@ function start() {
       duties: dutyRows,
       dutyEdges: dutyEdgeRows,
     };
+  }
+
+  function isDutyEnabled(d) {
+    return d?.isSolo ? state.showSolo : state.showDuties;
   }
 
   function buildIndexes() {
@@ -554,8 +583,10 @@ function start() {
     for (const list of allNextById.values()) list.sort((a, b) => a.kind - b.kind || byPos(a, b));
 
     for (const node of nodes) {
-      node.searchText = [node.name, String(node.id), node.group.name, node.category, node.genre, node.expansion, node.place]
-        .join(' ').toLowerCase();
+      node.searchText = [
+        node.name, String(node.id), node.soloBattleLabel,
+        node.group.name, node.category, node.genre, node.expansion, node.place,
+      ].join(' ').toLowerCase();
       node.structPrev = structPrevById.get(node.id);
       node.structNext = structNextById.get(node.id);
       node.previous = allPrevById.get(node.id);
@@ -1017,8 +1048,8 @@ function start() {
     const layoutChanged = recomputeCompactLayout();
 
     // Node-level attribute filter (dimming in Atlas; structural exp/section filters compact instead!)
-    hasNodeFilter = Boolean(q || cat !== null || genre !== null || place !== null || lo !== null || hi !== null);
-    const activeControlCount = [q, exp !== null, cat !== null || genre !== null, place !== null, lo !== null || hi !== null].filter(Boolean).length;
+    hasNodeFilter = Boolean(q || cat !== null || genre !== null || place !== null || lo !== null || hi !== null || state.soloOnly);
+    const activeControlCount = [q, exp !== null, cat !== null || genre !== null, place !== null, lo !== null || hi !== null, state.soloOnly].filter(Boolean).length;
     if (filterBadge) {
       filterBadge.hidden = activeControlCount === 0;
       filterBadge.textContent = String(activeControlCount);
@@ -1037,6 +1068,7 @@ function start() {
       if (place !== null && n.placeId !== place) continue;
       if (lo !== null && n.level < lo) continue;
       if (hi !== null && n.level > hi) continue;
+      if (state.soloOnly && !n.hasSoloBattle) continue;
       if (q && !n.searchText.includes(q)) continue;
       filteredNodes.push(n);
       filteredIds.add(n.id);
@@ -1159,7 +1191,7 @@ function start() {
     }
     const matchedDuties = duties
       .filter(d => d.searchText.includes(q))
-      .sort((a, b) => resultScore(a, q) - resultScore(b, q) || collator.compare(a.name, b.name))
+      .sort((a, b) => resultScore(a, q) - resultScore(b, q) || (a.isSolo ? 1 : 0) - (b.isSolo ? 1 : 0) || collator.compare(a.name, b.name))
       .slice(0, 4)
       .map(d => ({ kind: 'duty', item: d, score: resultScore(d, q) }));
     const matchedQuests = [...filteredNodes]
@@ -1168,7 +1200,7 @@ function start() {
       .map(n => ({ kind: 'quest', item: n, score: resultScore(n, q) }));
 
     const combined = [...matchedDuties, ...matchedQuests]
-      .sort((a, b) => a.score - b.score || (a.kind === 'duty' ? -1 : 1))
+      .sort((a, b) => a.score - b.score || (a.kind === 'duty' && !a.item.isSolo ? -1 : b.kind === 'duty' && !b.item.isSolo ? 1 : 0))
       .slice(0, 8);
     if (!combined.length) {
       searchResults.append(el('p', '当前筛选下没有匹配的任务或副本。', 'qw-search-empty'));
@@ -1188,12 +1220,25 @@ function start() {
       if (cand.kind === 'duty') {
         const d = cand.item;
         const title = el('strong');
-        title.append(el('span', '副本', 'qw-search-duty-tag'), document.createTextNode(d.name));
-        text.append(title, el('small', `${d.typeName} · ${d.expansion} · ${d.edges.length} 条关联任务`));
+        title.append(
+          el('span', d.isSolo ? '单人' : '副本', d.isSolo ? 'qw-search-duty-tag is-solo' : 'qw-search-duty-tag'),
+          document.createTextNode(d.name),
+        );
+        const sub = d.isSolo
+          ? `${d.typeName} · ${d.expansion}${d.unlockClearQuests[0] ? ` · ${d.unlockClearQuests[0].name}` : ''}`
+          : `${d.typeName} · ${d.expansion} · ${d.edges.length} 条关联任务`;
+        text.append(title, el('small', sub));
         btn.append(text, el('span', d.levelReq ? `Lv.${d.levelReq}` : '', 'qw-search-result-level'));
       } else {
         const node = cand.item;
-        text.append(el('strong', node.name), el('small', `#${node.id} · ${node.section.name} · ${node.group.name}`));
+        const title = el('strong');
+        title.append(document.createTextNode(node.name));
+        if (node.hasSoloBattle) {
+          title.append(el('span', node.soloBattleCount > 1 ? `单人战×${node.soloBattleCount}` : '单人战', 'qw-search-solo-tag'));
+        }
+        const subParts = [`#${node.id}`, node.section.name, node.group.name];
+        if (node.soloBattleLabel) subParts.push(`单人任务：${node.soloBattleLabel}`);
+        text.append(title, el('small', subParts.join(' · ')));
         btn.append(text, el('span', `Lv.${node.level}`, 'qw-search-result-level'));
       }
       btn.addEventListener('mousedown', event => event.preventDefault());
@@ -1226,12 +1271,14 @@ function start() {
     state.place = '';
     state.lvlMin = '';
     state.lvlMax = '';
+    state.soloOnly = false;
     state.page = 1;
     state.activeSections = new Set(sections.map(s => s.key));
     searchInput.value = '';
     placeSelect.value = '';
     lvlMinInput.value = '';
     lvlMaxInput.value = '';
+    if (soloOnlyBtn) soloOnlyBtn.setAttribute('aria-pressed', 'false');
     syncExpChips();
     syncLayerChips();
     rebuildCategoryOptions();
@@ -1353,6 +1400,13 @@ function start() {
         event.preventDefault();
       });
       titleWrap.append(dot, link);
+      if (node.hasSoloBattle) {
+        titleWrap.append(el(
+          'span',
+          node.soloBattleCount > 1 ? `单人战×${node.soloBattleCount}` : '单人战',
+          'qw-row-topo is-solo',
+        ));
+      }
       if (node.isSplit) titleWrap.append(el('span', `分叉·${node.structOut}`, 'qw-row-topo is-split'));
       if (node.isMerge) titleWrap.append(el('span', node.isOrMerge ? 'OR汇合' : '汇合', 'qw-row-topo is-merge'));
       tdName.append(titleWrap);
@@ -1478,6 +1532,7 @@ function start() {
       }
       if (showAtlas) {
         if (focusAtlas) focusNode(node, strongFocus);
+        else ensureVisibleAboveSheet(node.x, node.y);
         scheduleRender();
       }
     }
@@ -1491,7 +1546,13 @@ function start() {
 
   function selectDuty(duty, { focusAtlas = false, strongFocus = false, sync = true, recordHistory = true, replaceHistory = false } = {}) {
     if (!duty) return;
-    if (!state.showDuties) {
+    if (duty.isSolo) {
+      if (!state.showSolo) {
+        state.showSolo = true;
+        const cb = document.querySelector('#qw-show-solo');
+        if (cb) cb.checked = true;
+      }
+    } else if (!state.showDuties) {
       state.showDuties = true;
       const cb = document.querySelector('#qw-show-duties');
       if (cb) cb.checked = true;
@@ -1521,6 +1582,7 @@ function start() {
       focusDuty(duty, strongFocus);
     } else {
       if (focusAtlas) focusDuty(duty, strongFocus);
+      else ensureVisibleAboveSheet(duty.x, duty.y);
       scheduleRender();
     }
     if (recordHistory) {
@@ -1541,28 +1603,22 @@ function start() {
     secEl.textContent = duty.typeName || '副本';
     secEl.style.setProperty('--inspector-color', duty.color);
     document.querySelector('#qwi-title').textContent = duty.name;
-    const metaParts = [`#${duty.id}`];
+    const metaParts = duty.isSolo ? [] : [`#${duty.id}`];
     if (duty.levelReq) metaParts.push(`Lv. ${duty.levelReq}`);
+    if (duty.levelSync && duty.levelSync !== duty.levelReq) metaParts.push(`同步 Lv. ${duty.levelSync}`);
     if (duty.ilvlReq) metaParts.push(`装等 ${duty.ilvlReq}`);
+    if (duty.timeLimit) metaParts.push(`限时 ${duty.timeLimit} 分钟`);
     metaParts.push(duty.expansion);
     document.querySelector('#qwi-meta').textContent = metaParts.join(' · ');
 
     const badges = document.querySelector('#qwi-badges');
     badges.replaceChildren();
-    if (duty.unlockClearQuests.length) badges.append(el('span', `开启并通关 · ${duty.unlockClearQuests.length}`, 'qw-badge'));
-    if (duty.unlockQuests.length) badges.append(el('span', `完成解锁 · ${duty.unlockQuests.length}`, 'qw-badge'));
-    if (duty.requireQuests.length) badges.append(el('span', `前置要求 · ${duty.requireQuests.length}`, 'qw-badge'));
-
-    const bannerWrap = document.querySelector('#qwi-banner-wrap');
-    const bannerImg = document.querySelector('#qwi-banner');
-    if (iconBase && duty.image > 0) {
-      bannerImg.onerror = () => { bannerWrap.hidden = true; };
-      bannerImg.alt = `${duty.name} 副本插画`;
-      bannerImg.src = `${iconBase}/${duty.image}.webp`;
-      bannerWrap.hidden = false;
+    if (duty.isSolo) {
+      badges.append(el('span', duty.memberNames.length > 1 ? `单人任务 · ${duty.memberNames.length} 场` : '单人任务', 'qw-badge is-solo'));
     } else {
-      bannerWrap.hidden = true;
-      bannerImg.removeAttribute('src');
+      if (duty.unlockClearQuests.length) badges.append(el('span', `开启并通关 · ${duty.unlockClearQuests.length}`, 'qw-badge'));
+      if (duty.unlockQuests.length) badges.append(el('span', `完成解锁 · ${duty.unlockQuests.length}`, 'qw-badge'));
+      if (duty.requireQuests.length) badges.append(el('span', `前置要求 · ${duty.requireQuests.length}`, 'qw-badge'));
     }
 
     const dutyBody = document.querySelector('#qwi-duty-body');
@@ -1570,12 +1626,24 @@ function start() {
     dutyBody.replaceChildren();
     dutyBody.scrollTop = 0;
 
+    if (iconBase && duty.image > 0) {
+      const bWrap = el('div', null, 'qw-inspector-banner');
+      const bImg = document.createElement('img');
+      bImg.alt = `${duty.name} 副本插画`;
+      bImg.onerror = () => { bWrap.hidden = true; };
+      bImg.src = `${iconBase}/${duty.image}.webp`;
+      bWrap.append(bImg);
+      dutyBody.append(bWrap);
+    }
+
     const facts = el('div', null, 'qw-facts');
     const factRows = [
       ['副本类型', duty.typeName],
       ['资料片', duty.expansion],
       ...(duty.levelReq ? [['参与等级', `Lv. ${duty.levelReq}`]] : []),
+      ...(duty.levelSync ? [['等级同步', `Lv. ${duty.levelSync}`]] : []),
       ...(duty.ilvlReq ? [['品级要求', `装等 ${duty.ilvlReq}`]] : []),
+      ...(duty.timeLimit ? [['战斗限时', `${duty.timeLimit} 分钟`]] : []),
       ...(duty.group ? [['所属脉络', duty.group.name]] : []),
     ];
     for (const [label, value] of factRows) {
@@ -1611,7 +1679,7 @@ function start() {
       dutyBody.append(sec);
     };
 
-    addQuestSection('接取开启并需通关完成的任务', duty.unlockClearQuests);
+    addQuestSection(duty.isSolo ? '所属任务' : '接取开启并需通关完成的任务', duty.unlockClearQuests);
     addQuestSection('完成即可解锁此副本的任务', duty.unlockQuests);
     addQuestSection('以此副本为前置通关条件的任务', duty.requireQuests);
 
@@ -1641,7 +1709,9 @@ function start() {
   function renderInspectorBase(node) {
     inspector.hidden = false;
     document.querySelector('#qwi-tabs').hidden = false;
-    document.querySelector('#qwi-quest-body').hidden = false;
+    const questBody = document.querySelector('#qwi-quest-body');
+    questBody.hidden = false;
+    questBody.scrollTop = 0;
     document.querySelector('#qwi-duty-body').hidden = true;
     const secEl = document.querySelector('#qwi-section');
     secEl.textContent = node.section.name;
@@ -1651,6 +1721,14 @@ function start() {
 
     const badges = document.querySelector('#qwi-badges');
     badges.replaceChildren();
+    if (node.hasSoloBattle) {
+      const soloBadgeText = node.soloBattleLabel
+        ? `单人任务 · ${node.soloBattleLabel}`
+        : node.soloBattleCount > 1
+          ? `单人任务 · ${node.soloBattleCount} 场`
+          : '单人任务';
+      badges.append(el('span', soloBadgeText, 'qw-badge is-solo'));
+    }
     if (node.isSplit) badges.append(el('span', `分叉 · ${node.structOut} 条分支`, 'qw-badge is-split'));
     if (node.isMerge) {
       badges.append(el(
@@ -1668,7 +1746,14 @@ function start() {
     seriesWrap.replaceChildren();
     const hasStructNav = node.structPrev.length > 0 || node.structNext.length > 0;
     const head = el('div', null, 'qw-series-head');
-    head.append(el('span', node.group.name), el('span', `${node.group.count} 个任务`));
+    const headMeta = el('span', null, 'qw-series-head-meta');
+    headMeta.append(el('span', `${node.group.count} 个任务`));
+    if (node.seriesHref) {
+      const inlineLink = el('a', '完整系列 →', 'qw-series-inline-link');
+      inlineLink.href = node.seriesHref;
+      headMeta.append(inlineLink);
+    }
+    head.append(el('span', node.group.name), headMeta);
     if (node.group.hasDag && hasStructNav) {
       const stepper = el('div', null, 'qw-series-stepper');
       const prevNode = node.structPrev[0]?.node || null;
@@ -1727,6 +1812,8 @@ function start() {
       document.querySelector('#qwi-banner-wrap').hidden = true;
       document.querySelector('#qwi-todos-wrap').hidden = true;
       document.querySelector('#qwi-duties-wrap').hidden = true;
+      const soloWrap = document.querySelector('#qwi-solo-wrap');
+      if (soloWrap) soloWrap.hidden = true;
       document.querySelector('#qwi-turnins-wrap').hidden = true;
       document.querySelector('#qwi-rewards').replaceChildren(el('p', '正在读取目标、奖励与 NPC 详情…', 'qw-loading-note'));
       document.querySelector('#qwi-steps').replaceChildren(el('p', '正在读取任务流程…', 'qw-loading-note'));
@@ -1913,7 +2000,7 @@ function start() {
     dutiesEl.replaceChildren();
     const dutyList = detail.duties?.length
       ? detail.duties
-      : (node.dutyEdges || []).map(de => ({
+      : (node.dutyEdges || []).filter(de => !de.duty.isSolo).map(de => ({
           id: de.duty.id,
           name: de.duty.name,
           contentType: de.duty.contentType,
@@ -1949,6 +2036,47 @@ function start() {
       }
     } else {
       dutiesWrap.hidden = true;
+    }
+
+    // Built-in Solo Quest Battles (displayed inline in Quest Inspector)
+    const soloWrap = document.querySelector('#qwi-solo-wrap');
+    const soloEl = document.querySelector('#qwi-solo');
+    if (soloWrap && soloEl) {
+      soloEl.replaceChildren();
+      const soloList = detail.soloBattles?.length ? detail.soloBattles : [];
+      if (soloList.length) {
+        soloWrap.hidden = false;
+        soloList.forEach((b, idx) => {
+          const card = el('div', null, 'qw-solo-card');
+          card.style.setProperty('--solo-color', node.section.color);
+          const icon = el('span', null, 'qw-solo-card-icon');
+          icon.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 10.5 10.5 1.5M8 1.5h2.5V4M3 6.5 5.5 9"/><path d="M10.5 10.5 1.5 1.5M4 1.5H1.5V4M9 6.5 6.5 9" opacity=".72"/></svg>';
+          const main = el('span', null, 'qw-solo-card-main');
+          const baseName = b.name || node.name;
+          const displayName = soloList.length > 1 && (!b.name || b.name === node.name)
+            ? `${baseName}（第 ${b.scene || (idx + 1)} 场）`
+            : baseName;
+          main.append(el('strong', displayName));
+          const subParts = [];
+          if (b.levelReq > 0 && b.levelSync > 0 && b.levelReq !== b.levelSync) {
+            subParts.push(`Lv.${b.levelReq}（同步 Lv.${b.levelSync}）`);
+          } else if (b.levelSync > 0) {
+            subParts.push(`等级同步 Lv.${b.levelSync}`);
+          } else if (b.levelReq > 0) {
+            subParts.push(`Lv.${b.levelReq}`);
+          }
+          if (b.timeLimit > 0) subParts.push(`限时 ${b.timeLimit} 分钟`);
+          if (subParts.length) main.append(el('small', subParts.join(' · ')));
+          card.append(
+            icon,
+            main,
+            el('span', b.kind === 'instance' ? '任务战斗' : '单人剧情战', 'qw-solo-card-tag'),
+          );
+          soloEl.append(card);
+        });
+      } else {
+        soloWrap.hidden = true;
+      }
     }
 
     // Turn-ins
@@ -2116,6 +2244,7 @@ function start() {
 
     highlightedNodeIds.add(focus.id);
     for (const de of focus.dutyEdges || []) {
+      if (!isDutyEnabled(de.duty)) continue;
       highlightedDutyIds.add(de.duty.id);
       highlightedDutyEdgeSet.add(de);
     }
@@ -2325,6 +2454,20 @@ function start() {
   function focusDuty(duty, strong = false) {
     const scale = strong ? Math.max(camera.scale, 1.25) : Math.max(camera.scale, 0.95);
     centerWorldInOpenCanvas(duty.x, duty.y, scale, true);
+  }
+
+  function ensureVisibleAboveSheet(worldX, worldY) {
+    if (!canvasReady || !isSheetViewport() || inspector.hidden || inspectorExpanded || state.mode !== 'atlas') return;
+    const sheetH = inspector.offsetHeight || Math.min(viewport.height * 0.58, 480);
+    const topSafe = 46;
+    const bottomSafe = Math.max(topSafe + 28, viewport.height - sheetH - 34);
+    const sy = worldToScreen(worldX, worldY).y;
+    if (sy >= topSafe && sy <= bottomSafe) return;
+    const targetScreenY = sy > bottomSafe
+      ? Math.max(topSafe + 14, (topSafe + bottomSafe) / 2)
+      : topSafe + 24;
+    const nextY = camera.y + (sy - targetScreenY) / camera.scale;
+    animateCamera({ x: camera.x, y: nextY, scale: camera.scale }, 260);
   }
 
   function focusFilteredMatches() {
@@ -2645,6 +2788,7 @@ function start() {
   function drawNodes() {
     const focus = hovered || selected || hoveredDuty || selectedDuty;
     const precisionFilter = hasNodeFilter && filteredNodes.length > 0 && filteredNodes.length <= 25;
+    const showZoomedOutSoloTick = !state.showLabels || camera.scale < 0.56;
     for (const node of nodes) {
       if (!node.visible || !inViewport(node)) continue;
       const point = worldToScreen(node.x, node.y);
@@ -2654,8 +2798,10 @@ function start() {
       const isDimmedByFilter = hasNodeFilter && !filteredIds.has(node.id) && !isSelected && !isHovered;
       const isPrecisionHit = precisionFilter && filteredIds.has(node.id);
       const isHi = focus && highlightedNodeIds.has(node.id);
+      const isSoloQuest = state.showSolo && node.hasSoloBattle;
       const color = isDimmedByFilter ? '#c4c4c4' : node.section.color;
-      const baseR = camera.scale < 0.22 ? 2.2 : camera.scale < 0.55 ? 3.2 : 4.3;
+      const baseR = (camera.scale < 0.22 ? 2.2 : camera.scale < 0.55 ? 3.2 : 4.3)
+        + (isSoloQuest && !node.isSplit && !node.isMerge ? 0.35 : 0);
       const r = isSelected ? 6.4 : isHovered ? 5.5 : isPrecisionHit ? Math.max(baseR + 0.8, 4.4) : isHi ? Math.max(baseR + 0.7, 4.2) : baseR;
 
       ctx.globalAlpha = alpha;
@@ -2708,6 +2854,19 @@ function start() {
         if (camera.scale > 0.55) ctx.stroke();
       }
 
+      // Option A zoomed-out subtle tick: keeps quest identity intact without overflowing compact cards
+      if (isSoloQuest && showZoomedOutSoloTick && !isSelected && !isHovered) {
+        const tickStart = point.x + (node.isMerge ? r + 3.6 : r + 1.8);
+        const tickLen = camera.scale < 0.22 ? 2.6 : 3.8;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = camera.scale < 0.22 ? 1.2 : 1.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(tickStart, point.y);
+        ctx.lineTo(tickStart + tickLen, point.y);
+        ctx.stroke();
+      }
+
       if (isSelected || isHovered || isPrecisionHit) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#171717';
@@ -2718,6 +2877,36 @@ function start() {
       }
       ctx.globalAlpha = 1;
     }
+  }
+
+  function drawSoloSwordIcon(x, y, size, color) {
+    const s = size / 10;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.15, 1.3 * s);
+    ctx.beginPath();
+    ctx.moveTo(1.2 * s, 8.8 * s);
+    ctx.lineTo(8.8 * s, 1.2 * s);
+    ctx.moveTo(6.8 * s, 1.2 * s);
+    ctx.lineTo(8.8 * s, 1.2 * s);
+    ctx.lineTo(8.8 * s, 3.2 * s);
+    ctx.moveTo(2.4 * s, 5.4 * s);
+    ctx.lineTo(4.6 * s, 7.6 * s);
+    ctx.stroke();
+    ctx.globalAlpha *= 0.72;
+    ctx.beginPath();
+    ctx.moveTo(8.8 * s, 8.8 * s);
+    ctx.lineTo(1.2 * s, 1.2 * s);
+    ctx.moveTo(3.2 * s, 1.2 * s);
+    ctx.lineTo(1.2 * s, 1.2 * s);
+    ctx.lineTo(1.2 * s, 3.2 * s);
+    ctx.moveTo(7.6 * s, 5.4 * s);
+    ctx.lineTo(5.4 * s, 7.6 * s);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function truncateText(text, maxWidth) {
@@ -2825,9 +3014,9 @@ function start() {
       const p = worldToScreen(node.x, node.y);
       addDot(`q:${node.id}`, p.x, p.y);
     }
-    if (state.showDuties) {
+    if (state.showDuties || state.showSolo) {
       for (const d of duties) {
-        if (!d.visible || !inViewport(d, 240)) continue;
+        if (!d.visible || !isDutyEnabled(d) || !inViewport(d, 240)) continue;
         const p = worldToScreen(d.x, d.y);
         addDot(`d:${d.id}`, p.x, p.y);
       }
@@ -2955,17 +3144,23 @@ function start() {
     };
 
     // 3. Draw focused/highlighted duty pills first so active context never gets crowded out.
-    if (state.showDuties && duties.length) {
+    if ((state.showDuties || state.showSolo) && duties.length) {
       const dutyCandidates = duties
-        .filter(d => d.visible && inViewport(d, 220) && (camera.scale >= 0.56 || highlightedDutyIds.has(d.id) || d.id === selectedDuty?.id || d.id === hoveredDuty?.id))
+        .filter(d => d.visible && isDutyEnabled(d) && inViewport(d, 220) && (
+          (d.isSolo ? camera.scale >= 0.72 : camera.scale >= 0.56)
+          || highlightedDutyIds.has(d.id)
+          || d.id === selectedDuty?.id
+          || d.id === hoveredDuty?.id
+        ))
         .sort((a, b) => {
-          const pri = d => (d.id === selectedDuty?.id ? 4 : d.id === hoveredDuty?.id ? 3 : highlightedDutyIds.has(d.id) ? 2 : 0);
+          const pri = d => (d.id === selectedDuty?.id ? 4 : d.id === hoveredDuty?.id ? 3 : highlightedDutyIds.has(d.id) ? 2 : d.isSolo ? -1 : 0);
           return pri(b) - pri(a) || a.rawY - b.rawY || a.rawX - b.rawX;
         });
       for (const d of dutyCandidates) {
         const isFocusDuty = d.id === selectedDuty?.id || d.id === hoveredDuty?.id;
         const isHi = highlightedDutyIds.has(d.id);
         if (anyFocus && !isFocusDuty && !isHi) continue;
+        if (hasNodeFilter && !isFocusDuty && !isHi && !d.edges.some(e => filteredIds.has(e.quest.id))) continue;
         renderDutyPill(d, isFocusDuty);
       }
     }
@@ -2978,14 +3173,18 @@ function start() {
       && (!focus || highlightedNodeIds.has(node.id) || (focus.group && node.group.index === focus.group.index) || (hasNodeFilter && filteredIds.has(node.id)))
       && (!hasNodeFilter || filteredIds.has(node.id) || node.id === selected?.id || node.id === hovered?.id));
 
-    ctx.font = '500 11px Inter, "PingFang SC", "Microsoft YaHei", sans-serif';
+    const normalLabelFont = '500 11px Inter, "PingFang SC", "Microsoft YaHei", sans-serif';
+    const soloLabelFont = '600 11px Inter, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = normalLabelFont;
     ctx.textBaseline = 'middle';
     const height = clamp(Math.round(13 + camera.scale * 4), 15, 18);
     const denseVertical = 20 * camera.scale < height + 0.5;
 
     visible.sort((a, b) => {
       const pri = n => (n.id === selected?.id ? 6 : n.id === hovered?.id ? 5
-        : (hasNodeFilter && filteredIds.has(n.id)) ? 4 : (n.isSplit || n.isMerge) ? 3
+        : (hasNodeFilter && filteredIds.has(n.id)) ? 4
+        : (n.isSplit || n.isMerge) ? 3
+        : (state.showSolo && n.hasSoloBattle) ? 2.5
         : highlightedNodeIds.has(n.id) ? 2
         : (denseVertical && Math.round(n.rawY / 20) % 2 === 0) ? 1 : 0);
       return pri(b) - pri(a) || a.rawY - b.rawY || a.rawX - b.rawX;
@@ -3031,6 +3230,11 @@ function start() {
       const point = worldToScreen(node.x, node.y);
       const isFocusNode = node.id === selected?.id || node.id === hovered?.id;
       const isPrecisionHit = precisionFilter && filteredIds.has(node.id);
+      const isSoloLabel = state.showSolo && node.hasSoloBattle;
+      const padLeft = isSoloLabel ? 20 : 6;
+      const padRight = 6;
+      const padX = padLeft + padRight;
+      ctx.font = isSoloLabel ? soloLabelFont : normalLabelFont;
       let y = point.y - height / 2;
       let boxH = height;
       let lines = null;
@@ -3043,28 +3247,28 @@ function start() {
 
       if (isFocusNode && lockedBelow) {
         const slot = belowDotSlot(node, point.x, point.y) || { y: point.y + 9, maxTextW: 166, maxLines: 3 };
-        const wrapped = wrapLines(node.name, slot.maxTextW, slot.maxLines);
+        const wrapped = wrapLines(node.name, Math.max(36, slot.maxTextW - (padX - 12)), slot.maxLines);
         lines = wrapped.lines;
-        width = wrapped.maxLineWidth + 12;
+        width = wrapped.maxLineWidth + padX;
         boxH = lines.length === 1 ? height : Math.round(lines.length * lineH + 7);
         y = slot.y;
         centeredBelow = true;
       } else if (isFocusNode) {
         const single = truncateText(node.name, 166);
         lines = [single];
-        width = ctx.measureText(single).width + 12;
+        width = ctx.measureText(single).width + padX;
       } else {
         const clear = dotClearance(`q:${node.id}`, point.x, y, height, node.labelSide);
-        const sideTextW = Math.min(166, clear - 14);
+        const sideTextW = Math.min(166, clear - (padX + 2));
         const fullTextW = ctx.measureText(node.name).width;
         const sideFitsAll = sideTextW >= 40 && fullTextW <= sideTextW;
 
         if (!sideFitsAll && node.structOut === 0) {
           const slot = belowDotSlot(node, point.x, point.y);
           if (slot && (sideTextW < 40 || slot.maxLines >= 2)) {
-            const wrapped = wrapLines(node.name, slot.maxTextW, slot.maxLines);
+            const wrapped = wrapLines(node.name, Math.max(36, slot.maxTextW - (padX - 12)), slot.maxLines);
             lines = wrapped.lines;
-            width = wrapped.maxLineWidth + 12;
+            width = wrapped.maxLineWidth + padX;
             boxH = lines.length === 1 ? height : Math.round(lines.length * lineH + 7);
             y = slot.y;
             centeredBelow = true;
@@ -3074,7 +3278,7 @@ function start() {
           if (sideTextW < 40) continue;
           const single = truncateText(node.name, sideTextW);
           lines = [single];
-          width = ctx.measureText(single).width + 12;
+          width = ctx.measureText(single).width + padX;
         }
       }
 
@@ -3087,21 +3291,37 @@ function start() {
       if (!isFocusNode && collides(x, y, width, boxH)) continue;
       occupy(x, y, width, boxH);
 
-      ctx.fillStyle = isFocusNode ? '#171717' : 'rgba(255, 255, 255, .95)';
-      ctx.strokeStyle = (isFocusNode || isPrecisionHit) ? '#171717' : '#e5e5e5';
+      ctx.fillStyle = isFocusNode ? '#171717' : 'rgba(255, 255, 255, .96)';
+      ctx.strokeStyle = (isFocusNode || isPrecisionHit)
+        ? '#171717'
+        : isSoloLabel
+          ? rgba(node.section.color, 0.42)
+          : '#e5e5e5';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(x, y, width, boxH, 5);
       ctx.fill();
       ctx.stroke();
 
+      if (isSoloLabel) {
+        const accentColor = isFocusNode ? '#ffffff' : node.section.color;
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, boxH, 5);
+        ctx.clip();
+        ctx.fillStyle = accentColor;
+        ctx.fillRect(x, y, 3.2, boxH);
+        ctx.restore();
+        drawSoloSwordIcon(x + 6.5, y + boxH / 2 - 4.75, 9.5, accentColor);
+      }
+
       ctx.fillStyle = isFocusNode ? '#ffffff' : '#0a0a0a';
       if (lines.length === 1) {
-        ctx.fillText(lines[0], x + 6, y + boxH / 2 + 0.5);
+        ctx.fillText(lines[0], x + padLeft, y + boxH / 2 + 0.5);
       } else {
         const startY = y + 3.5 + lineH / 2;
         for (let i = 0; i < lines.length; i += 1) {
-          ctx.fillText(lines[i], x + 6, startY + i * lineH);
+          ctx.fillText(lines[i], x + padLeft, startY + i * lineH);
         }
       }
       clickTargets.push({
@@ -3242,14 +3462,14 @@ function start() {
   }
 
   function drawDutyEdges() {
-    if (!state.showDuties || !dutyEdges.length) return;
+    if ((!state.showDuties && !state.showSolo) || !dutyEdges.length) return;
     const anyFocus = Boolean(hovered || selected || hoveredDuty || selectedDuty);
 
     // Two passes: subtle same-group local links first, then crisp highlighted links (including cross-group) on top.
     for (const pass of [0, 1]) {
       if (pass === 1 && !anyFocus) break;
       for (const de of dutyEdges) {
-        if (!de.visible) continue;
+        if (!de.visible || !isDutyEnabled(de.duty)) continue;
         const isHi = highlightedDutyEdgeSet.has(de);
         if ((pass === 0 && isHi) || (pass === 1 && !isHi)) continue;
 
@@ -3314,44 +3534,48 @@ function start() {
   }
 
   function drawDuties() {
-    if (!state.showDuties || !duties.length) return;
+    if ((!state.showDuties && !state.showSolo) || !duties.length) return;
     const anyFocus = Boolean(hovered || selected || hoveredDuty || selectedDuty);
     for (const d of duties) {
-      if (!d.visible || !inViewport(d)) continue;
+      if (!d.visible || !isDutyEnabled(d) || !inViewport(d)) continue;
       const p = worldToScreen(d.x, d.y);
       const isSelected = selectedDuty?.id === d.id;
       const isHovered = hoveredDuty?.id === d.id;
       const isHi = highlightedDutyIds.has(d.id);
-      const alpha = (isSelected || isHovered || isHi || !anyFocus) ? 1 : 0.22;
-      const baseR = camera.scale < 0.22 ? 3.2 : camera.scale < 0.55 ? 4.6 : 5.8;
-      const r = isSelected ? 7.6 : isHovered ? 6.8 : isHi ? Math.max(baseR + 1.0, 5.8) : baseR;
+      const matchesFilter = !hasNodeFilter || d.edges.some(e => filteredIds.has(e.quest.id));
+      let alpha = (isSelected || isHovered || isHi || !anyFocus) ? 1 : 0.22;
+      if (hasNodeFilter && !matchesFilter && !isSelected && !isHovered && !isHi) alpha = Math.min(alpha, 0.16);
+      const baseR = d.isSolo
+        ? (camera.scale < 0.22 ? 2.4 : camera.scale < 0.55 ? 3.5 : 4.5)
+        : (camera.scale < 0.22 ? 3.2 : camera.scale < 0.55 ? 4.6 : 5.8);
+      const r = isSelected ? (d.isSolo ? 6.6 : 7.6) : isHovered ? (d.isSolo ? 5.8 : 6.8) : isHi ? Math.max(baseR + 1.0, d.isSolo ? 5.0 : 5.8) : baseR;
 
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(p.x, p.y);
       ctx.rotate(Math.PI / 4);
 
-      // Rounded diamond milestone body (distinct from circular quest nodes)
+      // Rounded diamond milestone body (solo duties sit one subtle step below multiplayer duties)
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = d.color;
-      ctx.lineWidth = isSelected || isHovered ? 2.2 : 1.7;
+      ctx.lineWidth = isSelected || isHovered ? 2.1 : d.isSolo ? 1.45 : 1.7;
       ctx.beginPath();
-      ctx.roundRect(-r, -r, r * 2, r * 2, 2.2);
+      ctx.roundRect(-r, -r, r * 2, r * 2, d.isSolo ? 1.8 : 2.2);
       ctx.fill();
       ctx.stroke();
 
-      const inner = Math.max(2.0, r * 0.52);
+      const inner = Math.max(d.isSolo ? 1.5 : 2.0, r * 0.52);
       ctx.fillStyle = d.color;
       ctx.beginPath();
-      ctx.roundRect(-inner, -inner, inner * 2, inner * 2, 1.2);
+      ctx.roundRect(-inner, -inner, inner * 2, inner * 2, d.isSolo ? 0.9 : 1.2);
       ctx.fill();
 
       if (isSelected || isHovered) {
         ctx.strokeStyle = '#171717';
         ctx.lineWidth = isSelected ? 2 : 1.5;
-        const outer = r + 3.2;
+        const outer = r + 3.0;
         ctx.beginPath();
-        ctx.roundRect(-outer, -outer, outer * 2, outer * 2, 3);
+        ctx.roundRect(-outer, -outer, outer * 2, outer * 2, 2.8);
         ctx.stroke();
       }
       ctx.restore();
@@ -3384,11 +3608,11 @@ function start() {
   }
 
   function hitDuty(x, y, isTouch = false) {
-    if (!state.showDuties || y < 32) return null;
+    if ((!state.showDuties && !state.showSolo) || y < 32) return null;
     let best = null;
     let bestDist = isTouch ? 24 : 12;
     for (const d of duties) {
-      if (!d.visible) continue;
+      if (!d.visible || !isDutyEnabled(d)) continue;
       const p = worldToScreen(d.x, d.y);
       if (p.x < -24 || p.y < 20 || p.x > viewport.width + 24 || p.y > viewport.height + 24) continue;
       const dist = Math.hypot(p.x - x, p.y - y);
@@ -3402,14 +3626,23 @@ function start() {
 
   function showDutyTooltip(duty, x, y) {
     tooltip.replaceChildren();
+    const subParts = [duty.typeName];
+    if (duty.levelReq) subParts.push(`Lv. ${duty.levelReq}`);
+    if (duty.levelSync && duty.levelSync !== duty.levelReq) subParts.push(`同步 Lv. ${duty.levelSync}`);
+    if (duty.ilvlReq) subParts.push(`装等 ${duty.ilvlReq}`);
+    if (duty.timeLimit) subParts.push(`限时 ${duty.timeLimit} 分钟`);
     tooltip.append(
       el('strong', duty.name),
-      el('span', `${duty.typeName}${duty.levelReq ? ` · Lv. ${duty.levelReq}` : ''}${duty.ilvlReq ? ` · 装等 ${duty.ilvlReq}` : ''}`),
+      el('span', subParts.join(' · ')),
     );
     const parts = [];
-    if (duty.unlockClearQuests.length) parts.push(`开启并通关：${duty.unlockClearQuests.length} 个任务`);
-    if (duty.unlockQuests.length) parts.push(`完成解锁：${duty.unlockQuests.length} 个任务`);
-    if (duty.requireQuests.length) parts.push(`前置通关：${duty.requireQuests.length} 个任务`);
+    if (duty.isSolo) {
+      if (duty.unlockClearQuests[0]) parts.push(`所属任务：${duty.unlockClearQuests[0].name}`);
+    } else {
+      if (duty.unlockClearQuests.length) parts.push(`开启并通关：${duty.unlockClearQuests.length} 个任务`);
+      if (duty.unlockQuests.length) parts.push(`完成解锁：${duty.unlockQuests.length} 个任务`);
+      if (duty.requireQuests.length) parts.push(`前置通关：${duty.requireQuests.length} 个任务`);
+    }
     if (parts.length) tooltip.append(el('span', parts.join(' · ')));
     tooltip.hidden = false;
     const width = tooltip.offsetWidth;
@@ -3466,6 +3699,15 @@ function start() {
     tooltip.replaceChildren();
     tooltip.append(el('strong', node.name), el('span', `#${node.id} · Lv. ${node.level} · ${node.section.name}`));
     const tags = [];
+    if (node.hasSoloBattle) {
+      tags.push(
+        node.soloBattleLabel
+          ? `单人任务：${node.soloBattleLabel}`
+          : node.soloBattleCount > 1
+            ? `单人任务 ×${node.soloBattleCount}`
+            : '单人任务',
+      );
+    }
     if (node.isSplit) tags.push(`分叉 → ${node.structOut} 条线`);
     if (node.isMerge) tags.push(node.isOrMerge ? `OR 任选汇合 (${node.structIn})` : `AND 全部汇合 (${node.structIn})`);
     if (node.locks.length) tags.push('存在互斥分支');
@@ -3502,7 +3744,87 @@ function start() {
     modeTableBtn.addEventListener('click', () => setMode('table'));
 
     document.querySelector('#qwi-close').addEventListener('click', clearSelection);
+    locateHeadBtn?.addEventListener('click', () => document.querySelector('#qwi-locate-atlas')?.click());
     expandBtn?.addEventListener('click', () => setInspectorExpanded(!inspectorExpanded));
+
+    // Mobile bottom-sheet grabber: tap handle to toggle full-screen, swipe up to expand, swipe down to shrink/dismiss
+    const bindSheetDragSurface = (surface, { allowTapToggle = false } = {}) => {
+      if (!surface) return;
+      let drag = null;
+      const finishDrag = (event, cancelled) => {
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        const d = drag;
+        drag = null;
+        try { surface.releasePointerCapture(d.pointerId); } catch {}
+        inspector.classList.remove('is-dragging');
+        inspector.style.height = '';
+        inspector.style.transform = '';
+        if (cancelled) return;
+        const dy = event.clientY - d.startY;
+        const dt = Math.max(1, performance.now() - d.startTime);
+        const vy = dy / dt;
+        if (!d.moved) {
+          if (allowTapToggle) setInspectorExpanded(!d.wasExpanded);
+          return;
+        }
+        if (!d.wasExpanded) {
+          if (dy < -42 || vy < -0.45) setInspectorExpanded(true);
+          else if (dy > 76 || vy > 0.5) clearSelection();
+        } else {
+          if (dy > Math.max(180, d.stageHeight * 0.42)) clearSelection();
+          else if (dy > 48 || vy > 0.42) setInspectorExpanded(false);
+        }
+      };
+      surface.addEventListener('pointerdown', event => {
+        if (!isSheetViewport() || inspector.hidden) return;
+        if (event.button && event.button !== 0) return;
+        if (event.target.closest('button, a, input, select')) return;
+        const stageEl = inspector.parentElement;
+        drag = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startTime: performance.now(),
+          startHeight: inspector.offsetHeight,
+          stageHeight: stageEl?.clientHeight || window.innerHeight,
+          wasExpanded: inspectorExpanded,
+          moved: false,
+        };
+        try { surface.setPointerCapture(event.pointerId); } catch {}
+      });
+      surface.addEventListener('pointermove', event => {
+        if (!drag || event.pointerId !== drag.pointerId) return;
+        const dy = event.clientY - drag.startY;
+        const dx = event.clientX - drag.startX;
+        if (!drag.moved && Math.abs(dy) < 5 && Math.abs(dx) < 5) return;
+        if (!drag.moved && Math.abs(dx) > Math.abs(dy)) {
+          drag = null;
+          return;
+        }
+        drag.moved = true;
+        inspector.classList.add('is-dragging');
+        if (!drag.wasExpanded) {
+          if (dy < 0) {
+            inspector.style.transform = '';
+            inspector.style.height = `${clamp(drag.startHeight - dy, drag.startHeight, drag.stageHeight)}px`;
+          } else {
+            inspector.style.height = '';
+            inspector.style.transform = `translateY(${dy}px)`;
+          }
+        } else if (dy > 0) {
+          inspector.style.transform = `translateY(${dy}px)`;
+        }
+      });
+      surface.addEventListener('pointerup', event => finishDrag(event, false));
+      surface.addEventListener('pointercancel', event => finishDrag(event, true));
+    };
+    bindSheetDragSurface(sheetHandle, { allowTapToggle: true });
+    bindSheetDragSurface(document.querySelector('.qw-inspector-head'), { allowTapToggle: false });
+    sheetHandle?.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      setInspectorExpanded(!inspectorExpanded);
+    });
     copyLinkBtn?.addEventListener('click', () => {
       const url = new URL(location.href);
       if (selected) {
@@ -3591,6 +3913,17 @@ function start() {
     };
     lvlMinInput.addEventListener('change', onLevelChange);
     lvlMaxInput.addEventListener('change', onLevelChange);
+    soloOnlyBtn?.addEventListener('click', () => {
+      state.soloOnly = !state.soloOnly;
+      soloOnlyBtn.setAttribute('aria-pressed', String(state.soloOnly));
+      if (state.soloOnly && !state.showSolo) {
+        state.showSolo = true;
+        const cb = document.querySelector('#qw-show-solo');
+        if (cb) cb.checked = true;
+      }
+      state.page = 1;
+      applyFilters({ sync: true });
+    });
     resetBtn.addEventListener('click', resetAllFilters);
 
     // Atlas display options
@@ -3609,8 +3942,18 @@ function start() {
     document.querySelector('#qw-show-duties')?.addEventListener('change', e => {
       state.showDuties = e.target.checked;
       if (!state.showDuties) {
-        hoveredDuty = null;
-        if (selectedDuty) clearSelection();
+        if (hoveredDuty && !hoveredDuty.isSolo) hoveredDuty = null;
+        if (selectedDuty && !selectedDuty.isSolo) clearSelection();
+        else updateFocusHighlight();
+      }
+      scheduleRender();
+      syncUrl();
+    });
+    document.querySelector('#qw-show-solo')?.addEventListener('change', e => {
+      state.showSolo = e.target.checked;
+      if (!state.showSolo) {
+        if (hoveredDuty?.isSolo) hoveredDuty = null;
+        if (selectedDuty?.isSolo) clearSelection();
         else updateFocusHighlight();
       }
       scheduleRender();

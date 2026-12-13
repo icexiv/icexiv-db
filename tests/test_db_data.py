@@ -9,13 +9,12 @@ from scripts import db_data
 
 def _write_csv(path: Path, columns: list[str], rows: list[list]):
     lines = [
-        "key," + ",".join(map(str, range(len(columns)))),
         ",".join(columns),
         ",".join(["str"] * len(columns)),
     ]
     for row in rows:
         lines.append(",".join(f'"{v}"' if "," in str(v) else str(v) for v in row))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
 
 
 def _read_items(db_path: Path) -> dict[int, dict]:
@@ -42,9 +41,9 @@ class DbDataTests(unittest.TestCase):
 
             _write_csv(csv_dir / "Item.csv", [
                 "#", "Name", "Description", "Icon", "ItemUICategory", "ItemSearchCategory",
-                "Level{Equip}", "Level{Item}", "Rarity", "StackSize", "IsUnique", "IsUntradable",
+                "LevelEquip", "LevelItem", "Rarity", "StackSize", "IsUnique", "IsUntradable",
                 "CanBeHq", "DyeCount", "EquipSlotCategory", "ClassJobCategory", "ItemAction",
-                "AdditionalData", "Model{Main}", "Model{Sub}",
+                "AdditionalData", "ModelMain", "ModelSub",
             ], [
                 [708, "过期草布僧袍", "头部无法装备其他物品", 43601, 35, 0, 14, 14, 1, 1, "False", "True", "True", 0, 15, 1, 0, 0, "29, 1, 0, 0", "0, 0, 0, 0"],
                 [51778, "群星手锯", "宇宙工具", 39014, 12, 0, 100, 780, 4, 1, "True", "True", "False", 2, 1, 1, 0, 0, "5004, 8, 4, 0", "5081, 1, 1, 0"],
@@ -53,7 +52,7 @@ class DbDataTests(unittest.TestCase):
                 [32838, "真月魔导鲸认证密钥", "坐骑", 26014, 63, 0, 1, 1, 1, 1, "True", "True", "False", 0, 0, 0, 2329, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
                 [14221, "管弦乐琴乐谱：雪风", "乐谱", 25945, 94, 0, 1, 1, 1, 1, "True", "True", "False", 0, 0, 0, 2235, 1, "0, 0, 0, 0", "0, 0, 0, 0"],
             ])
-            _write_csv(csv_dir / "ItemAction.csv", ["#", "Type", "Data[0]", "Data[1]", "Data[2]"], [
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0", "Data1", "Data2"], [
                 [0, 0, 0, 0, 0],
                 [612, 2633, 0, 0, 0],
                 [1639, 2633, 42, 0, 175],
@@ -63,7 +62,7 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "Mount.csv", ["#", "ModelChara"], [[233, 900]])
             _write_csv(csv_dir / "ModelChara.csv", ["#", "Type", "Model", "Base", "Variant"], [[900, 3, 685, 1, 1]])
             _write_csv(csv_dir / "CharaMakeCustomize.csv", ["#", "FeatureID", "HintItem"], [[28, 112, 10084]])
-            _write_csv(csv_dir / "Emote.csv", ["#", "Name", "UnlockLink", "TextCommand", "ActionTimeline[0]"],
+            _write_csv(csv_dir / "Emote.csv", ["#", "Name", "UnlockLink", "TextCommand", "ActionTimeline0"],
                        [[175, "究极", 42, 501, 6251]])
             _write_csv(csv_dir / "ActionTimeline.csv", ["#", "Key"], [[6251, "emote_sp/sp13"]])
             _write_csv(csv_dir / "OrchestrionPath.csv", ["#", "File"], [[1, "music/ffxiv/Orchestrion/BGM_ORCH_001.scd"]])
@@ -104,7 +103,7 @@ class DbDataTests(unittest.TestCase):
             csv_dir = Path(tmp)
             out = csv_dir / "data"
             _write_csv(csv_dir / "Item.csv",
-                       ["#", "Name", "ItemUICategory", "ItemAction", "AdditionalData", "EquipSlotCategory", "Model{Main}"], [
+                       ["#", "Name", "ItemUICategory", "ItemAction", "AdditionalData", "EquipSlotCategory", "ModelMain"], [
                            [30111, "演技教材·看书", 61, 1, 0, 0, 0],
                            [20585, "地图", 61, 2, 0, 0, 9901],
                            [500, "语音", 61, 3, 0, 0, 0],
@@ -117,11 +116,11 @@ class DbDataTests(unittest.TestCase):
                            [2642, "梦幻帽", 34, 0, 0, 3, 124],
                            [2965, "梦幻装", 35, 0, 0, 4, 125],
                        ])
-            _write_csv(csv_dir / "ItemAction.csv", ["#", "Type", "Data[0]", "Data[2]"], [
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0", "Data2"], [
                 [1, 2633, 70, 0], [2, 2633, 360, 207], [3, 2633, 497, 296], [4, 2633, 0, 207],
                 [5, 20086, 22, 0], [6, 37312, 0, 0],
             ])
-            _write_csv(csv_dir / "Emote.csv", ["#", "Name", "UnlockLink", "TextCommand", "ActionTimeline[0]"], [
+            _write_csv(csv_dir / "Emote.csv", ["#", "Name", "UnlockLink", "TextCommand", "ActionTimeline0"], [
                 [207, "看书", 70, 608, 111], [296, "认真看书", 70, 697, 0],
                 [900, "", 70, 0, 112], [63, "普通动作", 0, 123, 111],
             ])
@@ -129,9 +128,9 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "MountSpeed.csv", ["#", "Quest", "", ""], [[17, 66260, 360, 2]])
             _write_csv(csv_dir / "EmjVoiceNpc.csv", ["#", ""], [[4, 497]])
             _write_csv(csv_dir / "HousingFurniture.csv", ["#", "Item", "ModelKey"], [[1, 500, 200]])
-            _write_csv(csv_dir / "Glasses.csv", ["#", "", "GlassesStyle"], [[1, 9001, 7]])
-            _write_csv(csv_dir / "MirageStoreSetItem.csv", ["#", "", "", "Item[0]", "Item[1]", "Item[2]"], [
-                [45094, 0, 0, 2642, 0, 2965],
+            _write_csv(csv_dir / "Glasses.csv", ["#", "", "Style"], [[1, 9001, 7]])
+            _write_csv(csv_dir / "MirageStoreSetItem.csv", ["#", "MainHand", "OffHand", "Head", "Body"], [
+                [45094, 0, 0, 2642, 2965],
             ])
 
             manifest = db_data.build(csv_dir, out)
@@ -192,10 +191,10 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "Festival.csv", ["#", "Name"], [[0, ""]])
             _write_csv(csv_dir / "QuestClassJobReward.csv", [
                 "#", "ClassJobCategory",
-                "Reward{Item}[0]", "Reward{Item}[1]", "Reward{Item}[2]", "Reward{Item}[3]",
-                "Reward{Amount}[0]", "Reward{Amount}[1]", "Reward{Amount}[2]", "Reward{Amount}[3]",
-                "Required{Item}[0]", "Required{Item}[1]", "Required{Item}[2]", "Required{Item}[3]",
-                "Required{Amount}[0]", "Required{Amount}[1]", "Required{Amount}[2]", "Required{Amount}[3]",
+                "RewardItem0", "RewardItem1", "RewardItem2", "RewardItem3",
+                "RewardAmount0", "RewardAmount1", "RewardAmount2", "RewardAmount3",
+                "RequiredItem0", "RequiredItem1", "RequiredItem2", "RequiredItem3",
+                "RequiredAmount0", "RequiredAmount1", "RequiredAmount2", "RequiredAmount3",
             ], [
                 ["4.0", 20, 13597, 0, 0, 0, 1, 0, 0, 0, 13590, 0, 0, 0, 1, 0, 0, 0],
             ])
@@ -205,48 +204,47 @@ class DbDataTests(unittest.TestCase):
                 ["5.0", 33, 0, 101, 30001, 3, "True"],
             ])
             _write_csv(csv_dir / "BeastRankBonus.csv", [
-                "#", "Neutral", "Recognized", "Friendly", "Trusted", "Respected", "Honored", "Sworn", "Allied/Bloodsworn",
-                "Item", "Item{Quantity}[0]", "Item{Quantity}[1]", "Item{Quantity}[2]", "Item{Quantity}[3]",
-                "Item{Quantity}[4]", "Item{Quantity}[5]", "Item{Quantity}[6]", "Item{Quantity}[7]",
+                "#", "Neutral", "Recognized", "Friendly", "Trusted", "Respected", "Honored", "Sworn", "AlliedBloodsworn",
+                "Item", "ItemQuantity0", "ItemQuantity1", "ItemQuantity2", "ItemQuantity3",
+                "ItemQuantity4", "ItemQuantity5", "ItemQuantity6", "ItemQuantity7",
             ], [
                 [2, 240, 240, 290, 290, 340, 390, 390, 430, 21080, 1, 1, 1, 2, 2, 2, 3, 3],
             ])
 
-            # Construct minimal Quest.csv with the required headers (tail columns below 1439 -> no shift needed if placed < 1439).
             q_cols = [
-                "#", "Name", "Expansion", "ClassJobLevel[0]", "ClassJobLevel[1]",
-                "PreviousQuestJoin", "QuestLockJoin", "Issuer{Start}", "Issuer{Location}", "Target{End}",
+                "#", "Name", "Expansion", "ClassJobLevel0", "ClassJobLevel1",
+                "PreviousQuestJoin", "QuestLockJoin", "IssuerStart", "IssuerLocation", "TargetEnd",
                 "IsRepeatable", "RepeatIntervalType", "Type", "Festival", "FestivalBegin", "FestivalEnd",
                 "BeastTribe", "BeastReputationRank", "QuestClassJobSupply",
-                "Level{Max}", "ClassJob{Required}", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
-                "ItemRewardType", "Emote{Reward}", "Action{Reward}", "Other{Reward}",
+                "LevelMax", "ClassJobRequired", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
+                "ItemRewardType", "EmoteReward", "ActionReward", "OtherReward",
                 "PlaceName", "JournalGenre", "Icon", "EventIconType", "SortKey", "HideOfferIcon",
-                *(f"PreviousQuest[{i}]" for i in range(4)),
-                *(f"QuestLock[{i}]" for i in range(2)),
-                *(f"InstanceContent[{i}]" for i in range(3)),
-                *(f"Item{{Reward}}[{i}]" for i in range(7)),
-                *(f"ItemCount{{Reward}}[{i}]" for i in range(7)),
-                *(f"OptionalItem{{Reward}}[{i}]" for i in range(5)),
-                *(f"OptionalItemCount{{Reward}}[{i}]" for i in range(5)),
-                *(f"OptionalItemIsHQ{{Reward}}[{i}]" for i in range(5)),
+                *(f"PreviousQuest{i}" for i in range(3)),
+                *(f"QuestLock{i}" for i in range(2)),
+                *(f"InstanceContent{i}" for i in range(3)),
+                *(f"Reward{i}" for i in range(7)),
+                *(f"ItemCountReward{i}" for i in range(7)),
+                *(f"OptionalItemReward{i}" for i in range(5)),
+                *(f"OptionalItemCountReward{i}" for i in range(5)),
+                *(f"OptionalItemIsHQReward{i}" for i in range(5)),
             ]
 
             def q_row(qid, name, **kw):
                 vals = {c: 0 for c in q_cols}
                 vals.update({
                     "#": qid, "Name": name, "JournalGenre": 1, "PlaceName": 1,
-                    "Issuer{Start}": 100, "Target{End}": 100, "IsRepeatable": "False", "HideOfferIcon": "False",
-                    **{f"OptionalItemIsHQ{{Reward}}[{i}]": "False" for i in range(5)},
+                    "IssuerStart": 100, "TargetEnd": 100, "IsRepeatable": "False", "HideOfferIcon": "False",
+                    **{f"OptionalItemIsHQReward{i}": "False" for i in range(5)},
                 })
                 vals.update(kw)
                 return [vals[c] for c in q_cols]
 
             _write_csv(csv_dir / "Quest.csv", q_cols, [
-                q_row(65810, "基础任务", **{"ItemRewardType": 1, "Item{Reward}[0]": 5106, "ItemCount{Reward}[0]": 10,
-                                         "OptionalItem{Reward}[0]": 30002, "OptionalItemCount{Reward}[0]": 1,
-                                         "OptionalItemIsHQ{Reward}[0]": "True", "QuestClassJobSupply": 5, "SortKey": 1}),
-                q_row(67749, "英雄的轨迹", **{"PreviousQuest[0]": 65810, "ItemRewardType": 6, "Item{Reward}[0]": 4, "SortKey": 2}),
-                q_row(67826, "部族任务", **{"BeastTribe": 8, "ItemRewardType": 7, "Item{Reward}[0]": 2, "SortKey": 3}),
+                q_row(65810, "基础任务", **{"ItemRewardType": 1, "Reward0": 5106, "ItemCountReward0": 10,
+                                         "OptionalItemReward0": 30002, "OptionalItemCountReward0": 1,
+                                         "OptionalItemIsHQReward0": "True", "QuestClassJobSupply": 5, "SortKey": 1}),
+                q_row(67749, "英雄的轨迹", **{"PreviousQuest0": 65810, "ItemRewardType": 6, "Reward0": 4, "SortKey": 2}),
+                q_row(67826, "部族任务", **{"BeastTribe": 8, "ItemRewardType": 7, "Reward0": 2, "SortKey": 3}),
             ])
 
             db_data.build(csv_dir, out)
@@ -283,9 +281,8 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "JournalGenre.csv", ["#", "Icon", "JournalCategory", "", "Name"], [[1, 10, 1, 0, "园艺工任务"]])
             _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [[53, "格里达尼亚旧街"]])
             _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular"], [[1000815, "西塞莉"]])
-            # Simulate CN shifted BeastTribe.csv (col 11 is DisplayOrder digit, col 12 is Name)
             _write_csv(csv_dir / "BeastTribe.csv",
-                       ["#", "", "", "", "", "", "", "", "", "", "", "Name", "Adjective"],
+                       ["#", "", "", "", "", "", "", "", "", "", "", "", "Name"],
                        [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "1", "蜥蜴人族：灰党"]])
             _write_csv(csv_dir / "Festival.csv", ["#", "Name"], [[0, ""]])
             _write_csv(csv_dir / "ClassJob.csv", ["#", "Name"], [[17, "园艺工"], [5, "弓箭手"]])
@@ -297,11 +294,22 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "Action.csv", ["#", "Name"], [[215, "采伐"]])
             _write_csv(csv_dir / "GeneralAction.csv", ["#", "Name"], [[12, "魔晶石镶嵌"]])
             _write_csv(csv_dir / "ContentFinderCondition.csv",
-                       ["#", "ShortCode", "TerritoryType", "ContentLinkType", "Content", *([""] * 10), "UnlockQuest", *([""] * 28), "Name"],
                        [
-                           [4, "sastasha", 1, 1, 4, *([0] * 10), 0, *([0] * 28), "天然要害沙斯塔夏溶洞"],
-                           [99, "palace", 2, 2, 10, *([0] * 10), 65540, *([0] * 28), "死者宫殿"],
+                           "#", "ShortCode", "TerritoryType", "ContentLinkType", "Content", *([""] * 10),
+                           "UnlockCriteria", "", "", "ClassJobLevelRequired", "ClassJobLevelSync",
+                           *([""] * 24), "Name", "", "ContentType",
+                       ],
+                       [
+                           [4, "sastasha", 1, 1, 4, *([0] * 10), 0, 0, 0, 15, 18, *([0] * 24), "天然要害沙斯塔夏溶洞", 0, 2],
+                           [99, "palace", 2, 2, 10, *([0] * 10), 65540, 0, 0, 17, 60, *([0] * 24), "死者宫殿", 0, 21],
+                           [865, "rhitahtyn", 1, 1, 5060, *([0] * 10), 0, 0, 0, 50, 50, *([0] * 24), "里塔提恩强攻战", 0, 7],
                        ])
+            _write_csv(csv_dir / "InstanceContent.csv",
+                       ["#", "InstanceContentType", "", "TimeLimitmin"],
+                       [[5060, 7, 0, 30]])
+            _write_csv(csv_dir / "QuestBattle.csv",
+                       ["#", "Quest", "QuestBattleScene", "TimeLimit", "LevelSync"],
+                       [[11, 65540, 1, 30, 19]])
             _write_csv(csv_dir / "ParamGrow.csv",
                        ["#", "", "", "", "ScaledQuestXP", "", "", "", "QuestExpModifier"],
                        [[1, 0, 0, 0, 50, 0, 0, 0, 2], [59, 0, 0, 0, 345, 0, 0, 0, 39]])
@@ -314,7 +322,7 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "Mount.csv", ["#", "Singular"], [[6, "魔导装甲"]])
             _write_csv(csv_dir / "TomestonesItem.csv", ["#", "Item", "", "Tomestones"], [[3, 28, 6, 1]])
             _write_csv(csv_dir / "Map.csv",
-                       ["#", "", "", "", "", "", "", "", "SizeFactor", "Offset{X}", "Offset{Y}", "", "PlaceName"],
+                       ["#", "", "", "", "", "", "", "", "SizeFactor", "OffsetX", "OffsetY", "", "PlaceName"],
                        [[3, 0, 0, 0, 0, 0, 0, 0, 200, 0, 0, 0, 53]])
             _write_csv(csv_dir / "Level.csv",
                        ["#", "X", "Y", "Z", "", "", "", "", "Map"],
@@ -335,53 +343,57 @@ class DbDataTests(unittest.TestCase):
             ])
 
             q_cols = [
-                "#", "Name", "Expansion", "ClassJobCategory[0]", "ClassJobLevel[0]", "ClassJobLevel[1]",
-                "PreviousQuestJoin", "QuestLockJoin", "ClassJob{Unlock}", "GrandCompany", "GrandCompanyRank",
-                "Bell{Start}", "Bell{End}", "SatisfactionNpc", "SatisfactionLevel", "Mount{Required}", "IsHouseRequired",
-                "Issuer{Start}", "Issuer{Location}", "Target{End}",
+                "#", "Name", "Expansion", "ClassJobCategory0", "ClassJobLevel0", "ClassJobLevel1",
+                "PreviousQuestJoin", "QuestLockJoin", "ClassJobUnlock", "GrandCompany", "GrandCompanyRank",
+                "BellStart", "BellEnd", "SatisfactionNpc", "SatisfactionLevel", "MountRequired", "IsHouseRequired",
+                "IssuerStart", "IssuerLocation", "TargetEnd",
                 "IsRepeatable", "RepeatIntervalType", "Type", "Festival", "FestivalBegin", "FestivalEnd",
                 "BeastTribe", "BeastReputationRank", "QuestClassJobSupply",
-                "Level{Max}", "ClassJob{Required}", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
+                "LevelMax", "ClassJobRequired", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
                 "CurrencyReward", "CurrencyRewardCount",
-                "ItemRewardType", "Emote{Reward}", "Action{Reward}", "Other{Reward}",
-                "InstanceContent{Unlock}", "ReputationReward", "Tomestone{Reward}", "TomestoneCount{Reward}",
+                "ItemRewardType", "EmoteReward", "ActionReward", "OtherReward",
+                "InstanceContentUnlock", "ReputationReward", "TomestoneReward", "TomestoneCountReward",
                 "PlaceName", "JournalGenre", "Icon", "EventIconType", "SortKey", "HideOfferIcon",
-                *(f"PreviousQuest[{i}]" for i in range(4)),
-                *(f"QuestLock[{i}]" for i in range(2)),
-                *(f"InstanceContent[{i}]" for i in range(3)),
-                *(f"Item{{Reward}}[{i}]" for i in range(7)),
-                *(f"ItemCount{{Reward}}[{i}]" for i in range(7)),
-                *(f"Item{{Catalyst}}[{i}]" for i in range(3)),
-                *(f"ItemCount{{Catalyst}}[{i}]" for i in range(3)),
-                *(f"OptionalItem{{Reward}}[{i}]" for i in range(5)),
-                *(f"OptionalItemCount{{Reward}}[{i}]" for i in range(5)),
-                *(f"OptionalItemIsHQ{{Reward}}[{i}]" for i in range(5)),
-                *(f"GeneralAction{{Reward}}[{i}]" for i in range(2)),
-                "Script{Instruction}[0]", "Script{Arg}[0]",
-                "ToDoQty[0]", "ToDoQty[1]",
-                "ToDoLocation[0][0]", "ToDoLocation[1][0]",
+                *(f"PreviousQuest{i}" for i in range(3)),
+                *(f"QuestLock{i}" for i in range(2)),
+                *(f"InstanceContent{i}" for i in range(3)),
+                *(f"Reward{i}" for i in range(7)),
+                *(f"ItemCountReward{i}" for i in range(7)),
+                *(f"ItemCatalyst{i}" for i in range(3)),
+                *(f"ItemCountCatalyst{i}" for i in range(3)),
+                *(f"OptionalItemReward{i}" for i in range(5)),
+                *(f"OptionalItemCountReward{i}" for i in range(5)),
+                *(f"OptionalItemIsHQReward{i}" for i in range(5)),
+                *(f"GeneralActionReward{i}" for i in range(2)),
+                "QuestParams0ScriptInstruction", "QuestParams0ScriptArg",
+                "QuestParams1ScriptInstruction", "QuestParams1ScriptArg",
+                "QuestParams2ScriptInstruction", "QuestParams2ScriptArg",
+                "TodoParams0ToDoQty", "TodoParams1ToDoQty",
+                "TodoParams0ToDoLocation0", "TodoParams1ToDoLocation0",
             ]
             vals = {c: 0 for c in q_cols}
             vals.update({
-                "#": 65540, "Name": "带上笑容", "ClassJobCategory[0]": 18, "ClassJobLevel[0]": 1,
-                "ClassJob{Unlock}": 5, "GrandCompany": 2, "GrandCompanyRank": 4,
-                "Bell{Start}": 1800, "Bell{End}": 600,
-                "SatisfactionNpc": 1, "SatisfactionLevel": 4, "Mount{Required}": 6, "IsHouseRequired": "True",
-                "Issuer{Start}": 1000815, "Issuer{Location}": 100, "Target{End}": 1000815,
+                "#": 65540, "Name": "带上笑容", "ClassJobCategory0": 18, "ClassJobLevel0": 1,
+                "ClassJobUnlock": 5, "GrandCompany": 2, "GrandCompanyRank": 4,
+                "BellStart": 1800, "BellEnd": 600,
+                "SatisfactionNpc": 1, "SatisfactionLevel": 4, "MountRequired": 6, "IsHouseRequired": "True",
+                "IssuerStart": 1000815, "IssuerLocation": 100, "TargetEnd": 1000815,
                 "IsRepeatable": "True", "RepeatIntervalType": 1,
                 "BeastTribe": 1, "BeastReputationRank": 3,
-                "Level{Max}": 59, "ClassJob{Required}": 17, "ExpFactor": 400,
+                "LevelMax": 59, "ClassJobRequired": 17, "ExpFactor": 400,
                 "CurrencyReward": 21, "CurrencyRewardCount": 300,
-                "ItemRewardType": 1, "Item{Catalyst}[0]": 4, "ItemCount{Catalyst}[0]": 10,
-                "Emote{Reward}": 1, "Action{Reward}": 215, "Other{Reward}": 2,
-                "GeneralAction{Reward}[0]": 12, "InstanceContent{Unlock}": 4,
-                "ReputationReward": 60, "Tomestone{Reward}": 1, "TomestoneCount{Reward}": 15,
-                "InstanceContent[0]": 4,
+                "ItemRewardType": 1, "ItemCatalyst0": 4, "ItemCountCatalyst0": 10,
+                "EmoteReward": 1, "ActionReward": 215, "OtherReward": 2,
+                "GeneralActionReward0": 12, "InstanceContentUnlock": 4,
+                "ReputationReward": 60, "TomestoneReward": 1, "TomestoneCountReward": 15,
+                "InstanceContent0": 4,
                 "PlaceName": 53, "JournalGenre": 1, "HideOfferIcon": "False",
-                **{f"OptionalItemIsHQ{{Reward}}[{i}]": "False" for i in range(5)},
-                "Script{Instruction}[0]": "RITEM0", "Script{Arg}[0]": 5498,
-                "ToDoQty[0]": 10, "ToDoQty[1]": 1,
-                "ToDoLocation[0][0]": 100, "ToDoLocation[1][0]": 0,
+                **{f"OptionalItemIsHQReward{i}": "False" for i in range(5)},
+                "QuestParams0ScriptInstruction": "RITEM0", "QuestParams0ScriptArg": 5498,
+                "QuestParams1ScriptInstruction": "QUESTBATTLE0", "QuestParams1ScriptArg": 5060,
+                "QuestParams2ScriptInstruction": "QUESTBATTLE1", "QuestParams2ScriptArg": 11,
+                "TodoParams0ToDoQty": 10, "TodoParams1ToDoQty": 1,
+                "TodoParams0ToDoLocation0": 100, "TodoParams1ToDoLocation0": 0,
             })
             _write_csv(csv_dir / "Quest.csv", q_cols, [[vals[c] for c in q_cols]])
 
@@ -443,6 +455,19 @@ class DbDataTests(unittest.TestCase):
                 self.assertIn((65540, 4, "unlock"), q_duties)
                 self.assertIn((65540, 4, "require_clear"), q_duties)
                 self.assertIn((65540, 99, "unlock"), q_duties)
+                self.assertNotIn((65540, 865, "unlock_and_clear"), q_duties)
+
+                q_battles = conn.execute(
+                    """
+                    SELECT quest_id, pos, kind, battle_id, content_id, name, level_req, level_sync, time_limit, scene
+                    FROM quest_battles
+                    ORDER BY pos
+                    """
+                ).fetchall()
+                self.assertEqual(q_battles, [
+                    (65540, 0, "instance", 865, 5060, "里塔提恩强攻战", 50, 50, 30, 0),
+                    (65540, 1, "legacy", 11, 0, "", 0, 19, 30, 1),
+                ])
 
                 rels = conn.execute(
                     "SELECT direction, role, item_id, qty FROM item_relations WHERE kind = 'quest' AND target_id = 65540"
@@ -464,9 +489,9 @@ class DbDataTests(unittest.TestCase):
                 csv_dir / "Item.csv",
                 [
                     "#", "Name", "Description", "Icon", "ItemUICategory", "ItemSearchCategory",
-                    "Level{Equip}", "Level{Item}", "Rarity", "StackSize", "IsUnique", "IsUntradable",
+                    "LevelEquip", "LevelItem", "Rarity", "StackSize", "IsUnique", "IsUntradable",
                     "CanBeHq", "EquipSlotCategory", "ClassJobCategory", "ItemAction", "AdditionalData",
-                    "Model{Main}", "Model{Sub}", "DyeCount", "Price{Mid}", "Price{Low}", "FilterGroup",
+                    "ModelMain", "ModelSub", "DyeCount", "PriceMid", "PriceLow", "FilterGroup",
                 ],
                 [
                     [1, "金币", "", 65002, 63, 0, 1, 1, 1, 999999999, "False", "False", "False", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0", 0, 1, 0, 0],
@@ -494,11 +519,11 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "ItemUICategory.csv", ["#", "Name", "Icon"], [[44, "药品", 60136], [63, "货币", 60150], [100, "货币", 60150]])
             _write_csv(csv_dir / "TomestonesItem.csv", ["#", "Item", "", "Tomestones"], [[3, 28, 6, 1]])
             _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [[53, "田园郡"], [54, "利姆萨·罗敏萨下层甲板"], [783, "市场（制革匠行会前）"]])
-            _write_csv(csv_dir / "Map.csv", ["#", "MapMarkerRange", "Id", "SizeFactor", "Offset{X}", "Offset{Y}", "PlaceName{Region}", "PlaceName", "PlaceName{Sub}"], [[10, 3, "d2t1/00", 200, 0, 0, 0, 53, 0], [11, 4, "s1t2/00", 200, 0, 0, 0, 54, 0]])
+            _write_csv(csv_dir / "Map.csv", ["#", "MapMarkerRange", "Id", "SizeFactor", "OffsetX", "OffsetY", "PlaceNameRegion", "PlaceName", "PlaceNameSub"], [[10, 3, "d2t1/00", 200, 0, 0, 0, 53, 0], [11, 4, "s1t2/00", 200, 0, 0, 0, 54, 0]])
             _write_csv(csv_dir / "Aetheryte.csv", ["#", "PlaceName"], [[2, 53]])
             _write_csv(
                 csv_dir / "MapMarker.csv",
-                ["#", "X", "Y", "Icon", "PlaceName{Subtext}", "Data{Type}", "Data{Key}"],
+                ["#", "X", "Y", "Icon", "PlaceNameSubtext", "DataType", "DataKey"],
                 [["3.0", 1024, 1024, 60453, 53, 3, 2], ["4.0", 1222, 802, 60430, 0, 4, 783]],
             )
             _write_csv(
@@ -526,7 +551,7 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "Achievement.csv", ["#", "AchievementCategory", "Name"], [[2246, 1, "青魔导师的试炼"]])
             _write_csv(
                 csv_dir / "ENpcBase.csv",
-                ["#", "ENpcData[0]", "ENpcData[1]", "ENpcData[2]", "ENpcData[3]", "ENpcData[4]"],
+                ["#", "ENpcData0", "ENpcData1", "ENpcData2", "ENpcData3", "ENpcData4"],
                 [
                     [1001001, 3538946, 3276802, 3473409, 2752513, 0],
                     [1001002, 1441793, 0, 0, 0, 0],
@@ -536,9 +561,9 @@ class DbDataTests(unittest.TestCase):
             )
             _write_csv(csv_dir / "EObj.csv", ["#", "Data"], [[2000100, 1769933]])
             _write_csv(csv_dir / "PreHandler.csv", ["#", "Target", "UnlockQuest"], [[3538946, 262151, 65536]])
-            _write_csv(csv_dir / "TopicSelect.csv", ["#", "Name", "Shop[0]", "Shop[1]"], [[3276802, "特殊交易", 1769533, 3801090]])
-            _write_csv(csv_dir / "CustomTalk.csv", ["#", "Name", "Script{Arg}[0]", "SpecialLinks"], [[721585, "", 0, 3866626]])
-            _write_csv(csv_dir / "InclusionShop.csv", ["#", "Category[0]"], [[3801090, 1]])
+            _write_csv(csv_dir / "TopicSelect.csv", ["#", "Name", "Shop0", "Shop1"], [[3276802, "特殊交易", 1769533, 3801090]])
+            _write_csv(csv_dir / "CustomTalk.csv", ["#", "Name", "Script0ScriptArg", "SpecialLinks"], [[721585, "", 0, 3866626]])
+            _write_csv(csv_dir / "InclusionShop.csv", ["#", "Category0"], [[3801090, 1]])
             _write_csv(csv_dir / "InclusionShopCategory.csv", ["#", "Name", "InclusionShopSeries"], [[1, "橙票交易", 1]])
             _write_csv(csv_dir / "InclusionShopSeries.csv", ["#", "SpecialShop"], [["1.0", 1770507]])
 
@@ -546,23 +571,23 @@ class DbDataTests(unittest.TestCase):
             _write_csv(csv_dir / "GilShop.csv", ["#", "Name", "Quest"], [[262151, "购买道具", 0], [262999, "未挂载测试店", 0]])
             _write_csv(
                 csv_dir / "GilShopItem.csv",
-                ["#", "Item", "Quest{Required}[0]", "Quest{Required}[1]", "Achievement{Required}"],
+                ["#", "Item", "QuestRequired0", "QuestRequired1", "AchievementRequired"],
                 [["262151.0", 4551, 0, 0, 0], ["262999.0", 4551, 0, 0, 0]],
             )
 
             # 2. SpecialShop: 1769533 (tome + HQ item + retired placeholder), 1770507 (orange scrip), 1769933 (free claim on EObj)
             ss_headers = [
                 "#", "Name",
-                "Item{Receive}[0][0]", "Item{Receive}[1][0]", "Item{Receive}[2][0]",
-                "Count{Receive}[0][0]", "Count{Receive}[1][0]", "Count{Receive}[2][0]",
-                "HQ{Receive}[0][0]", "HQ{Receive}[1][0]", "HQ{Receive}[2][0]",
-                "Item{Cost}[0][0]", "Item{Cost}[1][0]", "Item{Cost}[2][0]",
-                "Count{Cost}[0][0]", "Count{Cost}[1][0]", "Count{Cost}[2][0]",
-                "HQ{Cost}[0][0]", "HQ{Cost}[1][0]", "HQ{Cost}[2][0]",
-                "CollectabilityRating{Cost}[0][0]", "CollectabilityRating{Cost}[1][0]", "CollectabilityRating{Cost}[2][0]",
-                "Quest{Item}[0]", "Quest{Item}[1]", "Quest{Item}[2]",
-                "AchievementUnlock[0]", "AchievementUnlock[1]", "AchievementUnlock[2]",
-                "UseCurrencyType", "Quest{Unlock}",
+                "Item0Item0", "Item1Item0", "Item2Item0",
+                "Item0ReceiveCount0", "Item1ReceiveCount0", "Item2ReceiveCount0",
+                "Item0ReceiveHq0", "Item1ReceiveHq0", "Item2ReceiveHq0",
+                "Item0ItemCost0", "Item1ItemCost0", "Item2ItemCost0",
+                "Item0CurrencyCost0", "Item1CurrencyCost0", "Item2CurrencyCost0",
+                "Item0CostType0", "Item1CostType0", "Item2CostType0",
+                "Item0CollectabilityCost0", "Item1CollectabilityCost0", "Item2CollectabilityCost0",
+                "Item0Quest", "Item1Quest", "Item2Quest",
+                "Item0AchievementUnlock", "Item1AchievementUnlock", "Item2AchievementUnlock",
+                "UseCurrencyType", "Quest",
             ]
             _write_csv(
                 csv_dir / "SpecialShop.csv",
@@ -613,19 +638,19 @@ class DbDataTests(unittest.TestCase):
             # 3. GCShop
             _write_csv(csv_dir / "GCShop.csv", ["#", "GrandCompany"], [[1441793, 1]])
             _write_csv(csv_dir / "GCScripShopCategory.csv", ["#", "GrandCompany", "Tier", "SubCategory"], [[1, 1, 1, 1]])
-            _write_csv(csv_dir / "GCScripShopItem.csv", ["#", "Item", "Required{GrandCompanyRank}", "Cost{GCSeals}"], [["1.0", 4551, 5, 200]])
+            _write_csv(csv_dir / "GCScripShopItem.csv", ["#", "Item", "RequiredGrandCompanyRank", "CostGCSeals"], [["1.0", 4551, 5, 200]])
 
             # 4. FccShop
-            _write_csv(csv_dir / "FccShop.csv", ["#", "Name", "Item[0]", "Cost[0]", "FCRank{Required}[0]"], [[2752513, "部队战绩交易", 10155, 100, 5]])
+            _write_csv(csv_dir / "FccShop.csv", ["#", "Name", "ItemData0Item", "ItemData0Cost", "ItemData0FCRankRequired"], [[2752513, "部队战绩交易", 10155, 100, 5]])
 
             # 5. DisposalShop
             _write_csv(csv_dir / "DisposalShop.csv", ["#", "ShopName"], [[3473409, "特殊商品交易员"]])
-            _write_csv(csv_dir / "DisposalShopItem.csv", ["#", "Item{Disposed}", "", "Item{Received}", "", "Quantity{Received}"], [["3473409.0", 13381, "True", 13630, "False", 2]])
+            _write_csv(csv_dir / "DisposalShopItem.csv", ["#", "ItemDisposed", "", "ItemReceived", "", "QuantityReceived"], [["3473409.0", 13381, "True", 13630, "False", 2]])
 
             # 6. CollectablesShop (linked 3866626 + unlinked debug 3866627)
             _write_csv(
                 csv_dir / "CollectablesShop.csv",
-                ["#", "Name", "Quest", "RewardType", "ShopItems[0]"],
+                ["#", "Name", "Quest", "RewardType", "ShopItems0"],
                 [[3866626, "収集品納品", 67631, 1, 23], [3866627, "●収集品回収", 0, 1, 23]],
             )
             _write_csv(csv_dir / "CollectablesShopItemGroup.csv", ["#", "Name"], [[2, "50～60级"]])
@@ -638,26 +663,26 @@ class DbDataTests(unittest.TestCase):
             )
 
             # 7. AnimaWeapon5TradeItem
-            _write_csv(csv_dir / "AnimaWeapon5TradeItem.csv", ["#", "", "CrystalSand", "Qty", "ItemName[0]", "IsHQ[0]", "Quantity[0]"], [[1, 1, 15841, 2, 5379, "False", 3]])
+            _write_csv(csv_dir / "AnimaWeapon5TradeItem.csv", ["#", "", "CrystalSand", "ReceiveQuantity", "Item0", "IsHQ0", "Quantity0"], [[1, 1, 15841, 2, 5379, "False", 3]])
 
             # 8. HWDGathererInspection
             _write_csv(csv_dir / "GatheringItem.csv", ["#", "Item"], [[10468, 29896]])
             _write_csv(csv_dir / "HWDGathererInspectionReward.csv", ["#", "Scrips", "Points"], [[1, 4, 0]])
             _write_csv(
                 csv_dir / "HWDGathererInspection.csv",
-                ["#", "ItemRequired[0]", "FishParameter[0]", "AmountRequired[0]", "ItemReceived[0]", "Reward[1][0]"],
+                ["#", "HWDGathererInspectionData0RequiredItem", "HWDGathererInspectionData0FishParameter", "HWDGathererInspectionData0AmountRequired", "HWDGathererInspectionData0ItemReceived", "HWDGathererInspectionData0Reward0"],
                 [[1, 10468, 0, 10, 29842, 1]],
             )
 
             # 9. LotteryExchangeShop
-            _write_csv(csv_dir / "LotteryExchangeShop.csv", ["#", "", "ItemAccepted[0]", "AmountAccepted[0]"], [[3407881, "宝藏鉴定", 16170, 1]])
+            _write_csv(csv_dir / "LotteryExchangeShop.csv", ["#", "", "LotteryExchangeParams0ItemAccepted", "LotteryExchangeParams0AmountAccepted"], [[3407881, "宝藏鉴定", 16170, 1]])
 
             manifest = db_data.build(csv_dir, out_dir, commit="0123456789abcdef0123456789abcdef01234567")
             self.assertEqual(manifest["files"]["database"]["shops"], 11)
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "4")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "5")
                 # Prices stored on items table
                 self.assertEqual(conn.execute("SELECT price_mid, price_low FROM items WHERE id = 4551").fetchone(), (28, 2))
 
@@ -800,21 +825,26 @@ class DbDataTests(unittest.TestCase):
 
             _write_csv(csv_dir / "Item.csv", [
                 "#", "Name", "Icon", "ItemUICategory", "ItemSearchCategory",
-                "IsUntradable", "CanBeHq", "Price{Mid}", "ItemAction",
+                "LevelItem", "Rarity", "EquipSlotCategory", "ClassJobCategory",
+                "IsUntradable", "CanBeHq", "PriceMid", "ItemAction",
             ], [
-                [1, "金币", 65002, 100, 0, "True", "False", 0, 0],
-                [20, "黑涡团军票", 65005, 63, 0, "True", "False", 0, 0],
-                [21, "双蛇党军票", 65006, 63, 0, "True", "False", 0, 0],
-                [22, "恒辉队军票", 65007, 63, 0, "True", "False", 0, 0],
-                [25, "狼印战绩", 65025, 63, 0, "True", "False", 0, 0],
-                [2, "火之碎晶", 20001, 59, 59, "False", "False", 0, 0],
-                [5111, "铁矿", 21201, 48, 48, "False", "False", 18, 0],
-                [5057, "黑铁锭", 20802, 49, 49, "False", "True", 68, 0],
-                [21800, "幻象棱晶", 26235, 61, 61, "False", "False", 0, 0],
-                [6526, "碧海储物椅", 52001, 65, 65, "False", "False", 0, 0],
-                [9999, "不可交易成品", 20803, 49, 0, "True", "False", 100, 0],
+                [1, "金币", 65002, 100, 0, 1, 1, 0, 0, "True", "False", 0, 0],
+                [20, "黑涡团军票", 65005, 63, 0, 1, 1, 0, 0, "True", "False", 0, 0],
+                [21, "双蛇党军票", 65006, 63, 0, 1, 1, 0, 0, "True", "False", 0, 0],
+                [22, "恒辉队军票", 65007, 63, 0, 1, 1, 0, 0, "True", "False", 0, 0],
+                [25, "狼印战绩", 65025, 63, 0, 1, 1, 0, 0, "True", "False", 0, 0],
+                [2, "火之碎晶", 20001, 59, 58, 1, 1, 0, 0, "False", "False", 0, 0],
+                [5111, "铁矿", 21201, 48, 47, 15, 1, 0, 0, "False", "False", 18, 0],
+                [5057, "黑铁锭", 20802, 49, 48, 16, 1, 0, 0, "False", "True", 68, 0],
+                [21800, "幻象棱晶", 26235, 61, 60, 1, 1, 0, 0, "False", "False", 0, 0],
+                [6526, "碧海储物椅", 52001, 65, 68, 1, 1, 0, 0, "False", "False", 0, 0],
+                [49249, "宫廷爱人之剑", 30703, 2, 10, 770, 2, 1, 1, "False", "True", 0, 0],
+                [9999, "不可交易成品", 20803, 49, 0, 740, 3, 1, 1, "True", "False", 100, 0],
             ])
-            _write_csv(csv_dir / "ItemAction.csv", ["#", "Type", "Data[0]", "Data[1]", "Data[2]"], [
+            _write_csv(csv_dir / "ClassJob.csv", ["#", "Name"], [[1, "剑术师"]])
+            _write_csv(csv_dir / "EquipSlotCategory.csv", ["#", "MainHand"], [[1, 1]])
+            _write_csv(csv_dir / "ClassJobCategory.csv", ["#", "Name", "ADV", "GLA"], [[1, "全职业", "False", "True"]])
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0", "Data1", "Data2"], [
                 [0, 0, 0, 0, 0],
             ])
             _write_csv(csv_dir / "RecipeLevelTable.csv", ["#", "ClassJobLevel", "Stars"], [
@@ -822,10 +852,10 @@ class DbDataTests(unittest.TestCase):
                 [700, 100, 3],
             ])
             _write_csv(csv_dir / "Recipe.csv", [
-                "#", "CraftType", "RecipeLevelTable", "Item{Result}", "Amount{Result}",
+                "#", "CraftType", "RecipeLevelTable", "ItemResult", "AmountResult",
                 "SecretRecipeBook",
-                "Item{Ingredient}[0]", "Amount{Ingredient}[0]",
-                "Item{Ingredient}[1]", "Amount{Ingredient}[1]",
+                "Ingredient0", "AmountIngredient0",
+                "Ingredient1", "AmountIngredient1",
             ], [
                 [43, 1, 16, 5057, 1, 0, 5111, 3, 2, 1],
                 [44, 1, 700, 21800, 2, 0, 5057, 1, 0, 0],
@@ -837,7 +867,7 @@ class DbDataTests(unittest.TestCase):
                 [262145, "素材商", 0],
                 [262146, "限定素材商", 65536],
             ])
-            _write_csv(csv_dir / "GilShopItem.csv", ["#", "Item", "Quest{Required}[0]"], [
+            _write_csv(csv_dir / "GilShopItem.csv", ["#", "Item", "QuestRequired0"], [
                 ["262145.0", 5111, 0],
                 ["262146.0", 5057, 0],
             ])
@@ -852,7 +882,7 @@ class DbDataTests(unittest.TestCase):
                 [3, 3, 1, 1],
             ])
             _write_csv(csv_dir / "GCScripShopItem.csv", [
-                "#", "Item", "Required{GrandCompanyRank}", "Cost{GCSeals}", "SortKey",
+                "#", "Item", "RequiredGrandCompanyRank", "CostGCSeals", "SortKey",
             ], [
                 ["1.0", 21800, 1, 200, 1],
                 ["2.0", 21800, 1, 200, 1],
@@ -861,13 +891,13 @@ class DbDataTests(unittest.TestCase):
             ])
             _write_csv(csv_dir / "SpecialShop.csv", [
                 "#", "Name", "UseCurrencyType",
-                "Item{Receive}[0][0]", "Count{Receive}[0][0]", "HQ{Receive}[0][0]",
-                "Item{Cost}[0][0]", "Count{Cost}[0][0]", "HQ{Cost}[0][0]",
-                "Quest{Item}[0]", "Achievement{Unlock}[0]",
+                "Item0Item0", "Item0ReceiveCount0", "Item0ReceiveHq0",
+                "Item0ItemCost0", "Item0CurrencyCost0", "Item0CostType0",
+                "Item0Quest", "Item0AchievementUnlock",
             ], [
                 [1769500, "狼印兑换", 0, 21800, 1, "False", 25, 100, 0, 0, 0],
             ])
-            _write_csv(csv_dir / "ENpcBase.csv", ["#", "ENpcData[0]", "ENpcData[1]", "ENpcData[2]", "ENpcData[3]", "ENpcData[4]", "ENpcData[5]"], [
+            _write_csv(csv_dir / "ENpcBase.csv", ["#", "ENpcData0", "ENpcData1", "ENpcData2", "ENpcData3", "ENpcData4", "ENpcData5"], [
                 [1001001, 262145, 262146, 1441793, 1441794, 1441795, 1769500],
             ])
             _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular"], [
@@ -882,6 +912,16 @@ class DbDataTests(unittest.TestCase):
             self.assertEqual(market["5057"]["name"], "黑铁锭")
             self.assertEqual(market["5057"]["icon"], 20802)
             self.assertTrue(market["5057"]["canBeHq"])
+            # Marketable catalog metadata projected compactly; common rarity (1) & untradable omitted
+            self.assertEqual(market["5057"]["c"], 48)
+            self.assertNotIn("il", market["5057"])
+            self.assertNotIn("ra", market["5057"])
+            self.assertEqual(market["49249"]["c"], 10)
+            self.assertEqual(market["49249"]["il"], 770)
+            self.assertEqual(market["49249"]["ra"], 2)
+            self.assertNotIn("c", market["9999"])
+            self.assertNotIn("il", market["9999"])
+            self.assertNotIn("ra", market["9999"])
 
             # Marketable recipes projected with level & optional stars; untradable 9999 excluded
             self.assertEqual(market["5057"]["r"], [[43, 1, 16, 1, [[5111, 3], [2, 1]]]])
@@ -926,21 +966,21 @@ class DbDataTests(unittest.TestCase):
             ])
             _write_csv(csv_dir / "Item.csv", [
                 "#", "Name", "Icon", "ItemUICategory", "ItemSearchCategory",
-                "Level{Equip}", "Level{Item}", "Rarity", "IsUntradable", "CanBeHq",
+                "LevelEquip", "LevelItem", "Rarity", "IsUntradable", "CanBeHq",
                 "EquipSlotCategory", "ClassJobCategory", "ItemAction",
             ], [
                 # Marketable level-100 green tank armor -> emits c, il, el=100, jc=59, ra=2
                 [42001, "御敌上衣", 43001, 35, 34, 100, 710, 2, "False", "True", 4, 59, 0],
                 # Marketable level-1 white glamour gear -> explicitly emits el=1, jc=1 (omits ra=1)
                 [42002, "礼服外套", 43002, 35, 34, 1, 1, 1, "False", "False", 4, 1, 0],
-                # Marketable non-wearable bait with Level{Equip} > 1 -> emits c, omits il/el/jc
+                # Marketable non-wearable bait with LevelEquip > 1 -> emits c, omits il/el/jc
                 [2606, "极地磷虾", 27001, 33, 30, 50, 1, 1, "False", "False", 0, 0, 0],
                 # Untradable equipment -> omits c/il/el/jc/ra
                 [42003, "不可交易护甲", 43003, 35, 0, 100, 730, 3, "True", "False", 4, 59, 0],
                 # Tradable but non-searchable equipment -> omits c/il/el/jc/ra
                 [42004, "不上板装备", 43004, 35, 0, 90, 620, 2, "False", "False", 4, 64, 0],
             ])
-            _write_csv(csv_dir / "ItemAction.csv", ["#", "Type", "Data[0]", "Data[1]", "Data[2]"], [
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0", "Data1", "Data2"], [
                 [0, 0, 0, 0, 0],
             ])
 
@@ -969,3 +1009,80 @@ class DbDataTests(unittest.TestCase):
             self.assertEqual(market["2606"], {"name": "极地磷虾", "icon": 27001, "c": 30})
             self.assertEqual(market["42003"], {"name": "不可交易护甲", "icon": 43003})
             self.assertEqual(market["42004"], {"name": "不上板装备", "icon": 43004})
+
+    def test_exd_schema_two_row_headers_and_column_names(self):
+        import csv
+
+        def write_exd_csv(path: Path, header: list[str], rows: list[list]):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("w", encoding="utf-8-sig", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(header)
+                w.writerow(["str"] * len(header))
+                w.writerows(rows)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            csv_dir.mkdir()
+            out_dir = root / "data"
+
+            write_exd_csv(csv_dir / "Item.csv", [
+                "#", "Name", "Description", "Icon", "ItemUICategory", "ItemSearchCategory",
+                "LevelEquip", "LevelItem", "Rarity", "StackSize", "IsUnique", "IsUntradable",
+                "CanBeHq", "PriceMid", "PriceLow", "EquipSlotCategory", "ClassJobCategory",
+                "ItemAction", "AdditionalData", "ModelMain", "ModelSub",
+            ], [
+                [1, "金币", "", 65002, 100, 0, 1, 1, 1, 1, "True", "True", "False", 0, 0, 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [100, "测试长剑", "EXDSchema 武器", 30703, 2, 10, 50, 120, 2, 1, "False", "False", "True", 500, 25, 1, 1, 0, 0, "201, 1, 1, 0", "0, 0, 0, 0"],
+                [200, "测试矿石", "", 21201, 48, 47, 1, 1, 1, 999, "False", "False", "False", 20, 5, 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [300, "测试套装", "", 26000, 112, 0, 1, 1, 1, 1, "False", "False", "False", 0, 0, 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+            ])
+            write_exd_csv(csv_dir / "Stain.csv", ["#", "Color", "Shade", "Name"], [
+                [1, 0xE4DFD0, 2, "素雪白"],
+            ])
+            write_exd_csv(csv_dir / "ClassJob.csv", ["#", "Name"], [[1, "剑术师"]])
+            write_exd_csv(csv_dir / "EquipSlotCategory.csv", ["#", "MainHand"], [[1, 1]])
+            write_exd_csv(csv_dir / "ClassJobCategory.csv", ["#", "Name", "ADV", "GLA"], [[1, "全职业", "False", "True"]])
+            write_exd_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0", "DataHQ0"], [[0, 0, 0, 0]])
+            write_exd_csv(csv_dir / "MirageStoreSetItem.csv", [
+                "#", "MainHand", "OffHand", "Head", "Body", "Hands", "Legs", "Feet",
+                "Earrings", "Necklace", "Bracelets", "Ring",
+            ], [
+                [300, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0],
+            ])
+            write_exd_csv(csv_dir / "Recipe.csv", [
+                "#", "CraftType", "RecipeLevelTable", "ItemResult", "AmountResult",
+                "SecretRecipeBook", "Ingredient0", "AmountIngredient0",
+            ], [
+                [50, 1, 1, 100, 1, 0, 200, 3],
+            ])
+            write_exd_csv(csv_dir / "RecipeLevelTable.csv", ["#", "ClassJobLevel", "Stars"], [[1, 50, 0]])
+            # Currency.csv is no longer needed; all active sheets use 2-row EXDSchema headers.
+            write_exd_csv(csv_dir / "SpecialShop.csv", [
+                "#", "Name", "UseCurrencyType", "Quest",
+                "Item0Item0", "Item0ReceiveCount0", "Item0ReceiveHq0",
+                "Item0ItemCost0", "Item0CurrencyCost0", "Item0CostType0", "Item0CollectabilityCost0",
+                "Item0Quest", "Item0AchievementUnlock",
+            ], [
+                [1769501, "EXD兑换", 0, 0, 100, 1, "False", 200, 5, 0, 0, 0, 0],
+            ])
+            write_exd_csv(csv_dir / "ENpcBase.csv", ["#", "ENpcData0"], [[1001001, 1769501]])
+            write_exd_csv(csv_dir / "ENpcResident.csv", ["#", "Singular"], [[1001001, "测试商贩"]])
+
+            db_data.build(csv_dir, out_dir, commit="1338b19a800d0ecf5ea14e3a433003c687110a11")
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                stain = json.loads(conn.execute("SELECT value_json FROM lookups WHERE kind = 'stains' AND id = '1'").fetchone()[0])
+                self.assertEqual(stain["name"], "素雪白")
+                item100 = conn.execute("SELECT equip_level, item_level, price_mid, price_low, preview_json FROM items WHERE id = 100").fetchone()
+                self.assertEqual(item100[:4], (50, 120, 500, 25))
+                self.assertEqual(json.loads(item100[4])["kind"], "weapon")
+                outfit = json.loads(conn.execute("SELECT preview_json FROM items WHERE id = 300").fetchone()[0])
+                self.assertEqual(outfit, {"kind": "outfit", "itemIds": [100]})
+                rec = conn.execute("SELECT result_item_id, craft, level FROM recipes WHERE id = 50").fetchone()
+                self.assertEqual(rec, (100, "锻铁匠", 50))
+                ex = conn.execute("SELECT qty FROM item_relations WHERE item_id = 100 AND kind = 'shop_exchange'").fetchone()
+                self.assertEqual(ex, (1,))
+            finally:
+                conn.close()

@@ -11,7 +11,9 @@ CREATE TABLE recipes (
   id INTEGER PRIMARY KEY,
   result_item_id INTEGER NOT NULL,
   craft TEXT NOT NULL,
-  yield_count INTEGER NOT NULL
+  yield_count INTEGER NOT NULL,
+  level INTEGER NOT NULL DEFAULT 0,
+  stars INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX idx_recipes_result ON recipes(result_item_id, id);
@@ -22,9 +24,11 @@ CREATE INDEX idx_recipes_result ON recipes(result_item_id, id);
 | 列名 | 类型 | 约束 | 来源 | 说明 |
 | --- | --- | --- | --- | --- |
 | `id` | `INTEGER` | `PRIMARY KEY` | `Recipe.#` | 配方原生 ID |
-| `result_item_id` | `INTEGER` | `NOT NULL` | `Recipe.Item{Result}` | 成品物品 ID，关联 [`items.id`](items.md) |
+| `result_item_id` | `INTEGER` | `NOT NULL` | `Recipe.ItemResult` | 成品物品 ID，关联 [`items.id`](items.md) |
 | `craft` | `TEXT` | `NOT NULL` | `Recipe.CraftType` | 制作职业中文名（刻木匠、锻铁匠、炼金术士等 8 生产职业） |
-| `yield_count` | `INTEGER` | `NOT NULL` | `Recipe.Amount{Result}` | 每次制作产出的成品数量 |
+| `yield_count` | `INTEGER` | `NOT NULL` | `Recipe.AmountResult` | 每次制作产出的成品数量 |
+| `level` | `INTEGER` | `NOT NULL` | `RecipeLevelTable.ClassJobLevel` | 配方等级（通过 `Recipe.RecipeLevelTable` 关联） |
+| `stars` | `INTEGER` | `NOT NULL` | `RecipeLevelTable.Stars` | 配方星级（0～4 星） |
 
 ## 常见查询
 

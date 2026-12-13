@@ -257,6 +257,14 @@ const bootExpansions: Array<[string, string]> = [
                 </button>
               ))}
             </div>
+            <span class="qw-exp-sep" aria-hidden="true"></span>
+            <button id="qw-solo-only" type="button" class="qw-exp-chip qw-solo-chip" aria-pressed="false" title="仅显示包含单人任务战斗的任务">
+              <svg class="qw-solo-sword" viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1.5 10.5 10.5 1.5M8 1.5h2.5V4M3 6.5 5.5 9"/>
+                <path d="M10.5 10.5 1.5 1.5M4 1.5H1.5V4M9 6.5 6.5 9" opacity=".72"/>
+              </svg>
+              <span>仅单人任务</span>
+            </button>
           </div>
         </div>
       </header>
@@ -301,6 +309,14 @@ const bootExpansions: Array<[string, string]> = [
                     <span class="qw-duty-key" aria-hidden="true"></span>
                     <span>关联副本</span>
                   </label>
+                  <label class="qw-check">
+                    <input id="qw-show-solo" type="checkbox" checked/>
+                    <svg class="qw-solo-key" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M1.5 10.5 10.5 1.5M8 1.5h2.5V4M3 6.5 5.5 9"/>
+                      <path d="M10.5 10.5 1.5 1.5M4 1.5H1.5V4M9 6.5 6.5 9" opacity=".72"/>
+                    </svg>
+                    <span>单人任务</span>
+                  </label>
                 </div>
                 <div class="qw-legend-keys" aria-hidden="true">
                   <span><i class="qw-key-solid"></i>AND 顺序</span>
@@ -309,6 +325,14 @@ const bootExpansions: Array<[string, string]> = [
                   <span><i class="qw-legend-and"></i>AND 汇合</span>
                   <span><i class="qw-legend-or"></i>OR 汇合</span>
                   <span><i class="qw-legend-duty"></i>副本节点</span>
+                  <span>
+                    <i class="qw-legend-solo">
+                      <svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M1.5 10.5 10.5 1.5M8 1.5h2.5V4M3 6.5 5.5 9"/>
+                        <path d="M10.5 10.5 1.5 1.5M4 1.5H1.5V4M9 6.5 6.5 9" opacity=".72"/>
+                      </svg>
+                    </i>单人任务
+                  </span>
                 </div>
               </div>
             </div>
@@ -388,6 +412,9 @@ const bootExpansions: Array<[string, string]> = [
 
         <!-- Shared Right Game-Engine Inspector (Overlay in Atlas mode, Docked in Table mode, Full-Stage Fill when expanded) -->
         <aside id="qw-inspector" class="qw-inspector" aria-label="任务检视面板" aria-live="polite" hidden>
+          <div id="qwi-sheet-handle" class="qw-sheet-handle" role="button" tabindex="0" aria-label="展开或收起详情面板" title="点击或上滑展开，下滑收起">
+            <span class="qw-sheet-grabber" aria-hidden="true"></span>
+          </div>
           <div class="qw-inspector-head">
             <div class="qw-inspector-head-left">
               <div class="qw-inspector-nav" role="group" aria-label="选择历史导航">
@@ -397,6 +424,13 @@ const bootExpansions: Array<[string, string]> = [
               <span id="qwi-section" class="qw-inspector-section">主线</span>
             </div>
             <div class="qw-inspector-head-actions">
+              <button id="qwi-locate-head" type="button" class="qw-permalink-btn qw-locate-head-btn" aria-label="在星图中居中定位" title="居中定位">
+                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="3.5"/>
+                  <path d="M8 1.75v2M8 12.25v2M1.75 8h2M12.25 8h2"/>
+                </svg>
+                <span>定位</span>
+              </button>
               <button id="qwi-copy-link" type="button" class="qw-permalink-btn" title="复制当前任务直链">复制链接</button>
               <button id="qwi-expand" type="button" class="qw-permalink-btn qw-expand-btn" aria-expanded="false" title="放大展开阅读">
                 <svg class="qw-icon-expand" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -415,9 +449,6 @@ const bootExpansions: Array<[string, string]> = [
             <h2 id="qwi-title">任务名称</h2>
             <p id="qwi-meta" class="qw-inspector-meta"></p>
             <div id="qwi-badges" class="qw-inspector-badges"></div>
-            <div id="qwi-banner-wrap" class="qw-inspector-banner" hidden>
-              <img id="qwi-banner" alt=""/>
-            </div>
           </div>
 
           <div id="qwi-tabs" class="qw-inspector-tabs" role="tablist" aria-label="详情分页">
@@ -428,6 +459,9 @@ const bootExpansions: Array<[string, string]> = [
 
           <div id="qwi-quest-body" class="qw-inspector-body">
             <div id="qwi-pane-overview" class="qw-tab-pane">
+              <div id="qwi-banner-wrap" class="qw-inspector-banner" hidden>
+                <img id="qwi-banner" alt=""/>
+              </div>
               <div id="qwi-facts" class="qw-facts"></div>
 
               <section id="qwi-todos-wrap" class="qw-detail-section" hidden>
@@ -438,6 +472,11 @@ const bootExpansions: Array<[string, string]> = [
               <section id="qwi-duties-wrap" class="qw-detail-section" hidden>
                 <h3>关联副本</h3>
                 <div id="qwi-duties" class="qw-duty-chips"></div>
+              </section>
+
+              <section id="qwi-solo-wrap" class="qw-detail-section" hidden>
+                <h3>单人任务战斗</h3>
+                <div id="qwi-solo" class="qw-solo-list"></div>
               </section>
 
               <section id="qwi-turnins-wrap" class="qw-detail-section" hidden>

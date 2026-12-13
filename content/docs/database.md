@@ -3,7 +3,7 @@
 
 # 数据库总览
 
-`icexiv.sqlite` 是 IceXIV 生态中游戏结构化数据的**单一权威事实源**（Single Source of Truth）。由阶段 1（`scripts/db_data/` 与 `scripts/audit_item_routes.py`）从国服解包表 `ffxiv-datamining-cn` 构建并发布至 CDN `/data/icexiv.sqlite`，随 `manifest.json` 校验分发。
+`icexiv.sqlite` 是 IceXIV 生态中游戏结构化数据的**单一权威事实源**（Single Source of Truth）。由阶段 1（`scripts/db_data/` 与 `scripts/audit_item_routes.py`）从国服解包表 `ffxiv-datamining-cn`（`exd-schema` 分支）构建并发布至 CDN `/data/icexiv.sqlite`，随 `manifest.json` 校验分发。各页面 Tab 与上游 EXDSchema CSV 表之间的完整实体关联见 [上游 CSV 实体关系](database/relationship.md)。
 
 #pele.diagram(r#"""
 flowchart TB
@@ -44,4 +44,5 @@ flowchart TB
 | 任务 | `quest_series` | 含 2 个及以上任务的任务系列目录 | [quest_series](database/quest_series.md) |
 | 副本 | `duties` | 核心 PVE 副本与任务关联副本目录（类型、等级、装等、资料片、前置副本与封面图） | [duties](database/duties.md) |
 | 副本 | `quest_duties` | 任务与副本的多对多有向关系边表（开启并通关 / 完成解锁 / 前置通关） | [quest_duties](database/quest_duties.md) |
+| 任务 | `quest_battles` | 任务内置单人任务战斗表（整合 `ContentType = 7` 任务战斗与 `QuestBattle.csv`） | [quest_battles](database/quest_battles.md) |
 | 核验审计 | `item_routes` | 全量物品 3D 预览分流回放与独立证据核验结果 | [item_routes](database/item_routes.md) |
