@@ -38,6 +38,18 @@ const SHARED_TABLES: &[&str] = &[
     "chara/xls/charamake/human.cmp",
     "chara/xls/bonedeformer/human.pbd",
     "chara/xls/equipmentparameter/equipmentparameter.eqp",
+    "chara/xls/equipmentparameter/gimmickparameter.gmp",
+    "chara/common/texture/-toon.tex",
+    "chara/common/texture/sphere_d_array.tex",
+    "chara/common/texture/tile_norm_array.tex",
+    "chara/common/texture/tile_orb_array.tex",
+    "common/graphics/chara_shader_param.spm",
+    "common/graphics/texture/-caustics.tex",
+    "common/graphics/texture/-output_lut_p.tex",
+    "common/graphics/texture/-sss_kernel_ssst.tex",
+    "bgcommon/nature/sky/ambient/skylight.amb",
+    "bgcommon/nature/star/texture/star1.tex",
+    "bgcommon/nature/moon/texture/moon.tex",
     "bgcommon/nature/detail/texture/detail_d_array.tex",
     "bgcommon/nature/detail/texture/detail_n_array.tex",
 ];
@@ -333,6 +345,32 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
     for race in 1u8..=18 {
         work.push(Work::Raw(format!(
             "chara/xls/attachoffset/c{race:02}01.atch"
+        )));
+    }
+
+    // EQDP also covers NPC bodies without a standalone child skin or skeleton.
+    for race in (1..=18)
+        .map(|id| id * 100 + 1)
+        .chain(CHILD_RACE_CODES.iter().copied())
+        .chain([704, 9104, 9204])
+    {
+        for domain in ["equipment", "accessory"] {
+            work.push(Work::Raw(format!(
+                "chara/xls/charadb/{domain}deformerparameter/c{race:04}.eqdp"
+            )));
+        }
+    }
+    // Probe the renderer's three-digit weather IDs and byte-sized face paint IDs.
+    for id in 1..=999 {
+        for layer in ["cloud", "cloudside"] {
+            work.push(Work::Raw(format!(
+                "bgcommon/nature/cloud/texture/{layer}_{id:03}.tex"
+            )));
+        }
+    }
+    for id in 1..=u8::MAX {
+        work.push(Work::Raw(format!(
+            "chara/common/texture/decal_face/_decal_{id}.tex"
         )));
     }
 
@@ -1175,6 +1213,27 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
 mod tests {
     use super::*;
     use crate::data::{ItemRecord, ItemsDoc, NpcArmorPiece, NpcRecord, PreviewSpec};
+
+    #[test]
+    fn shared_character_and_environment_assets_do_not_require_item_or_npc_seeds() {
+        let work = build_seed_work(&ItemsDoc { items: vec![] }, &[]);
+        for path in [
+            "chara/xls/bonedeformer/human.pbd",
+            "chara/common/texture/-toon.tex",
+            "chara/common/texture/decal_face/_decal_69.tex",
+            "common/graphics/texture/-caustics.tex",
+            "bgcommon/nature/cloud/texture/cloud_001.tex",
+            "bgcommon/nature/cloud/texture/cloudside_070.tex",
+        ] {
+            assert!(work.contains(&Work::Raw(path.into())), "{path}");
+        }
+        for domain in ["equipment", "accessory"] {
+            for race in [101, 501, 601, 704, 1404, 1801, 9104, 9204] {
+                let path = format!("chara/xls/charadb/{domain}deformerparameter/c{race:04}.eqdp");
+                assert!(work.contains(&Work::Raw(path.clone())), "{path}");
+            }
+        }
+    }
 
     #[test]
     fn seed_work_publishes_companion_pap_and_equipment_est_consumers() {
