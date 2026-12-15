@@ -356,3 +356,235 @@ test('NPC preview builds humanoid actor (adult & BodyType 4 child) with 1-based 
   assert.equal(charaBuilt.scene.entities[0].asset.isDemihuman, true);
   assert.equal(charaBuilt.scene.entities[0].transform[0], 1.2);
 });
+
+test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bows, offhands, and scene props', async () => {
+  const {buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
+
+  const buildWtd = entries => {
+    const buf = new ArrayBuffer(4 + entries.length * 8);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    view.setUint16(0, 1, true);
+    view.setUint16(2, entries.length, true);
+    entries.forEach(([start, tag], i) => {
+      view.setUint32(4 + i * 8, start, true);
+      [...tag].reverse().forEach((ch, k) => { bytes[8 + i * 8 + k] = ch.charCodeAt(0); });
+    });
+    return bytes;
+  };
+
+  const buildAtch = rows => {
+    const stateCount = 6;
+    const strings = [];
+    const strOffsets = new Map();
+    let cursor = 36 + 4 * rows.length + 32 * rows.length * stateCount;
+    const intern = str => {
+      if (!str) return 0;
+      if (strOffsets.has(str)) return strOffsets.get(str);
+      const off = cursor;
+      strOffsets.set(str, off);
+      const enc = new TextEncoder().encode(`${str}\0`);
+      strings.push({off, enc});
+      cursor += enc.length;
+      return off;
+    };
+    rows.forEach(r => r.states.forEach(s => { if (s?.bone) intern(s.bone); }));
+    const buf = new ArrayBuffer(cursor);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    view.setUint16(0, rows.length, true);
+    view.setUint16(2, stateCount, true);
+    const maskOff = 4 + 4 * rows.length;
+    const start = 36 + 4 * rows.length;
+    rows.forEach((r, i) => {
+      [...r.tag].reverse().forEach((ch, k) => { bytes[4 + i * 4 + k] = ch.charCodeAt(0); });
+      if (r.mirrorBit) {
+        const wOff = maskOff + ((i >> 5) << 2);
+        view.setUint32(wOff, view.getUint32(wOff, true) | (1 << (i & 31)), true);
+      }
+      r.states.forEach((st, j) => {
+        if (!st) return;
+        const pos = start + 32 * (i * stateCount + j);
+        view.setUint32(pos, intern(st.bone), true);
+        view.setFloat32(pos + 4, st.scale, true);
+        view.setFloat32(pos + 8, st.pos?.[0] ?? 0, true);
+        view.setFloat32(pos + 12, st.pos?.[1] ?? 0, true);
+        view.setFloat32(pos + 16, st.pos?.[2] ?? 0, true);
+        view.setFloat32(pos + 20, st.rot?.[0] ?? 0, true);
+        view.setFloat32(pos + 24, st.rot?.[1] ?? 0, true);
+        view.setFloat32(pos + 28, st.rot?.[2] ?? 0, true);
+      });
+    });
+    strings.forEach(({off, enc}) => bytes.set(enc, off));
+    return bytes;
+  };
+
+  const buildPap = names => {
+    const infoOffset = 26;
+    const buf = new ArrayBuffer(infoOffset + names.length * 40);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    bytes.set([0x70, 0x61, 0x70, 0x20], 0);
+    view.setUint16(8, names.length, true);
+    view.setUint32(14, infoOffset, true);
+    names.forEach((n, i) => bytes.set(new TextEncoder().encode(n), infoOffset + i * 40));
+    return bytes;
+  };
+
+  const attachWtd = buildWtd([
+    [601, '2bw'], [675, 'qvr'], [1601, 'clg'], [2201, '2kt'], [2251, 'ksh'],
+    [2701, '2ff'], [3001, 'bld'], [3051, 'bll'], [5001, 'saw'], [5061, 'csr'], [5081, 'tbl'],
+  ]);
+  const motionWtd = buildWtd([
+    [601, '2bw'], [675, 'emp'], [1601, 'clw'], [2201, '2kt'], [2251, 'emp'],
+    [2701, '2ff'], [3001, 'bld'], [3051, 'bld'], [5001, 'wod'], [5061, 'emp'], [8041, 'bld'],
+  ]);
+  const c1401Atch = buildAtch([
+    {tag: '2ff', mirrorBit: false, states: [{bone: 'n_throw', scale: 0.85}, {bone: 'j_buki_sebo_l', scale: 0.75}]},
+    {tag: '2bw', mirrorBit: false, states: [{bone: 'n_buki_l', scale: 0.85}, {bone: 'j_buki_sebo_r', scale: 0.75}]},
+    {tag: 'qvr', mirrorBit: true, states: [{bone: 'j_buki_sebo_r', scale: 0.85}, {bone: 'j_buki_sebo_r', scale: 0.85}]},
+    {tag: 'clg', mirrorBit: false, states: [{bone: 'j_te_r', scale: 0.85}, {bone: 'j_te_r', scale: 0.85}]},
+    {tag: '2kt', mirrorBit: false, states: [{bone: 'n_buki_r', scale: 0.85}, {bone: 'j_buki_kosi_l', scale: 0.75}]},
+    {tag: 'ksh', mirrorBit: true, states: [{bone: 'j_buki_kosi_l', scale: 0.75}, {bone: 'j_buki_kosi_l', scale: 0.75}]},
+    {tag: 'bld', mirrorBit: false, states: [{bone: 'n_buki_r', scale: 0.85}, {bone: 'j_buki_sebo_l', scale: 0.75}, null, null, null, {bone: 'n_buki_r', scale: 0.85}]},
+    {tag: 'bll', mirrorBit: true, states: [{bone: 'n_buki_l', scale: 0.85}, {bone: 'j_buki_sebo_l', scale: 0.75}, null, null, null, {bone: 'n_buki_r', scale: 0.85}]},
+    {tag: 'saw', mirrorBit: false, states: [{bone: 'n_buki_r', scale: 0.85}, {bone: 'j_buki_kosi_l', scale: 0.75}]},
+    {tag: 'csr', mirrorBit: false, states: [{bone: 'n_buki_r', scale: 0.82}, {bone: 'j_buki_kosi_l', scale: 0}]},
+    {tag: 'tbl', mirrorBit: false, states: [{bone: 'n_root', scale: 0.88}, {bone: 'n_root', scale: 0.88}]},
+  ]);
+
+  const files = new Map([
+    ['chara/xls/weapontype/attach.wtd', attachWtd],
+    ['chara/xls/weapontype/motion.wtd', motionWtd],
+    ['chara/xls/attachoffset/c1401.atch', c1401Atch],
+    ['chara/human/c0101/skeleton/base/b0001/skl_c0101b0001.sklb', new Uint8Array([1])],
+    ['chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb', new Uint8Array([1])],
+    ['chara/human/c0101/animation/a0001/bt_2ff_emp/resident/idle.pap', buildPap(['cbbm_id0'])],
+    ['chara/human/c1401/animation/a0001/bt_common/resident/idle.pap', buildPap(['cbnm_id0'])],
+    ['chara/human/c0101/animation/a0001/bt_2bw_emp/resident/idle.pap', buildPap(['cbbm_id0'])],
+    ['chara/human/c0101/animation/a0001/bt_clw_clw/resident/idle.pap', buildPap(['cbbm_id0'])],
+    ['chara/human/c0101/animation/a0001/bt_2kt_emp/resident/idle.pap', buildPap(['cbbm_id0'])],
+    ['chara/human/c0101/animation/a0001/bt_bld_bld/resident/idle.pap', buildPap(['cbbm_id0'])],
+    ['chara/human/c0101/animation/a0001/bt_bld_bld/resident/style1.pap', buildPap(['cbbm_id0_style1'])],
+    ['chara/human/c0101/animation/a0001/bt_wod_emp/resident/craft.pap', buildPap(['cblm_id0_m_2lp', 'cblm_id0_s_2lp'])],
+    ['chara/weapon/w2701/skeleton/base/b0001/skl_w2701b0001.sklb', new Uint8Array([1])],
+    ['chara/weapon/w2701/animation/a0001/wp_common/resident/weapon.pap', buildPap(['cbnw_id0', 'cbbw_id0', 'cbbw_activ', 'cbbw_deact'])],
+    // Legacy bow w0601 has weapon.pap without *id0* records -> must gracefully omit motion
+    ['chara/weapon/w0601/skeleton/base/b0001/skl_w0601b0001.sklb', new Uint8Array([1])],
+    ['chara/weapon/w0601/animation/a0001/wp_common/resident/weapon.pap', buildPap(['cbbw_bow_1'])],
+  ]);
+
+  const source = {
+    exists: async p => files.has(p),
+    read: async p => {
+      if (!files.has(p)) throw new DOMException(p, 'NotFoundError');
+      return files.get(p);
+    },
+  };
+  const actors = {'6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb', customize: new Array(26).fill(0), equipment: []}};
+
+  // 1. SGE #48190 defaults to drawn battle_idle on n_throw with cbbw_id0 & resident:true
+  const sgeDrawn = await buildPreviewScene(
+    {kind: 'weapon', itemId: 48190, category: 109, slot: 13, modelMain: '8590592653'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0]},
+    {actors, source},
+  );
+  assert.equal(sgeDrawn.scene.entities[0].asset.record, 'cbbm_id0');
+  assert.equal(sgeDrawn.scene.entities[1].asset.resident, true);
+  assert.equal(sgeDrawn.scene.entities[1].motion.clip.record, 'cbbw_id0');
+  assert.equal(sgeDrawn.scene.entities[1].motion.clock, 'scene');
+  assert.equal(sgeDrawn.scene.attachments[0].anchor, 'n_throw');
+
+  // SGE stowed moves to j_buki_sebo_l with cbnw_id0 & resident:false
+  const sgeStowed = await buildPreviewScene(
+    {kind: 'weapon', itemId: 48190, category: 109, slot: 13, modelMain: '8590592653'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'stowed', poseId: 'idle'},
+    {actors, source},
+  );
+  assert.equal(sgeStowed.scene.entities[0].asset.record, 'cbnm_id0');
+  assert.equal(sgeStowed.scene.entities[1].asset.resident, false);
+  assert.equal(sgeStowed.scene.entities[1].motion.clip.record, 'cbnw_id0');
+  assert.equal(sgeStowed.scene.attachments[0].anchor, 'j_buki_sebo_l');
+
+  // 2. Legacy Bow w0601 + quiver: paired sub mounted, atr_arrow hidden when stowed, no broken motion
+  const bowStowed = await buildPreviewScene(
+    {kind: 'weapon', itemId: 166, category: 4, slot: 13, modelMain: '601', modelSub: '675'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'stowed'},
+    {actors, source},
+  );
+  assert.equal(bowStowed.scene.entities.length, 3); // wearer + bow + quiver
+  assert.deepEqual(bowStowed.scene.entities[1].asset.hiddenAttributes, ['atr_arrow']);
+  assert.equal(bowStowed.scene.entities[1].motion, undefined);
+  assert.equal(bowStowed.scene.attachments[1].anchor, 'j_buki_sebo_r');
+
+  // 3. Monk glove-type weapon (#39921 w1601 + e8818) wears gear:glv + mounts both hands (j_te_r / j_te_l)
+  const monk = await buildPreviewScene(
+    {kind: 'weapon', itemId: 39921, category: 1, slot: 13, modelMain: '8590526017', modelSub: '74354'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0]},
+    {actors, source},
+  );
+  assert.deepEqual(monk.scene.entities.map(e => e.id), ['wearer', 'gear:glv', 'item', 'item:sub']);
+  assert.equal(monk.scene.entities[1].asset.kind, 'equipment');
+  assert.equal(monk.scene.entities[1].asset.equipSlotCategory, 5);
+  assert.equal(monk.scene.attachments[0].kind, 'wear');
+  assert.equal(monk.scene.attachments[1].anchor, 'j_te_r');
+  assert.equal(monk.scene.attachments[2].anchor, 'j_te_l');
+
+  // Monk standalone subIndex=1 renders e8818 equipment glove instead of nonexistent w8818
+  const monkSubStandalone = await buildPreviewScene(
+    {kind: 'weapon', itemId: 39921, category: 1, slot: 13, modelMain: '8590526017', modelSub: '74354'},
+    {mode: 'standalone', race: '6', gender: 1, subIndex: 1, stainIds: [0, 0]},
+    {actors, source},
+  );
+  assert.equal(monkSubStandalone.scene.entities[0].asset.kind, 'equipment');
+  assert.equal(monkSubStandalone.scene.entities[0].asset.equipSlotCategory, 5);
+
+  // 4. VPR dual blades: normal drawn = n_buki_r + n_buki_l; style1 = both merged on n_buki_r (state 5)
+  const vprDual = await buildPreviewScene(
+    {kind: 'weapon', itemId: 41808, category: 110, slot: 13, modelMain: '3001', modelSub: '3051'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'drawn', poseId: 'battle_idle'},
+    {actors, source},
+  );
+  assert.deepEqual(vprDual.scene.attachments.map(a => a.anchor), ['n_buki_r', 'n_buki_l']);
+
+  const vprStyle1 = await buildPreviewScene(
+    {kind: 'weapon', itemId: 41808, category: 110, slot: 13, modelMain: '3001', modelSub: '3051'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'drawn', poseId: 'style1'},
+    {actors, source},
+  );
+  assert.equal(vprStyle1.scene.entities[0].asset.record, 'cbbm_id0_style1');
+  assert.deepEqual(vprStyle1.scene.attachments.map(a => a.anchor), ['n_buki_r', 'n_buki_r']);
+
+  // 5. Crafter offhand tool (csr, slot=2): visible drawn, hidden stowed without throwing
+  const csrDrawn = await buildPreviewScene(
+    {kind: 'weapon', itemId: 266, category: 13, slot: 2, modelMain: '5061'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'drawn'},
+    {actors, source},
+  );
+  assert.equal(csrDrawn.scene.entities.length, 2);
+  assert.equal(csrDrawn.scene.attachments[0].anchor, 'n_buki_l');
+
+  const csrStowed = await buildPreviewScene(
+    {kind: 'weapon', itemId: 266, category: 13, slot: 2, modelMain: '5061'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'stowed'},
+    {actors, source},
+  );
+  assert.equal(csrStowed.scene.entities.length, 1); // wearer only, hidden tool omitted gracefully
+
+  // 6. Crafter main tool + worktable (tbl): worktable omitted in battle_idle, shown in work pose
+  const crpIdle = await buildPreviewScene(
+    {kind: 'weapon', itemId: 259, category: 12, slot: 1, modelMain: '5001', modelSub: '5081'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'drawn', poseId: 'battle_idle'},
+    {actors, source},
+  );
+  assert.deepEqual(crpIdle.scene.entities.map(e => e.id), ['wearer', 'item']);
+
+  const crpWork = await buildPreviewScene(
+    {kind: 'weapon', itemId: 259, category: 12, slot: 1, modelMain: '5001', modelSub: '5081'},
+    {mode: 'actor', race: '6', gender: 1, stainIds: [0, 0], weaponStance: 'drawn', poseId: 'work'},
+    {actors, source},
+  );
+  assert.deepEqual(crpWork.scene.entities.map(e => e.id), ['wearer', 'item', 'item:sub']);
+  assert.equal(crpWork.scene.entities[0].asset.record, 'cblm_id0_m_2lp');
+  assert.equal(crpWork.scene.attachments[1].anchor, 'n_root');
+});

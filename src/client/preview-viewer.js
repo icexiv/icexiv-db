@@ -14,6 +14,13 @@ import {
   usesActor,
 } from './preview-scene-builder.js';
 import {
+  STOWED_POSES,
+  candidateDrawnPoses,
+  listAvailableActorPoses,
+  resolveActorPose,
+  resolveWeaponAttachment,
+} from './game-tables.js';
+import {
   FILE_CATEGORIES,
   ISSUE_CATEGORIES,
   KEY_WEBGPU_FEATURES,
@@ -494,23 +501,128 @@ button:focus-visible, select:focus-visible {
   padding: 0;
   font-size: 13px;
 }
-.cam-divider {
+.cam-divider,
+.pose-divider {
   width: 1px;
   height: 14px;
   margin: 0 2px;
   background: rgba(255, 255, 255, .16);
+  flex: 0 0 auto;
+}
+
+.pose-hud {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(18, 22, 26, .68);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, .1);
+  max-width: calc(100% - 24px);
+}
+.pose-hud button {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, .75);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms, color 120ms;
+}
+.pose-hud button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .12);
+  color: #ffffff;
+}
+.pose-hud button[aria-pressed="true"] {
+  background: rgba(255, 255, 255, .22);
+  color: #ffffff;
+}
+.pose-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.pose-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 120px;
+}
+.pose-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pose-caret {
+  font-size: 10px;
+  opacity: .75;
+  flex: 0 0 auto;
+}
+.pose-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 6;
+  min-width: 128px;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 9px;
+  background: rgba(18, 22, 26, .92);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .42);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  scrollbar-width: thin;
+}
+.pose-menu .pose-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  text-align: left;
+  color: rgba(255, 255, 255, .82);
+}
+.pose-menu .pose-option:hover {
+  background: rgba(255, 255, 255, .12);
+  color: #ffffff;
+}
+.pose-menu .pose-option[aria-selected="true"] {
+  background: rgba(255, 255, 255, .2);
+  color: #ffffff;
+}
+.pose-option-check {
+  font-size: 11px;
+  opacity: .9;
 }
 
 .hint {
   position: absolute;
-  right: 12px;
-  bottom: 14px;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 2;
   padding: 3px 8px;
   border-radius: 6px;
   background: rgba(18, 22, 26, .62);
   color: rgba(255, 255, 255, .78);
   font-size: 11px;
+  white-space: nowrap;
   pointer-events: none;
   transition: opacity 300ms;
 }
@@ -1496,6 +1608,45 @@ button:disabled, select:disabled, input:disabled {
   .dbg-file-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
   .dbg-scope, .dbg-sha { display: none; }
 }
+@media (max-width: 520px) {
+  .cam-hud {
+    left: 8px;
+    bottom: 8px;
+    padding: 2px;
+    gap: 1px;
+    border-radius: 8px;
+  }
+  .cam-hud button {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .cam-hud .cam-reset {
+    width: 24px;
+    font-size: 12px;
+  }
+  .pose-hud {
+    right: 8px;
+    bottom: 8px;
+    padding: 2px;
+    gap: 1px;
+    border-radius: 8px;
+    max-width: calc(100% - 156px);
+  }
+  .pose-hud button {
+    height: 24px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .pose-menu-btn {
+    max-width: 78px;
+    gap: 2px;
+  }
+  .cam-divider,
+  .pose-divider {
+    margin: 0 1px;
+  }
+}
 `;
 
 function esc(raw) {
@@ -1605,6 +1756,7 @@ class IcexivPreviewShell extends HTMLElement {
               <span class="cam-divider" hidden></span>
               <button type="button" class="cam-reset" aria-label="复位视角" title="复位视角 (Home)">↺</button>
             </div>
+            <div class="pose-hud" role="group" aria-label="姿态与武器状态" hidden></div>
             <span class="hint">左键旋转 · 右键平移 · 滚轮缩放</span>
           </div>
           <aside class="inspector" aria-label="预览参数" hidden></aside>
@@ -1719,6 +1871,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const presetBtns = [...sr.querySelectorAll('.cam-hud [data-preset]')];
     const camDivider = sr.querySelector('.cam-divider');
     const camReset = sr.querySelector('.cam-reset');
+    const poseHudEl = sr.querySelector('.pose-hud');
     const hintEl = sr.querySelector('.hint');
     const inspectorEl = sr.querySelector('.inspector');
     const footEl = sr.querySelector('.foot');
@@ -2817,6 +2970,9 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         stainIds: [0, 0],
         colorIdx: null,
         extraOn: spec.kind === 'npc',
+        weaponStance: 'drawn',
+        poseId: spec.kind === 'weapon' ? 'battle_idle' : 'idle',
+        standaloneExpanded: true,
       };
       const initGenders = availableGenders(state.race, {actors, mountMeta});
       if (!initGenders.includes(state.gender)) state.gender = initGenders[0] ?? 0;
@@ -2837,9 +2993,450 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       let activeShade = availableShades[0]?.shade ?? 2;
 
       let activeReq;
+      let poseReq;
       let hasRenderedOnce = false;
       let currentPreset = 'full';
       let lastSceneControls = null;
+      let currentPoseCtx = null;
+      let availablePoses = [];
+      let poseMenuOpen = false;
+      let poseListToken = 0;
+      let lastPoseHudSig = '';
+
+      function closePoseMenu() {
+        if (!poseMenuOpen) return;
+        poseMenuOpen = false;
+        renderPoseHud();
+      }
+      const onDocClickForPose = e => {
+        if (!poseMenuOpen) return;
+        const path = e.composedPath?.() ?? [];
+        if (!path.includes(poseHudEl)) closePoseMenu();
+      };
+      const onDocKeyForPose = e => {
+        if (poseMenuOpen && e.key === 'Escape') {
+          e.stopPropagation();
+          closePoseMenu();
+        }
+      };
+      document.addEventListener?.('pointerdown', onDocClickForPose, {signal});
+      document.addEventListener?.('keydown', onDocKeyForPose, {signal});
+
+      function pickWeaponClipSelection(entityId, preferredRecords, introCandidate) {
+        const anim = vp.sceneControls?.animations?.[entityId] ?? lastSceneControls?.animations?.[entityId];
+        const clips = anim?.clips ?? [];
+        if (!clips.length) return null;
+        const target = preferredRecords.find(name => clips.some(c => c.name === name));
+        if (!target) return null;
+        const intro = introCandidate && clips.some(c => c.name === introCandidate && Number(c.duration) > 0.04)
+          ? introCandidate
+          : undefined;
+        return {target, intro};
+      }
+
+      function hasResidentEntity(entityId) {
+        const list = vp.sceneControls?.residents ?? lastSceneControls?.residents ?? [];
+        return list.some(r => r.entity === entityId && r.count > 0);
+      }
+
+      async function refreshAvailablePoses(ctx, sig) {
+        const token = ++poseListToken;
+        if (!ctx || (ctx.kind !== 'weapon-actor' && ctx.kind !== 'actor-stowed')) {
+          availablePoses = [];
+          renderPoseHud();
+          return;
+        }
+        try {
+          const list = ctx.kind === 'weapon-actor'
+            ? await listAvailableActorPoses(source, ctx.clade, {
+                stance: state.weaponStance,
+                styleInfo: ctx.styleInfo,
+                hasSceneSub: ctx.hasSceneSub,
+                signal: sig,
+              })
+            : await listAvailableActorPoses(source, ctx.clade, {
+                stance: 'stowed',
+                signal: sig,
+              });
+          if (sig?.aborted || signal.aborted || token !== poseListToken) return;
+          availablePoses = list;
+          if (list.length > 0 && !list.some(p => p.id === state.poseId)) {
+            state.poseId = list[0].id;
+          }
+          renderPoseHud();
+        } catch {
+          if (sig?.aborted || signal.aborted || token !== poseListToken) return;
+          availablePoses = [];
+          renderPoseHud();
+        }
+      }
+
+      async function applyStandaloneWeaponExpand(nextExpanded) {
+        if (state.standaloneExpanded === nextExpanded) return;
+        state.standaloneExpanded = nextExpanded;
+        renderPoseHud();
+        const ctx = currentPoseCtx;
+        if (!ctx || ctx.kind !== 'weapon-standalone' || !hasRenderedOnce) {
+          await commitScene({applyPreset: false});
+          return;
+        }
+        if (nextExpanded && !ctx.residentLoaded && typeof vp.setEntityResidentEnabled === 'function') {
+          // If the weapon wasn't loaded with resident:true initially, rebuild once so resident AVFX mounts exist.
+          await commitScene({applyPreset: false});
+          return;
+        }
+        poseReq?.abort();
+        poseReq = new AbortController();
+        const sig = AbortSignal.any([signal, poseReq.signal]);
+        try {
+          const entityId = ctx.entityId;
+          const tasks = [];
+          if (typeof vp.selectEntityAnimation === 'function') {
+            const sel = pickWeaponClipSelection(
+              entityId,
+              nextExpanded ? ['cbbw_id0'] : ['cbnw_id0'],
+              nextExpanded ? 'cbbw_activ' : 'cbbw_deact',
+            );
+            if (sel) {
+              tasks.push(vp.selectEntityAnimation(entityId, sel.target, sel.intro ? {introRecord: sel.intro} : undefined));
+            }
+          }
+          if (ctx.isBow && typeof vp.setAttributeVisible === 'function') {
+            tasks.push(vp.setAttributeVisible(entityId, 'atr_arrow', nextExpanded));
+          }
+          if (hasResidentEntity(entityId) && typeof vp.setEntityResidentEnabled === 'function') {
+            tasks.push(
+              vp.setEntityResidentEnabled(entityId, nextExpanded).then(() => {
+                if (nextExpanded) return vp.replayEntityResident?.(entityId);
+              }),
+            );
+          }
+          if (tasks.length === 0) {
+            await commitScene({applyPreset: false});
+            return;
+          }
+          await Promise.all(tasks);
+          if (sig.aborted) return;
+          ctx.expanded = nextExpanded;
+          renderPoseHud();
+          if (debugOpen) refreshDebugViews();
+        } catch (err) {
+          if (sig.aborted) return;
+          await commitScene({applyPreset: false});
+        }
+      }
+
+      async function applyActorPoseChange({nextStance = state.weaponStance, nextPoseId = state.poseId, stanceChanged = false} = {}) {
+        state.weaponStance = nextStance;
+        state.poseId = nextPoseId;
+        poseMenuOpen = false;
+        renderPoseHud();
+
+        const ctx = currentPoseCtx;
+        if (!ctx || !hasRenderedOnce || typeof vp.setActorClip !== 'function') {
+          await commitScene({applyPreset: false});
+          return;
+        }
+
+        poseReq?.abort();
+        poseReq = new AbortController();
+        const sig = AbortSignal.any([signal, poseReq.signal]);
+
+        if (ctx.kind === 'actor-stowed') {
+          try {
+            const poseDef = STOWED_POSES.find(p => p.id === nextPoseId) ?? STOWED_POSES[0];
+            const resolved = await resolveActorPose(source, ctx.clade, {
+              style: 'bt_common',
+              poseDef,
+              includeIntro: true,
+              signal: sig,
+            });
+            if (sig.aborted) return;
+            if (!resolved) {
+              await commitScene({applyPreset: false});
+              return;
+            }
+            await vp.setActorClip('wearer', {
+              pap: resolved.pap,
+              poseSklb: resolved.poseSklb,
+              record: resolved.record,
+              ...(resolved.intro ? {intro: resolved.intro} : {}),
+              signal: sig,
+            });
+            if (sig.aborted) return;
+            ctx.activePoseId = resolved.id;
+            renderPoseHud();
+            if (debugOpen) refreshDebugViews();
+          } catch (err) {
+            if (sig.aborted) return;
+            await commitScene({applyPreset: false});
+          }
+          return;
+        }
+
+        if (ctx.kind !== 'weapon-actor') {
+          await commitScene({applyPreset: false});
+          return;
+        }
+
+        const nextDrawn = nextStance === 'drawn';
+        const drawnDefs = ctx.styleInfo ? candidateDrawnPoses(ctx.styleInfo, {hasSceneSub: ctx.hasSceneSub}) : [];
+        const poseDef = nextDrawn
+          ? (drawnDefs.find(p => p.id === nextPoseId) ?? drawnDefs[0] ?? null)
+          : (STOWED_POSES.find(p => p.id === nextPoseId) ?? STOWED_POSES[0]);
+        const nextShowSceneSub = Boolean(ctx.hasSceneSub && nextDrawn && poseDef?.showSceneSub);
+
+        // Rebuild scene if entity membership changes (worktable/chair added/removed, offhand hidden/unhidden,
+        // or switching to drawn when resident VFX was never loaded).
+        const entitySetChanged = Boolean(ctx.showingSceneSub) !== nextShowSceneSub
+          || ctx.weapons.some(w => w.hidden)
+          || (nextDrawn && !ctx.residentLoaded);
+        if (entitySetChanged) {
+          await commitScene({applyPreset: false});
+          return;
+        }
+
+        try {
+          const resolvedPose = poseDef
+            ? await resolveActorPose(source, ctx.clade, {
+                style: nextDrawn ? ctx.styleInfo.style : 'bt_common',
+                fallbackStyle: nextDrawn ? ctx.styleInfo.baseStyle : null,
+                poseDef,
+                includeIntro: !stanceChanged,
+                signal: sig,
+              })
+            : null;
+          if (sig.aborted) return;
+
+          const nextAtchState = nextDrawn ? (resolvedPose?.atchState ?? 0) : 1;
+          const nextAtts = await Promise.all(ctx.weapons.map(w =>
+            resolveWeaponAttachment(source, ctx.clade, w.modelRaw, {
+              slotIndex: w.slotIndex,
+              state: nextAtchState,
+              signal: sig,
+            }),
+          ));
+          if (sig.aborted) return;
+
+          if (nextAtts.some(a => a.hidden)) {
+            await commitScene({applyPreset: false});
+            return;
+          }
+
+          const tasks = [];
+          const preferredWeaponRecords = nextDrawn
+            ? (resolvedPose?.weaponRecords ?? ['cbbw_id0'])
+            : ['cbnw_id0'];
+          const introCandidate = stanceChanged ? (nextDrawn ? 'cbbw_activ' : 'cbbw_deact') : null;
+
+          for (let i = 0; i < ctx.weapons.length; i++) {
+            const w = ctx.weapons[i];
+            const att = nextAtts[i];
+            if (typeof vp.setAttachment === 'function') {
+              tasks.push(vp.setAttachment(w.id, {parent: 'wearer', anchor: att.anchor, offset: att.offset}));
+            }
+            if (w.isBow && typeof vp.setAttributeVisible === 'function') {
+              tasks.push(vp.setAttributeVisible(w.id, 'atr_arrow', nextDrawn));
+            }
+            if (typeof vp.selectEntityAnimation === 'function') {
+              const sel = pickWeaponClipSelection(w.id, preferredWeaponRecords, introCandidate);
+              if (sel) {
+                tasks.push(vp.selectEntityAnimation(w.id, sel.target, sel.intro ? {introRecord: sel.intro} : undefined));
+              }
+            }
+            if (stanceChanged && hasResidentEntity(w.id) && typeof vp.setEntityResidentEnabled === 'function') {
+              tasks.push(
+                vp.setEntityResidentEnabled(w.id, nextDrawn).then(() => {
+                  if (nextDrawn) return vp.replayEntityResident?.(w.id);
+                }),
+              );
+            }
+          }
+
+          if (resolvedPose) {
+            tasks.push(vp.setActorClip('wearer', {
+              pap: resolvedPose.pap,
+              poseSklb: resolvedPose.poseSklb,
+              record: resolvedPose.record,
+              ...(resolvedPose.intro ? {intro: resolvedPose.intro} : {}),
+              signal: sig,
+            }));
+          }
+
+          await Promise.all(tasks);
+          if (sig.aborted) return;
+
+          ctx.activeStance = nextStance;
+          ctx.activePoseId = resolvedPose?.id ?? nextPoseId;
+          ctx.activeAtchState = nextAtchState;
+          if (stanceChanged) {
+            refreshAvailablePoses(ctx, sig);
+          } else {
+            renderPoseHud();
+          }
+          if (debugOpen) refreshDebugViews();
+        } catch (err) {
+          if (sig.aborted) return;
+          await commitScene({applyPreset: false});
+        }
+      }
+
+      function appendPoseMenuControl(container, poses) {
+        if (!poses.length) return;
+        const active = poses.find(p => p.id === state.poseId) ?? poses[0];
+        const wrap = document.createElement('div');
+        wrap.className = 'pose-menu-wrap';
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'pose-menu-btn';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', String(poseMenuOpen));
+        trigger.setAttribute('aria-label', `切换动作（当前：${active.label}）`);
+        trigger.title = active.label;
+        const lbl = document.createElement('span');
+        lbl.className = 'pose-menu-label';
+        lbl.textContent = active.label;
+        const caret = document.createElement('span');
+        caret.className = 'pose-caret';
+        caret.setAttribute('aria-hidden', 'true');
+        caret.textContent = '▾';
+        trigger.append(lbl, caret);
+        trigger.onclick = e => {
+          e.stopPropagation();
+          poseMenuOpen = !poseMenuOpen;
+          renderPoseHud();
+        };
+        wrap.append(trigger);
+
+        if (poseMenuOpen) {
+          const menu = document.createElement('div');
+          menu.className = 'pose-menu';
+          menu.setAttribute('role', 'listbox');
+          menu.setAttribute('aria-label', '选择姿势或动作');
+          for (const opt of poses) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'pose-option';
+            btn.setAttribute('role', 'option');
+            btn.dataset.poseId = opt.id;
+            const selected = opt.id === active.id;
+            btn.setAttribute('aria-selected', String(selected));
+            const textSpan = document.createElement('span');
+            textSpan.textContent = opt.label;
+            btn.append(textSpan);
+            if (selected) {
+              const check = document.createElement('span');
+              check.className = 'pose-option-check';
+              check.setAttribute('aria-hidden', 'true');
+              check.textContent = '✓';
+              btn.append(check);
+            }
+            btn.onclick = e => {
+              e.stopPropagation();
+              poseMenuOpen = false;
+              if (opt.id === state.poseId) {
+                renderPoseHud();
+                return;
+              }
+              applyActorPoseChange({nextStance: state.weaponStance, nextPoseId: opt.id, stanceChanged: false});
+            };
+            menu.append(btn);
+          }
+          wrap.append(menu);
+        }
+        container.append(wrap);
+      }
+
+      function renderPoseHud() {
+        if (!poseHudEl) return;
+        const ctx = currentPoseCtx;
+        if (!ctx) {
+          if (lastPoseHudSig === 'hidden') return;
+          lastPoseHudSig = 'hidden';
+          poseHudEl.replaceChildren();
+          poseHudEl.hidden = true;
+          return;
+        }
+
+        if (ctx.kind === 'weapon-actor') {
+          const sig = `wa|${state.weaponStance}|${state.poseId}|${poseMenuOpen ? 1 : 0}|${availablePoses.map(p => p.id).join(',')}`;
+          if (sig === lastPoseHudSig) return;
+          lastPoseHudSig = sig;
+          poseHudEl.replaceChildren();
+          poseHudEl.hidden = false;
+          for (const [stanceVal, label] of [['drawn', '拔出'], ['stowed', '收起']]) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.stance = stanceVal;
+            btn.textContent = label;
+            btn.setAttribute('aria-pressed', String(state.weaponStance === stanceVal));
+            btn.onclick = () => {
+              if (state.weaponStance === stanceVal) return;
+              const defaultPose = stanceVal === 'drawn' ? 'battle_idle' : 'idle';
+              applyActorPoseChange({nextStance: stanceVal, nextPoseId: defaultPose, stanceChanged: true});
+            };
+            poseHudEl.append(btn);
+          }
+          if (availablePoses.length > 0) {
+            const div = document.createElement('span');
+            div.className = 'pose-divider';
+            poseHudEl.append(div);
+            appendPoseMenuControl(poseHudEl, availablePoses);
+          }
+          return;
+        }
+
+        if (ctx.kind === 'actor-stowed') {
+          if (availablePoses.length <= 1) {
+            if (lastPoseHudSig === 'hidden') return;
+            lastPoseHudSig = 'hidden';
+            poseHudEl.replaceChildren();
+            poseHudEl.hidden = true;
+            return;
+          }
+          const sig = `as|${state.poseId}|${poseMenuOpen ? 1 : 0}|${availablePoses.map(p => p.id).join(',')}`;
+          if (sig === lastPoseHudSig) return;
+          lastPoseHudSig = sig;
+          poseHudEl.replaceChildren();
+          poseHudEl.hidden = false;
+          appendPoseMenuControl(poseHudEl, availablePoses);
+          return;
+        }
+
+        if (ctx.kind === 'weapon-standalone') {
+          const hasAnimToggle = Boolean(ctx.motionInfo?.records?.has('cbbw_id0') && ctx.motionInfo?.records?.has('cbnw_id0'));
+          const hasResidentToggle = Boolean(lastSceneControls?.resident || vp.sceneControls?.resident);
+          const canToggle = hasAnimToggle || hasResidentToggle || ctx.isBow;
+          if (!canToggle) {
+            if (lastPoseHudSig === 'hidden') return;
+            lastPoseHudSig = 'hidden';
+            poseHudEl.replaceChildren();
+            poseHudEl.hidden = true;
+            return;
+          }
+          const sig = `ws|${state.standaloneExpanded ? 1 : 0}`;
+          if (sig === lastPoseHudSig) return;
+          lastPoseHudSig = sig;
+          poseHudEl.replaceChildren();
+          poseHudEl.hidden = false;
+          for (const [val, label] of [[true, '展开'], [false, '收起']]) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.dataset.expand = val ? 'open' : 'closed';
+            btn.textContent = label;
+            btn.setAttribute('aria-pressed', String(state.standaloneExpanded === val));
+            btn.onclick = () => applyStandaloneWeaponExpand(val);
+            poseHudEl.append(btn);
+          }
+          return;
+        }
+
+        if (lastPoseHudSig === 'hidden') return;
+        lastPoseHudSig = 'hidden';
+        poseHudEl.replaceChildren();
+        poseHudEl.hidden = true;
+      }
 
       function syncCameraHud() {
         const showPresets = state.mode === 'actor';
@@ -2872,6 +3469,11 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           b.onclick = () => {
             if (b.dataset.mode === state.mode) return;
             state.mode = b.dataset.mode;
+            poseMenuOpen = false;
+            if (state.mode === 'actor' && spec.kind === 'weapon') {
+              state.weaponStance = 'drawn';
+              state.poseId = 'battle_idle';
+            }
             for (const x of modeBtns) x.setAttribute('aria-pressed', String(x === b));
             syncCameraHud();
             renderInspector();
@@ -3330,14 +3932,15 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         inspModelPane.replaceChildren();
         let sectionCount = 0;
 
-        // Section 1: Item parts / variants
+        // Section 1: Item parts / variants (weapon try-on mounts paired weapons together, so hide subLabels there)
+        const showSubLabels = caps.subLabels && !(spec.kind === 'weapon' && state.mode === 'actor');
         const variantGroups = Object.entries(lastSceneControls?.variants ?? {}).filter(([, opts]) => opts.length > 1);
-        if (caps.subLabels || variantGroups.length) {
+        if (showSubLabels || variantGroups.length) {
           const sec = document.createElement('section');
           sec.className = 'sec';
           sec.innerHTML = `<h4 class="sec-title">模型形态</h4>`;
 
-          if (caps.subLabels) {
+          if (showSubLabels) {
             const field = document.createElement('div');
             field.className = 'field';
             if (caps.subLabels.length <= 3) {
@@ -3645,12 +4248,15 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         setLoading(null);
         transport.hidden = !detail.timeline && !detail.playback && !detail.resident;
         renderInspector();
+        renderPoseHud();
         scheduleWebGpuHealthCheck();
         if (debugOpen) refreshDebugViews();
       });
 
       async function commitScene({applyPreset = false} = {}) {
         activeReq?.abort();
+        poseReq?.abort();
+        poseMenuOpen = false;
         activeReq = new AbortController();
         const sig = AbortSignal.any([signal, activeReq.signal]);
         showNotice('');
@@ -3658,7 +4264,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
         try {
           const tCommit0 = performance.now();
-          const {scene, recommendedPreset, notice} = await buildPreviewScene(spec, state, {
+          const {scene, recommendedPreset, notice, poseContext} = await buildPreviewScene(spec, state, {
             actors, mountMeta, actionMeta, source, sdk, signal: sig,
           });
           const tBuild = performance.now();
@@ -3674,6 +4280,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           debugCtx.pendingScene = null;
           debugCtx.scene = scene;
           debugCtx.sceneControls = result;
+          currentPoseCtx = poseContext ?? null;
+          if (currentPoseCtx?.activePoseId) state.poseId = currentPoseCtx.activePoseId;
           debugCtx.timings.sceneLoadMs = tLoaded - tBuild;
           debugCtx.timings.commitTotalMs = tLoaded - tCommit0;
           if (applyPreset && recommendedPreset) {
@@ -3684,6 +4292,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           hasRenderedOnce = true;
           syncSpaceSceneUi();
           syncSpaceCameraUi();
+          renderPoseHud();
+          refreshAvailablePoses(currentPoseCtx, sig);
           setLoading(null);
           if (notice) showNotice(notice, {reportable: false});
           console.log(`[icexiv-preview] commitScene total (${spec.kind}/${state.mode}): ${(performance.now() - tCommit0).toFixed(1)}ms`);

@@ -559,9 +559,19 @@ export function itemUsesPage(itemId: number, offset = 0, limit = RECIPE_PAGE_SIZ
   return { total: page?.total ?? 0, entries: (page?.entries ?? []) as UseProductEntry[] };
 }
 
-function buildPreviewSpec(itemId: number, dyeCount: number, previewJson: string | null): Record<string, unknown> | null {
+function buildPreviewSpec(
+  itemId: number,
+  dyeCount: number,
+  previewJson: string | null,
+  extra?: { category?: number; slot?: number | null; jobCategory?: number | null },
+): Record<string, unknown> | null {
   if (!previewJson) return null;
   const spec = { ...JSON.parse(previewJson), itemId } as Record<string, unknown>;
+  if (spec.kind === 'weapon' && extra) {
+    if (extra.category !== undefined) spec.category = extra.category;
+    if (spec.slot === undefined && extra.slot !== null && extra.slot !== undefined) spec.slot = extra.slot;
+    if (extra.jobCategory !== null && extra.jobCategory !== undefined) spec.jobCategory = extra.jobCategory;
+  }
   if (spec.kind === 'outfit' && Array.isArray(spec.itemIds)) {
     const memberIds = spec.itemIds as number[];
     delete spec.itemIds;
@@ -665,7 +675,12 @@ export function itemDetail(itemId: number): Item | null {
     kitStatus,
     kitSections,
     hasOrchestrion: Boolean(row.orchestrion),
-    preview: buildPreviewSpec(itemId, Number(row.dye_count ?? 0), row.preview_json ? String(row.preview_json) : null),
+    preview: buildPreviewSpec(
+      itemId,
+      Number(row.dye_count ?? 0),
+      row.preview_json ? String(row.preview_json) : null,
+      { category: categoryId, slot: slotId, jobCategory: jobId },
+    ),
     sources,
     uses,
     gearGroups,
