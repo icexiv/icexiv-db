@@ -1,5 +1,6 @@
-@!(title: "从物品到渲染资源", template: "book", description: "IceXIV DB 的物品模型、人物外观与动作预览加载路径。")
-#import "./_components/pele/lib.not" as pele;
+#import "notist/ssg": Page;
+@!Page { title: "从物品到渲染资源", template: "book", description: "IceXIV DB 的物品模型、人物外观与动作预览加载路径。" }
+#import "pele" as pele;
 
 # 从物品到渲染资源
 

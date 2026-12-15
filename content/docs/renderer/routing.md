@@ -1,5 +1,6 @@
-@!(title: "物品分流与核验", template: "book", description: "按原表核对每件物品的预览配方和解锁目标。")
-#import "../_components/pele/lib.not" as pele;
+#import "notist/ssg": Page;
+@!Page { title: "物品分流与核验", template: "book", description: "按原表核对每件物品的预览配方和解锁目标。" }
+#import "pele" as pele;
 #import "../_components/item-routes/lib.not" as item_routes;
 
 # 物品分流与核验
@@ -8,7 +9,7 @@
 
 流宽表示物品数。一件 `Item` 只计一次。一本教材关联的多个动作、一套幻化装备里的多个部件都归在同一件物品下。
 
-#pele.diagram(read_text("../_data/item-preview.sankey"))
+#pele.diagram(read_text(p"../_data/item-preview.sankey"))
 
 本图按 DB 导出的配方计数。[物品分流全表](#物品分流全表)列出每件物品的导出目标和原表核对结果。
 

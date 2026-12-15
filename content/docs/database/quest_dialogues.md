@@ -1,4 +1,5 @@
-@!(title: "quest_dialogues 表", template: "book", description: "icexiv.sqlite 的 quest_dialogues 任务对话剧本独立分表结构与查询示例。")
+#import "notist/ssg": Page;
+@!Page { title: "quest_dialogues 表", template: "book", description: "icexiv.sqlite 的 quest_dialogues 任务对话剧本独立分表结构与查询示例。" }
 
 # `quest_dialogues`
 

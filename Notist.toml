@@ -1,6 +1,9 @@
 [package]
 name = "db-documents"
 
+[dependencies]
+pele = { git = "https://github.com/AzurIce/notist-components", subdir = "pele" }
+
 [site]
 title = "IceXIV DB · 技术文档"
 base_url = "relative"

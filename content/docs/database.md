@@ -1,5 +1,6 @@
-@!(title: "数据库总览", template: "book", description: "IceXIV DB 单一权威只读 SQLite 数据库 icexiv.sqlite 的总体架构、设计原则与表索引。")
-#import "./_components/pele/lib.not" as pele;
+#import "notist/ssg": Page;
+@!Page { title: "数据库总览", template: "book", description: "IceXIV DB 单一权威只读 SQLite 数据库 icexiv.sqlite 的总体架构、设计原则与表索引。" }
+#import "pele" as pele;
 
 # 数据库总览
 

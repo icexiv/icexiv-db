@@ -68,6 +68,17 @@ jobs:
       - uses: DeterminateSystems/magic-nix-cache-action@main
       - name: Build the pinned editorial content compiler
         run: nix build --no-update-lock-file --max-jobs 1 --cores 2 .#notist --out-link result-notist
+      - name: Cache Notist packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/notist
+          key: notist-pkgs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Notist.lock') }}
+          restore-keys: |
+            notist-pkgs-${{ runner.os }}-${{ runner.arch }}-
+      - name: Fetch and check Notist packages
+        run: |
+          ./result-notist/bin/notist fetch
+          ./result-notist/bin/notist check --offline content/docs
       - run: bun install --frozen-lockfile
       - name: Build Python test/build environment
         run: |

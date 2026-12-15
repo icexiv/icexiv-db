@@ -1,4 +1,5 @@
-@!(title: "meta 表", template: "book", description: "icexiv.sqlite 的 meta 元数据键值表结构与键定义。")
+#import "notist/ssg": Page;
+@!Page { title: "meta 表", template: "book", description: "icexiv.sqlite 的 meta 元数据键值表结构与键定义。" }
 
 # `meta`
 

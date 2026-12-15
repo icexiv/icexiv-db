@@ -1,4 +1,5 @@
-@!(title: "quests 表", template: "book", description: "icexiv.sqlite 的 quests 国服任务主表结构、非物品奖励与剧情排序索引。")
+#import "notist/ssg": Page;
+@!Page { title: "quests 表", template: "book", description: "icexiv.sqlite 的 quests 国服任务主表结构、非物品奖励与剧情排序索引。" }
 
 # `quests`
 

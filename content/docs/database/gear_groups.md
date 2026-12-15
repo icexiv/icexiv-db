@@ -1,4 +1,5 @@
-@!(title: "gear_groups 表", template: "book", description: "icexiv.sqlite 的 gear_groups 与 gear_group_members 关联装备分组表结构。")
+#import "notist/ssg": Page;
+@!Page { title: "gear_groups 表", template: "book", description: "icexiv.sqlite 的 gear_groups 与 gear_group_members 关联装备分组表结构。" }
 
 # `gear_groups`
 

@@ -1,4 +1,5 @@
-@!(title: "shops 表", template: "book", description: "icexiv.sqlite 的 shops、shop_npcs 与 shop_trades 全量 NPC 商店与兑换规则表结构。")
+#import "notist/ssg": Page;
+@!Page { title: "shops 表", template: "book", description: "icexiv.sqlite 的 shops、shop_npcs 与 shop_trades 全量 NPC 商店与兑换规则表结构。" }
 
 # `shops` / `shop_npcs` / `shop_trades`
 

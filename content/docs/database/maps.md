@@ -1,4 +1,5 @@
-@!(title: "maps 表", template: "book", description: "icexiv.sqlite 的 maps 地图元数据、底图纹理标识与以太之光传送点标注表结构。")
+#import "notist/ssg": Page;
+@!Page { title: "maps 表", template: "book", description: "icexiv.sqlite 的 maps 地图元数据、底图纹理标识与以太之光传送点标注表结构。" }
 
 # `maps`
 

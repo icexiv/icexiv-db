@@ -1,4 +1,5 @@
-@!(title: "quest_series 表", template: "book", description: "icexiv.sqlite 的 quest_series 任务系列目录表结构。")
+#import "notist/ssg": Page;
+@!Page { title: "quest_series 表", template: "book", description: "icexiv.sqlite 的 quest_series 任务系列目录表结构。" }
 
 # `quest_series`
 

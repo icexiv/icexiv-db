@@ -1,5 +1,6 @@
-@!(title: "人物外观", template: "book", description: "从角色创建菜单与外观道具定位模型、骨架、贴花和染色值。")
-#import "../_components/pele/lib.not" as pele;
+#import "notist/ssg": Page;
+@!Page { title: "人物外观", template: "book", description: "从角色创建菜单与外观道具定位模型、骨架、贴花和染色值。" }
+#import "pele" as pele;
 
 # 人物外观
 

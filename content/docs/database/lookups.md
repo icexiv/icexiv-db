@@ -1,4 +1,5 @@
-@!(title: "lookups 表", template: "book", description: "icexiv.sqlite 的 lookups 游戏参考字典表结构与分类清单。")
+#import "notist/ssg": Page;
+@!Page { title: "lookups 表", template: "book", description: "icexiv.sqlite 的 lookups 游戏参考字典表结构与分类清单。" }
 
 # `lookups`
 

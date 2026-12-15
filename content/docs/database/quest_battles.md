@@ -1,4 +1,5 @@
-@!(title: "quest_battles 表", template: "book", description: "icexiv.sqlite 的 quest_battles 单人任务战斗表结构与上下游映射规则。")
+#import "notist/ssg": Page;
+@!Page { title: "quest_battles 表", template: "book", description: "icexiv.sqlite 的 quest_battles 单人任务战斗表结构与上下游映射规则。" }
 
 # `quest_battles`
 

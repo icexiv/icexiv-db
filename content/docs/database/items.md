@@ -1,4 +1,5 @@
-@!(title: "items 表", template: "book", description: "icexiv.sqlite 的 items 物品主表结构、字段来源与 JSON 载荷定义。")
+#import "notist/ssg": Page;
+@!Page { title: "items 表", template: "book", description: "icexiv.sqlite 的 items 物品主表结构、字段来源与 JSON 载荷定义。" }
 
 # `items`
 

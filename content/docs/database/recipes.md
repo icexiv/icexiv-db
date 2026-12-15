@@ -1,4 +1,5 @@
-@!(title: "recipes 表", template: "book", description: "icexiv.sqlite 的 recipes 生产配方主表结构与索引。")
+#import "notist/ssg": Page;
+@!Page { title: "recipes 表", template: "book", description: "icexiv.sqlite 的 recipes 生产配方主表结构与索引。" }
 
 # `recipes`
 

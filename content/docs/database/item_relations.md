@@ -1,4 +1,5 @@
-@!(title: "item_relations 表", template: "book", description: "icexiv.sqlite 的 item_relations 统一物品关系边表结构、正反向索引与常见查询。")
+#import "notist/ssg": Page;
+@!Page { title: "item_relations 表", template: "book", description: "icexiv.sqlite 的 item_relations 统一物品关系边表结构、正反向索引与常见查询。" }
 
 # `item_relations`
 

@@ -1,4 +1,5 @@
-@!(title: "quest_duties 表", template: "book", description: "icexiv.sqlite 的 quest_duties 任务与副本双向关系边表结构。")
+#import "notist/ssg": Page;
+@!Page { title: "quest_duties 表", template: "book", description: "icexiv.sqlite 的 quest_duties 任务与副本双向关系边表结构。" }
 
 # `quest_duties`
 

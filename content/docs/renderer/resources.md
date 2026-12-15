@@ -1,5 +1,6 @@
-@!(title: "模型、动作与资源引用", template: "book", description: "从 MDL、SGB 和 TMB 查看模型、材质、骨架与特效的依赖。")
-#import "../_components/pele/lib.not" as pele;
+#import "notist/ssg": Page;
+@!Page { title: "模型、动作与资源引用", template: "book", description: "从 MDL、SGB 和 TMB 查看模型、材质、骨架与特效的依赖。" }
+#import "pele" as pele;
 
 # 模型、动作与资源引用
 

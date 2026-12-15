@@ -1,6 +1,6 @@
 {
   "title": {{page.title | to_json}},
-  "description": {% if page.attrs.description %}{{page.attrs.description | to_json}}{% else %}""{% endif %},
+  "description": {{page.description | to_json}},
   "attrs": {{page.attrs | to_json}},
   "html": {{page.html | to_json}},
   "components": {% if assets.components %}{{assets.components | to_json}}{% else %}null{% endif %},

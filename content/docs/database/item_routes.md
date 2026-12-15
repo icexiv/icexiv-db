@@ -1,4 +1,5 @@
-@!(title: "item_routes 表", template: "book", description: "icexiv.sqlite 的 item_routes 物品 3D 预览分流核验表结构。")
+#import "notist/ssg": Page;
+@!Page { title: "item_routes 表", template: "book", description: "icexiv.sqlite 的 item_routes 物品 3D 预览分流核验表结构。" }
 
 # `item_routes`
 

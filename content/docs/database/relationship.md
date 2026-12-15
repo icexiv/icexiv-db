@@ -1,5 +1,6 @@
-@!(title: "上游 CSV 实体关系", template: "book", description: "按站内各 Tab 梳理上游 EXDSchema CSV 表之间的主键/外键关联与 SQLite 落表映射。")
-#import "../_components/pele/lib.not" as pele;
+#import "notist/ssg": Page;
+@!Page { title: "上游 CSV 实体关系", template: "book", description: "按站内各 Tab 梳理上游 EXDSchema CSV 表之间的主键/外键关联与 SQLite 落表映射。" }
+#import "pele" as pele;
 
 # 上游 CSV 实体关系（按 Tab 梳理）
 
