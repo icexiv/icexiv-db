@@ -41,6 +41,7 @@ const EXT_INFO = {
   gmp: {badge: 'GMP', category: 'table', categoryLabel: '面罩参数'},
   wtd: {badge: 'WTD', category: 'table', categoryLabel: '武器类型表'},
   atch: {badge: 'ATCH', category: 'table', categoryLabel: '握持偏移表'},
+  plt: {badge: 'PLT', category: 'table', categoryLabel: '动作重定向表'},
   json: {badge: 'JSON', category: 'table', categoryLabel: '元数据'},
 };
 

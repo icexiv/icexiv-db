@@ -32,6 +32,7 @@ const CHILD_SKIN_RACE_CODES: &[u16] = &[104, 804, 1304, 1404];
 
 const SHARED_TABLES: &[&str] = &[
     "chara/xls/weapontype/attach.wtd",
+    "chara/xls/weapontype/motion.wtd",
     "chara/xls/animation/paploadtable.plt",
     "chara/base_material/stainingtemplate.stm",
     "chara/base_material/stainingtemplate_gud.stm",
@@ -52,6 +53,95 @@ const SHARED_TABLES: &[&str] = &[
     "bgcommon/nature/moon/texture/moon.tex",
     "bgcommon/nature/detail/texture/detail_d_array.tex",
     "bgcommon/nature/detail/texture/detail_n_array.tex",
+];
+
+const WEAPON_STANCE_BT_STYLES: &[&str] = &[
+    "bt_2ax_emp",
+    "bt_2ax_sld",
+    "bt_2bk_emp",
+    "bt_2bw_emp",
+    "bt_2cb_emp",
+    "bt_2ff_emp",
+    "bt_2gb_emp",
+    "bt_2gl_emp",
+    "bt_2gn_emp",
+    "bt_2js_emp",
+    "bt_2km_emp",
+    "bt_2kt_emp",
+    "bt_2rp_emp",
+    "bt_2sp_emp",
+    "bt_2sp_sld",
+    "bt_2st_emp",
+    "bt_2sw_emp",
+    "bt_alc_emp",
+    "bt_arm_emp",
+    "bt_axe_emp",
+    "bt_axe_sld",
+    "bt_bld_bld",
+    "bt_blk_emp",
+    "bt_brs_plt",
+    "bt_chk_chk",
+    "bt_clw_clw",
+    "bt_cok_emp",
+    "bt_dgr_dgr",
+    "bt_emp_emp",
+    "bt_fel_emp",
+    "bt_fsh_emp",
+    "bt_gdt_emp",
+    "bt_gld_emp",
+    "bt_jst_emp",
+    "bt_jst_sld",
+    "bt_lth_emp",
+    "bt_min_emp",
+    "bt_nin_nin",
+    "bt_rod_emp",
+    "bt_sew_emp",
+    "bt_stf_emp",
+    "bt_stf_sld",
+    "bt_swd_emp",
+    "bt_swd_sld",
+    "bt_swd_swd",
+    "bt_wod_emp",
+];
+
+const STYLE1_BT_STYLES: &[&str] = &["bt_nin_nin", "bt_bld_bld"];
+
+const CRAFT_BT_STYLES: &[&str] = &[
+    "bt_alc_emp",
+    "bt_arm_emp",
+    "bt_blk_emp",
+    "bt_cok_emp",
+    "bt_gld_emp",
+    "bt_lth_emp",
+    "bt_sew_emp",
+    "bt_wod_emp",
+];
+
+const GATHER_BT_STYLES: &[&str] = &["bt_min_emp", "bt_fel_emp"];
+const FISHING_BT_STYLES: &[&str] = &["bt_fsh_emp"];
+
+const COMMON_POSE_PAPS: &[&str] = &[
+    "resident/idle.pap",
+    "resident/move_a.pap",
+    "emote/pose01_loop.pap",
+    "emote/pose01_start.pap",
+    "emote/pose02_loop.pap",
+    "emote/pose02_start.pap",
+    "emote/pose03_loop.pap",
+    "emote/pose03_start.pap",
+    "emote/pose04_loop.pap",
+    "emote/pose04_start.pap",
+    "emote/pose05_loop.pap",
+    "emote/pose05_start.pap",
+    "emote/pose06_loop.pap",
+    "emote/pose06_start.pap",
+];
+
+const BATTLE_POSE_PAPS: &[&str] = &[
+    "resident/idle.pap",
+    "resident/move_a.pap",
+    "emote/b_pose01_loop.pap",
+    "emote/b_pose01_start.pap",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -347,6 +437,7 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
             "chara/xls/attachoffset/c{race:02}01.atch"
         )));
     }
+    seed_weapon_stance_paps(&mut work);
 
     // EQDP also covers NPC bodies without a standalone child skin or skeleton.
     for race in (1..=18)
@@ -402,8 +493,13 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
                 model_main,
                 model_sub,
             } => {
-                for raw in [*model_main].into_iter().chain(model_sub.iter().copied()) {
-                    seed_weapon(raw, &mut work, &mut add_imc);
+                seed_weapon(*model_main, &mut work, &mut add_imc);
+                if let Some(sub_raw) = *model_sub {
+                    if is_monk_glove_sub(*model_main, sub_raw) {
+                        seed_equipment(5, sub_raw, &mut add_imc, &mut add_est);
+                    } else {
+                        seed_weapon(sub_raw, &mut work, &mut add_imc);
+                    }
                 }
             }
             PreviewSpec::HeldProp { model_main } => {
@@ -665,6 +761,94 @@ fn seed_equipment(
     }
 }
 
+fn is_monk_glove_sub(main_raw: u64, sub_raw: u64) -> bool {
+    let main_w = (main_raw & 0xFFFF) as u16;
+    let sub_id = (sub_raw & 0xFFFF) as u16;
+    (1601..=1609).contains(&main_w) && sub_id >= 8800
+}
+
+fn seed_weapon_stance_paps(work: &mut Vec<Work>) {
+    for race in 1u8..=18 {
+        for &rel in COMMON_POSE_PAPS {
+            work.push(Work::Raw(format!(
+                "chara/human/c{race:02}01/animation/a0001/bt_common/{rel}"
+            )));
+        }
+        for &style in WEAPON_STANCE_BT_STYLES {
+            for &rel in BATTLE_POSE_PAPS {
+                work.push(Work::Raw(format!(
+                    "chara/human/c{race:02}01/animation/a0001/{style}/{rel}"
+                )));
+            }
+        }
+        for &style in STYLE1_BT_STYLES {
+            work.push(Work::Raw(format!(
+                "chara/human/c{race:02}01/animation/a0001/{style}/resident/style1.pap"
+            )));
+        }
+        for &style in CRAFT_BT_STYLES {
+            work.push(Work::Raw(format!(
+                "chara/human/c{race:02}01/animation/a0001/{style}/resident/craft.pap"
+            )));
+        }
+        for &style in GATHER_BT_STYLES {
+            work.push(Work::Raw(format!(
+                "chara/human/c{race:02}01/animation/a0001/{style}/resident/gather.pap"
+            )));
+        }
+        for &style in FISHING_BT_STYLES {
+            work.push(Work::Raw(format!(
+                "chara/human/c{race:02}01/animation/a0001/{style}/resident/fishing.pap"
+            )));
+        }
+    }
+}
+
+fn parse_plt_bt_styles(bytes: &[u8]) -> Vec<String> {
+    if bytes.len() < 16 {
+        return Vec::new();
+    }
+    let entry_count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
+    let style_str_base = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+    if bytes.len() < 16 + entry_count.saturating_mul(12) || style_str_base >= bytes.len() {
+        return Vec::new();
+    }
+    let mut styles = std::collections::BTreeSet::new();
+    for i in 0..entry_count {
+        let off = 16 + i * 12;
+        let soff = u32::from_le_bytes([
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ]) as usize;
+        let start = style_str_base.saturating_add(soff);
+        if start >= bytes.len() {
+            continue;
+        }
+        let end = bytes[start..]
+            .iter()
+            .position(|&b| b == 0)
+            .map(|p| start + p)
+            .unwrap_or(bytes.len());
+        if let Ok(style) = std::str::from_utf8(&bytes[start..end])
+            && style.starts_with("bt_")
+            && style != "bt_common"
+        {
+            styles.insert(style.to_owned());
+        }
+    }
+    styles.into_iter().collect()
+}
+
+fn resolve_imc_vfx_path(vfx_template: &str, vfx_id: u16) -> String {
+    if vfx_id >= 100 && vfx_template.starts_with("chara/weapon/") {
+        format!("vfx/weapon/eff/vw{vfx_id:04}.avfx")
+    } else {
+        vfx_template.replace("{vfx}", &format!("{vfx_id:04}"))
+    }
+}
+
 fn seed_weapon(raw: u64, work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, ImcConsumer)) {
     let w = (raw & 0xFFFF) as u16;
     let b = ((raw >> 16) & 0xFFFF) as u16;
@@ -674,6 +858,9 @@ fn seed_weapon(raw: u64, work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, 
     }
     work.push(Work::Raw(format!(
         "chara/weapon/w{w:04}/skeleton/base/b0001/skl_w{w:04}b0001.sklb"
+    )));
+    work.push(Work::Raw(format!(
+        "chara/weapon/w{w:04}/animation/a0001/wp_common/resident/weapon.pap"
     )));
     add_imc(
         format!("chara/weapon/w{w:04}/obj/body/b{b:04}/b{b:04}.imc"),
@@ -948,10 +1135,22 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
             if !path.contains('/') || state.already_stored(&path) {
                 return Ok(Vec::new());
             }
+            let mut next = Vec::new();
             if let Some(bytes) = read_optional(&state.sqpack, &path).await? {
+                if path == "chara/xls/animation/paploadtable.plt" {
+                    for style in parse_plt_bt_styles(&bytes) {
+                        for race in 1u8..=18 {
+                            for &rel in BATTLE_POSE_PAPS {
+                                next.push(Work::Raw(format!(
+                                    "chara/human/c{race:02}01/animation/a0001/{style}/{rel}"
+                                )));
+                            }
+                        }
+                    }
+                }
                 state.store_asset(&path, bytes).await?;
             }
-            Ok(Vec::new())
+            Ok(next)
         }
 
         Work::Embedded { path, bytes } => {
@@ -982,7 +1181,7 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
                             let avfx = entry.filter(|e| e.vfx_id > 0).and_then(|e| {
                                 c.vfx_template
                                     .as_deref()
-                                    .map(|tpl| tpl.replace("{vfx}", &format!("{:04}", e.vfx_id)))
+                                    .map(|tpl| resolve_imc_vfx_path(tpl, u16::from(e.vfx_id)))
                             });
                             (mat_variant, avfx, c.models)
                         })
@@ -1417,5 +1616,115 @@ mod tests {
         unordered.extend_from_slice(&0u16.to_le_bytes());
         assert!(parse_est_table(&unordered).is_err());
         assert!(parse_est_table(&[1, 0, 0, 0]).is_err());
+    }
+
+    #[test]
+    fn seed_work_includes_motion_table_stance_paps_and_weapon_pap() {
+        let items = ItemsDoc {
+            items: vec![
+                // #48190 圣辉飞翼 (w2701b0010v02)
+                ItemRecord {
+                    id: 48190,
+                    icon: None,
+                    portrait: None,
+                    orchestrion: None,
+                    preview: Some(PreviewSpec::Weapon {
+                        model_main: 8590592653,
+                        model_sub: None,
+                    }),
+                },
+                // #39921 曼德维尔威严之拳 (w1601b0009v02 + e8818v01 glove)
+                ItemRecord {
+                    id: 39921,
+                    icon: None,
+                    portrait: None,
+                    orchestrion: None,
+                    preview: Some(PreviewSpec::Weapon {
+                        model_main: 8590526017,
+                        model_sub: Some(74354),
+                    }),
+                },
+                // Regular paired daggers (w1801 + w1851)
+                ItemRecord {
+                    id: 1676,
+                    icon: None,
+                    portrait: None,
+                    orchestrion: None,
+                    preview: Some(PreviewSpec::Weapon {
+                        model_main: 4297525001,
+                        model_sub: Some(4297525051),
+                    }),
+                },
+            ],
+        };
+        let work = build_seed_work(&items, &[]);
+
+        for required in [
+            "chara/xls/weapontype/attach.wtd",
+            "chara/xls/weapontype/motion.wtd",
+            "chara/xls/animation/paploadtable.plt",
+            "chara/weapon/w2701/animation/a0001/wp_common/resident/weapon.pap",
+            "chara/weapon/w1601/animation/a0001/wp_common/resident/weapon.pap",
+            "chara/weapon/w1801/animation/a0001/wp_common/resident/weapon.pap",
+            "chara/weapon/w1851/animation/a0001/wp_common/resident/weapon.pap",
+            "chara/human/c0101/animation/a0001/bt_2ff_emp/resident/idle.pap",
+            "chara/human/c0801/animation/a0001/bt_2ff_emp/emote/b_pose01_loop.pap",
+            "chara/human/c0801/animation/a0001/bt_2ff_emp/emote/b_pose01_start.pap",
+            "chara/human/c0101/animation/a0001/bt_2ff_emp/resident/move_a.pap",
+            "chara/human/c1401/animation/a0001/bt_common/resident/move_a.pap",
+            "chara/human/c1401/animation/a0001/bt_common/emote/pose01_loop.pap",
+            "chara/human/c1401/animation/a0001/bt_common/emote/pose06_start.pap",
+            "chara/human/c0101/animation/a0001/bt_nin_nin/resident/style1.pap",
+            "chara/human/c0101/animation/a0001/bt_bld_bld/resident/style1.pap",
+            "chara/human/c0101/animation/a0001/bt_wod_emp/resident/craft.pap",
+            "chara/human/c0101/animation/a0001/bt_min_emp/resident/gather.pap",
+            "chara/human/c0801/animation/a0001/bt_fsh_emp/resident/fishing.pap",
+        ] {
+            assert!(work.contains(&Work::Raw(required.into())), "missing {required}");
+        }
+
+        // Monk w1601 + e8818 routes model_sub to equipment gloves (slot 5), NOT nonexistent weapon w8818.
+        assert!(!work.contains(&Work::Raw(
+            "chara/weapon/w8818/skeleton/base/b0001/skl_w8818b0001.sklb".into()
+        )));
+        assert!(work.iter().any(|w| matches!(
+            w,
+            Work::Imc { path, consumers }
+                if path == "chara/equipment/e8818/e8818.imc"
+                && consumers.iter().any(|c| c.part_bit == 2 && c.variant == 1
+                    && c.models.iter().any(|m| m == "chara/equipment/e8818/model/c1401e8818_glv.mdl"))
+        )));
+    }
+
+    #[test]
+    fn weapon_imc_vfx_id_at_or_above_100_falls_back_to_common_directory() {
+        let tpl = "chara/weapon/w2701/obj/body/b0010/vfx/eff/vw{vfx}.avfx";
+        assert_eq!(
+            resolve_imc_vfx_path(tpl, 2),
+            "chara/weapon/w2701/obj/body/b0010/vfx/eff/vw0002.avfx"
+        );
+        assert_eq!(
+            resolve_imc_vfx_path(tpl, 100),
+            "vfx/weapon/eff/vw0100.avfx"
+        );
+        assert_eq!(
+            resolve_imc_vfx_path("chara/equipment/e0001/vfx/eff/ve{vfx}.avfx", 105),
+            "chara/equipment/e0001/vfx/eff/ve0105.avfx"
+        );
+    }
+
+    #[test]
+    fn parse_plt_bt_styles_extracts_non_common_bt_styles() {
+        let mut bytes = vec![0u8; 16 + 2 * 12];
+        // u0 = 2 entries, u1 = 0, u2 = 0, u3 = 40 (style strings), u4 = 64
+        bytes[0..2].copy_from_slice(&2u16.to_le_bytes());
+        bytes[8..12].copy_from_slice(&40u32.to_le_bytes());
+        bytes[12..16].copy_from_slice(&64u32.to_le_bytes());
+        // entry 0: soff = 0 -> "bt_common\0"
+        bytes[16 + 4..16 + 8].copy_from_slice(&0u32.to_le_bytes());
+        // entry 1: soff = 10 -> "bt_9xx_emp\0"
+        bytes[28 + 4..28 + 8].copy_from_slice(&10u32.to_le_bytes());
+        bytes.extend_from_slice(b"bt_common\0bt_9xx_emp\0");
+        assert_eq!(parse_plt_bt_styles(&bytes), vec!["bt_9xx_emp".to_string()]);
     }
 }
