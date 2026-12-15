@@ -19,6 +19,10 @@ from urllib.request import HTTPRedirectHandler, build_opener
 from export_loader import ROOT, prepared_catalog, prepared_npcs, prepared_quests
 
 
+TRACKER_SRC = "/_analytics/tracker.js"
+TRACKER_ATTRS = {"src": TRACKER_SRC, "defer": None, "referrerpolicy": "no-referrer"}
+
+
 class Links(HTMLParser):
     def __init__(self, *, read_media=False):
         super().__init__()
@@ -30,7 +34,7 @@ class Links(HTMLParser):
         self.in_config = False
         self.media_bases = ()
         self.media_urls = set()
-        self.tracker = False
+        self.trackers = []
         self.registration = False
 
     def handle_starttag(self, tag, attributes):
@@ -54,8 +58,8 @@ class Links(HTMLParser):
             self.ids.add(id_)
         if tag == "script" and self.read_media and attrs.get("id") == "site-assets":
             self.in_config = True
-        if tag == "script" and attrs.get("src", "").endswith("/_analytics/tracker.js"):
-            self.tracker = True
+        if tag == "script" and "_analytics/" in attrs.get("src", ""):
+            self.trackers.append(attrs)
         if tag == "a" and attrs.get("href") == "https://beian.miit.gov.cn/":
             self.registration = True
         if tag in ("img", "audio"):
@@ -215,7 +219,7 @@ def verify(output: Path, domestic: bool) -> None:
     main_x = [row[11] for row in atlas["nodes"] if row[2] == 0]
     other_x = [row[11] for row in atlas["nodes"] if row[2] != 0]
     assert max(main_x) < min(other_x), "Main storyline must remain left of other quests"
-    assert ("_analytics/tracker.js" in client_files) == domestic
+    assert not (client_dir / "_analytics").exists(), "Analytics must be served by the origin"
     assert ("police-beian.png" in client_files) == domestic
 
     # Boot the standalone SSR server from /tmp so bundle-relative data resolution is tested.
@@ -387,7 +391,8 @@ def verify(output: Path, domestic: bool) -> None:
             assert status == 200, f"{url_path}: expected 200, got {status}"
             parser = Links()
             parser.feed(html)
-            assert parser.tracker == domestic and parser.registration == domestic, url_path
+            assert parser.trackers == ([TRACKER_ATTRS] if domestic else []), (url_path, parser.trackers)
+            assert parser.registration == domestic, url_path
             directory, name = posixpath.split(logical_path)
             if directory == "items" and name != "index.html":
                 assert "item-fields" in parser.ids, f"{url_path}: missing static item facts"
@@ -400,6 +405,8 @@ def verify(output: Path, domestic: bool) -> None:
             if parser.preview:
                 assert "model-sdk/icexiv-viewport.js" in client_files, f"{url_path}: missing renderer SDK"
             for url in parser.urls:
+                if domestic and url == TRACKER_SRC:
+                    continue  # Served by the origin, outside the SSR archive.
                 target = _local_target(directory, url)
                 if url in parser.media_urls and url.startswith(home.media_bases):
                     continue

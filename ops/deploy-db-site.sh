@@ -57,6 +57,10 @@ test -f "$STAGE/data/icexiv.sqlite"
 test -f "$STAGE/data/prepared.json"
 test -f "$STAGE/data/documents.json"
 test -f "$STAGE/client/docs/renderer.html"
+if [ -e "$STAGE/client/_analytics" ] || [ -L "$STAGE/client/_analytics" ]; then
+  echo "Release contains origin-managed /_analytics assets" >&2
+  exit 1
+fi
 
 if [ -d "$BASE/current" ] && [ ! -L "$BASE/current" ]; then
   mv "$BASE/current" "$BASE/current.legacy-$TS"

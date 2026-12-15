@@ -3,7 +3,6 @@ import { defineConfig } from 'astro/config';
 import { execFileSync } from 'node:child_process';
 import { cpSync, createReadStream, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { watchSiteInputs } from './scripts/watch-site.mjs';
 
 const targets = new Set(['local', 'domestic']);
@@ -30,6 +29,7 @@ function revision() {
   }
 }
 
+const registrationIcon = new URL('./ops/cn/police-beian.png', import.meta.url);
 const outDir = resolve(`./dist/${target}`);
 
 export default defineConfig({
@@ -87,13 +87,13 @@ export default defineConfig({
         'astro:server:setup': ({ server }) => {
           server.middlewares.use((req, res, next) => {
             const path = req.url?.split('?')[0];
-            if (!['/_analytics/tracker.js', '/police-beian.png'].includes(path)) return next();
-            res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'image/png');
-            createReadStream(new URL(`./ops/cn${path}`, import.meta.url)).on('error', next).pipe(res);
+            if (path !== '/police-beian.png') return next();
+            res.setHeader('Content-Type', 'image/png');
+            createReadStream(registrationIcon).on('error', next).pipe(res);
           });
         },
         'astro:build:done': ({ dir }) => {
-          cpSync(new URL('./ops/cn/', import.meta.url), fileURLToPath(dir), { recursive: true });
+          cpSync(registrationIcon, new URL('police-beian.png', dir));
         },
       },
     }] : []),

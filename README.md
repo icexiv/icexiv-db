@@ -37,3 +37,11 @@ bun run dev
 | `cdn/` | 线上 `cdn.icexiv.top` 的本地镜像（已 gitignore） |
 
 开发纪律、文档同步要求与发布前验证门禁见 [`AGENTS.md`](AGENTS.md)。
+
+## 国内站访问统计与发布
+
+`bun run build:domestic` 构建的 SSR 页面和预渲染页面共用 [publication.ts](src/lib/publication.ts)，每页只加载一次同源脚本 `/_analytics/tracker.js`。脚本由独立 Analytics 服务按 Host 提供，不固定内容哈希，也不随站点发布。默认本地构建和开发模式不插入脚本。本站只有 `local` 和 `domestic` 两个构建目标，仅在 `db.icexiv.top` 的源站配置采集反代。
+
+源站维护 Caddy、访问日志和服务配置。[反代示例](ops/db.caddy) 假设 Caddy 直接接收客户端连接，将 `GET /_analytics/tracker.js` 和 `POST /_analytics/events` 原路径转发到本机 Analytics，保留 Host 和 Origin，覆盖 X-Real-IP。其他采集路径返回 404。上线前先切换源站反代，避免移除静态脚本后采集中断。
+
+[发布工作流](.github/workflows/documentation.yml) 运行 `python3 scripts/check_site.py dist/domestic --domestic` 后仅打包 `dist/domestic/`。检查覆盖脚本属性、数量和静态目录。源站单独安装的 [部署脚本](ops/deploy-db-site.sh) 在切换前也会拒绝含 `client/_analytics` 的包。站点发布不会安装该脚本或改写 Caddy。

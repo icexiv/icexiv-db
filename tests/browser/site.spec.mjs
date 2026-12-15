@@ -1247,3 +1247,16 @@ test.describe('mobile layout and quest atlas touch gestures', () => {
     await expect(page.locator('#qw-inspector')).toBeHidden();
   });
 });
+
+test('国内页面每次加载只向同源请求一次统计脚本', async ({ page, baseURL }) => {
+  const requests = [];
+  await page.route('**/_analytics/**', route => {
+    requests.push(route.request().url());
+    return route.fulfill({ contentType: 'application/javascript', body: '' });
+  });
+  for (const path of ['/', '/items/708.html', '/docs/renderer.html']) {
+    requests.length = 0;
+    await page.goto(path);
+    expect(requests).toEqual([new URL('/_analytics/tracker.js', baseURL).href]);
+  }
+});
