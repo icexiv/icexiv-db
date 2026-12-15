@@ -1,7 +1,7 @@
 /** Deployment-relative public URLs; game IDs are never host-root URLs. */
 export const siteRoot = import.meta.env.BASE_URL.replace(/\/$/, '') + '/';
 export const siteUrl = (path: string) => siteRoot + path.replace(/^\/+/, '');
-export type Section = 'items' | 'quests';
+export type Section = 'items' | 'quests' | 'npcs';
 export type SiteSection = Section | 'updates';
 export const detailUrl = (section: Section, id: string | number) =>
   section === 'quests' ? siteUrl(`quests/index.html?quest=${id}`) : siteUrl(`${section}/${id}.html`);

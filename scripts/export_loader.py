@@ -138,3 +138,31 @@ def prepared_quests(*, root=ROOT, data_dir=None):
         }
     finally:
         conn.close()
+
+
+def prepared_npcs(*, root=ROOT, data_dir=None):
+    receipt_path = root / "content/.data/prepared.json"
+    if not receipt_path.is_file():
+        return None
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    db_dir = _resolve_data_dir(root, data_dir)
+    _, db_path, _ = open_database(db_dir)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        has_npcs = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'npcs'").fetchone()
+        )
+        if not has_npcs:
+            return None
+        npc_ids = [row[0] for row in conn.execute("SELECT id FROM npcs ORDER BY id").fetchall()]
+        if not npc_ids:
+            return None
+        return {
+            "count": len(npc_ids),
+            "pageSize": PAGE_SIZE,
+            "pageCount": max(1, (len(npc_ids) + PAGE_SIZE - 1) // PAGE_SIZE),
+            "assetPath": receipt.get("npcAssetPath", ""),
+            "items": npc_ids,
+        }
+    finally:
+        conn.close()

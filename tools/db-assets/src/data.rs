@@ -236,6 +236,122 @@ pub fn collect_icon_ids(items: &ItemsDoc, quests: &QuestsDoc) -> BTreeSet<u32> {
     ids
 }
 
+#[derive(Debug, Clone)]
+pub struct NpcArmorPiece {
+    pub slot: u8,
+    pub model_raw: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NpcRecord {
+    #[allow(dead_code)]
+    pub id: u32,
+    pub is_humanoid: bool,
+    pub model_chara: Option<[u32; 4]>,
+    pub customize: Option<[u8; 26]>,
+    pub equipment: Vec<NpcArmorPiece>,
+    pub weapons: Vec<u64>,
+}
+
+fn pack_weapon_quad(raw: &str) -> u64 {
+    let mut parts = [0u64; 4];
+    for (i, token) in raw.split(',').take(4).enumerate() {
+        parts[i] = token.trim().parse::<u64>().unwrap_or(0) & 0xFFFF;
+    }
+    parts[0] | (parts[1] << 16) | (parts[2] << 32) | (parts[3] << 48)
+}
+
+pub fn load_npcs(data_dir: &Path) -> Result<Vec<NpcRecord>> {
+    let conn = open_db(data_dir)?;
+    let has_npcs: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'npcs')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_npcs {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id, flags, model_chara_json, customize_json, equip_json FROM npcs ORDER BY id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, u32>(0)?,
+            row.get::<_, u32>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<String>>(4)?,
+        ))
+    })?;
+
+    const ARMOR_KEYS: &[(&str, u8)] = &[
+        ("head", 3),
+        ("body", 4),
+        ("hands", 5),
+        ("legs", 7),
+        ("feet", 8),
+        ("ears", 9),
+        ("neck", 10),
+        ("wrists", 11),
+        ("rightRing", 12),
+        ("leftRing", 12),
+    ];
+
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, flags, mc_json, cust_json, eq_json) = row?;
+        let model_chara = match mc_json {
+            Some(raw) => serde_json::from_str::<[u32; 4]>(&raw).ok(),
+            None => None,
+        };
+        let customize = match cust_json {
+            Some(raw) => serde_json::from_str::<Vec<u8>>(&raw)
+                .ok()
+                .and_then(|v| <[u8; 26]>::try_from(v).ok()),
+            None => None,
+        };
+        let mut equipment = Vec::new();
+        let mut weapons = Vec::new();
+        if let Some(raw) = eq_json
+            && let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(&raw)
+        {
+            for key in ["mainHand", "offHand"] {
+                if let Some(model_str) = map
+                    .get(key)
+                    .and_then(|v| v.get("model"))
+                    .and_then(|v| v.as_str())
+                {
+                    let packed = pack_weapon_quad(model_str);
+                    if (packed & 0xFFFF) > 0 {
+                        weapons.push(packed);
+                    }
+                }
+            }
+            for &(key, slot) in ARMOR_KEYS {
+                if let Some(obj) = map.get(key).and_then(|v| v.as_object()) {
+                    let mid = obj.get("modelId").and_then(|v| v.as_u64()).unwrap_or(0) & 0xFFFF;
+                    let var = obj.get("variant").and_then(|v| v.as_u64()).unwrap_or(0) & 0xFFFF;
+                    if mid > 0 && mid != 65535 && mid != 9903 {
+                        equipment.push(NpcArmorPiece {
+                            slot,
+                            model_raw: mid | (var << 16),
+                        });
+                    }
+                }
+            }
+        }
+        out.push(NpcRecord {
+            id,
+            is_humanoid: (flags & 32) != 0,
+            model_chara,
+            customize,
+            equipment,
+            weapons,
+        });
+    }
+    Ok(out)
+}
+
 pub fn load_map_tex_ids(data_dir: &Path) -> Result<BTreeSet<String>> {
     let conn = open_db(data_dir)?;
     let has_maps: bool = conn.query_row(

@@ -1,0 +1,70 @@
+---
+import Site from '../layouts/Site.astro';
+import { catalogPage, npcs } from '../lib/data';
+import { catalogUrl, detailUrl, siteRoot, siteUrl } from '../lib/urls';
+import '../styles/npcs.css';
+
+interface Props { page?: number }
+const { page = 1 } = Astro.props;
+const data = catalogPage('npcs', page);
+if (!data) throw new Error(`Invalid NPC catalog page ${page}`);
+const path = `npcs/${page === 1 ? 'index' : `page/${page}`}.html`;
+const indexUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/index.json`) : '';
+const filtersUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/filters.json`) : '';
+---
+<Site title="NPC 图鉴" section="npcs" {path} description="浏览最终幻想 XIV 国服交互 NPC，按地区、种族、商店、任务、九宫幻卡与老主顾检索。">
+  {indexUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>}
+  {filtersUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>}
+  <div class="catalog-intro">
+    <div>
+      <h1>NPC 图鉴</h1>
+      <p class="source-note">国服交互 NPC 目录 · {npcs.count.toLocaleString('zh-CN')} 条收录（原始 ENpcResident 记录）</p>
+    </div>
+  </div>
+  <main id="npc-catalog-page"
+    data-asset-root={siteRoot}
+    data-index-url={indexUrl}
+    data-filters-url={filtersUrl}
+    data-detail-base={siteUrl('npcs/')}
+    data-catalog-url={catalogUrl('npcs')}
+    data-page-size={npcs.pageSize}>
+    <div id="npc-catalog">
+      <p id="npc-catalog-status">每页 {npcs.pageSize} 条 · {data.label}</p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">编号</th>
+              <th scope="col">名称</th>
+              <th scope="col">称号</th>
+              <th scope="col">功能</th>
+              <th scope="col">主要地点</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.items.map(([id, name, title, roles, place]) => (
+              <tr>
+                <td>{id}</td>
+                <td><a href={detailUrl('npcs', id)}>{name}</a></td>
+                <td>{title}</td>
+                <td>{roles}</td>
+                <td>{place}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <nav class="pagination" aria-label="静态 NPC 目录分页">
+        {data.previous && <a href={siteUrl(data.previous)}>上一页</a>}
+        {data.pagination.map(([label, url]) => url
+          ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
+          : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
+        {data.next && <a href={siteUrl(data.next)}>下一页</a>}
+      </nav>
+    </div>
+  </main>
+  <script>
+    import '../client/npc-catalog.js';
+    import '../client/catalog-return.js';
+  </script>
+</Site>

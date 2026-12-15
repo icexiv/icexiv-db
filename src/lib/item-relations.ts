@@ -44,6 +44,7 @@ export interface QuestRelationEntry {
 
 export interface ShopNpcInfo {
   actorType: 'npc' | 'eobj';
+  actorId: number;
   name: string;
   place: string;
   coord: string;
@@ -624,6 +625,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         const qName = n.unlockQuest > 0 ? questNames.get(n.unlockQuest) : undefined;
         out.push({
           actorType: n.actorType,
+          actorId: n.actorId,
           name,
           place,
           coord,

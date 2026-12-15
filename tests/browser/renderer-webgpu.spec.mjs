@@ -8,11 +8,14 @@ import { resolve } from 'node:path';
 const STUDIO_BG = [0x25, 0x2c, 0x31];
 
 const WEBGPU_CASES = [
-  { id: 30690, label: '寄叶五三式强袭军装（防具）', minNonBgRatio: 0.03 },
-  { id: 47470, label: '兽牧手斧（武器）', minNonBgRatio: 0.015 },
-  { id: 708, label: '过期草布僧袍（连体防具）', minNonBgRatio: 0.03 },
-  { id: 6003, label: '宠物（companion）', minNonBgRatio: 0.02 },
-  { id: 10074, label: '迷你阿尔菲诺（宠物）', minNonBgRatio: 0.02 },
+  { route: 'items/30690.html', id: 30690, label: '寄叶五三式强袭军装（防具）', minNonBgRatio: 0.03 },
+  { route: 'items/47470.html', id: 47470, label: '兽牧手斧（武器）', minNonBgRatio: 0.015 },
+  { route: 'items/708.html', id: 708, label: '过期草布僧袍（连体防具）', minNonBgRatio: 0.03 },
+  { route: 'items/6003.html', id: 6003, label: '宠物（companion）', minNonBgRatio: 0.02 },
+  { route: 'items/10074.html', id: 10074, label: '迷你阿尔菲诺（宠物）', minNonBgRatio: 0.02 },
+  { route: 'npcs/1000100.html', id: 1000100, label: '缪恩（NPC 成人人形）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
+  { route: 'npcs/1007684.html', id: 1007684, label: '阿莉塞（NPC BodyType 4 少年骨骼）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
+  { route: 'npcs/1000063.html', id: 1000063, label: '邮差莫古力（NPC 亚人 d1013）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
 ];
 
 async function analyzeViewportCanvasPng(page, pngBuffer) {
@@ -105,8 +108,8 @@ test.describe('real WebGPU rendering gate', () => {
         });
       });
 
-      await page.goto(`items/${item.id}.html`);
-      const launch = page.getByRole('button', { name: '查看 3D 模型' });
+      await page.goto(item.route);
+      const launch = page.getByRole('button', { name: item.buttonName ?? '查看 3D 模型' });
       await expect(launch).toBeVisible();
 
       await page.evaluate(() => {
@@ -135,7 +138,7 @@ test.describe('real WebGPU rendering gate', () => {
 
       const shell = page.locator('icexiv-preview-shell');
       await expect(shell.locator('.load-pill')).toBeHidden();
-      await expect(shell.locator('.notice')).toBeHidden();
+      if (!item.allowNotice) await expect(shell.locator('.notice')).toBeHidden();
       await expect(shell.locator('.gpu-error-banner')).toBeHidden();
 
       const diag = await page.evaluate(async () => {

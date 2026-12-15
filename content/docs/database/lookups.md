@@ -32,6 +32,8 @@ CREATE TABLE lookups (
 | `equip_slots` | `EquipSlotCategory.csv` | `["头部", "身体", ...]` | 装备部位组合名称列表 |
 | `job_categories` | `ClassJobCategory.csv` + `ClassJob.csv` | `{"label": "所有职业", "members": ["骑士", ...]}` | 职业组显示标签与成员职业列表 |
 | `stains` | `Stain.csv` | `{"name": "素雪白", "color": "#...", "shade": 1}` | 染料名称、十六进制色值与色系分组 |
+| `races` | `Race.csv` | `{"m": "人族", "f": "人族"}` | NPC / 角色种族名称（男女词形） |
+| `tribes` | `Tribe.csv` | `{"m": "中原之民", "f": "中原之民"}` | NPC / 角色部族名称（男女词形） |
 | `quest_genres` | `JournalGenre.csv` | `{"name": "...", "category": 1, "icon": 61412}` | 任务细分类型、所属章节与图标 ID |
 | `quest_categories` | `JournalCategory.csv` | `{"name": "...", "section": "0"}` | 任务大类与板块编号 |
 | `places` | `PlaceName.csv` | `"格里达尼亚新街"` | 地名字符串（任务与商店 NPC 共用） |

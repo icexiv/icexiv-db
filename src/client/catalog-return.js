@@ -8,10 +8,15 @@ function route(href, pattern) {
   return url.origin === base.origin && url.protocol === base.protocol && url.pathname.startsWith(base.pathname)
     && pattern.test(url.pathname.slice(base.pathname.length)) ? url : null;
 }
-const catalog = href => route(href, /^(?:index\.html|items\/(?:index\.html|page\/\d+\.html)?)?$/);
-const item = href => route(href, /^items\/\d+\.html$/);
+const isNpc = Boolean(document.querySelector('#npc-catalog-page, #npc-detail'));
+const catalog = isNpc
+  ? href => route(href, /^npcs\/(?:index\.html|page\/\d+\.html)?$/)
+  : href => route(href, /^(?:index\.html|items\/(?:index\.html|page\/\d+\.html)?)?$/);
+const item = isNpc
+  ? href => route(href, /^npcs\/\d+\.html$/)
+  : href => route(href, /^items\/\d+\.html$/);
 const back = document.querySelector('.back-link a');
-const listing = document.querySelector('#catalog-page');
+const listing = document.querySelector('#catalog-page, #npc-catalog-page');
 const nav = window.navigation;
 
 // Stop at the first non-item: an unrelated older catalog is not our origin.

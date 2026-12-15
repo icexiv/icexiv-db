@@ -31,7 +31,7 @@ import {
 
 import {formatPreviewLoading} from './preview-loading.js';
 
-export const RENDERER_RELEASE = 'v0.2.4';
+export const RENDERER_RELEASE = 'v0.3.0';
 
 export const BACKGROUND_PRESETS = [
   {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
@@ -1657,7 +1657,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'preview-launch';
-  button.textContent = ({emote: '查看动作', outfit: '整套试穿', customize: '预览外观'})[spec.kind] ?? '查看 3D 模型';
+  button.textContent = ({emote: '查看动作', outfit: '整套试穿', customize: '预览外观', npc: '查看 3D 外观'})[spec.kind] ?? '查看 3D 模型';
   const status = document.createElement('span');
   status.setAttribute('role', 'status');
   host.append(button, status);
@@ -2653,9 +2653,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         });
       }
     };
-    const showNotice = msg => {
+    const showNotice = (msg, {reportable = true} = {}) => {
       if (signal.aborted) return;
       noticeText.textContent = msg || '';
+      if (noticeReportBtn) noticeReportBtn.hidden = !(canReport && reportable);
       noticeEl.hidden = !msg;
     };
 
@@ -2742,7 +2743,9 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         close();
         status.textContent = spec.kind === 'emote'
           ? `「${spec.name}」#${spec.emote} 暂无可用的动作资源。`
-          : '该物品暂无可用的 3D 资源。';
+          : spec.kind === 'npc'
+            ? (err.message || '当前资产库尚未收录该 NPC 的模型资源。')
+            : '该物品暂无可用的 3D 资源。';
         return;
       }
       const msg = err?.message ?? String(err);
@@ -2813,7 +2816,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         subIndex: 0,
         stainIds: [0, 0],
         colorIdx: null,
-        extraOn: false,
+        extraOn: spec.kind === 'npc',
       };
       const initGenders = availableGenders(state.race, {actors, mountMeta});
       if (!initGenders.includes(state.gender)) state.gender = initGenders[0] ?? 0;
@@ -3082,7 +3085,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           if (signal.aborted) return;
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          const baseId = spec.itemId ?? spec.kind ?? 'preview';
+          const baseId = spec.itemId ?? (spec.npcId ? `npc-${spec.npcId}` : null) ?? spec.kind ?? 'preview';
           a.href = url;
           a.download = `icexiv-${baseId}${transparent ? '-transparent' : ''}.png`;
           document.body?.append?.(a);
@@ -3587,6 +3590,31 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           sectionCount++;
         }
 
+        if (caps.hasWeapons) {
+          const sec = document.createElement('section');
+          sec.className = 'sec';
+          sec.innerHTML = '<h4 class="sec-title">NPC 装备</h4>';
+          const row = document.createElement('div');
+          row.className = 'toggle-row';
+          const lbl = document.createElement('span');
+          lbl.className = 'field-label';
+          lbl.textContent = '展示武器';
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pill-toggle';
+          btn.textContent = state.extraOn ? '已开启' : '未开启';
+          btn.setAttribute('aria-pressed', String(state.extraOn));
+          btn.onclick = () => {
+            state.extraOn = !state.extraOn;
+            renderInspector();
+            commitScene({applyPreset: false});
+          };
+          row.append(lbl, btn);
+          sec.append(row);
+          inspModelPane.append(sec);
+          sectionCount++;
+        }
+
         lastHasModelSections = sectionCount > 0;
         syncInspectorVisibility();
       }
@@ -3630,7 +3658,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
         try {
           const tCommit0 = performance.now();
-          const {scene, recommendedPreset} = await buildPreviewScene(spec, state, {
+          const {scene, recommendedPreset, notice} = await buildPreviewScene(spec, state, {
             actors, mountMeta, actionMeta, source, sdk, signal: sig,
           });
           const tBuild = performance.now();
@@ -3657,6 +3685,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           syncSpaceSceneUi();
           syncSpaceCameraUi();
           setLoading(null);
+          if (notice) showNotice(notice, {reportable: false});
           console.log(`[icexiv-preview] commitScene total (${spec.kind}/${state.mode}): ${(performance.now() - tCommit0).toFixed(1)}ms`);
           if (result.warnings?.length) showNotice(result.warnings.join('；'));
           scheduleWebGpuHealthCheck();

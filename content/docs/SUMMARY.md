@@ -15,6 +15,7 @@
   - [items](database/items.md)
   - [recipes](database/recipes.md)
   - [shops](database/shops.md)
+  - [npcs](database/npcs.md)
   - [maps](database/maps.md)
   - [item_relations](database/item_relations.md)
   - [gear_groups](database/gear_groups.md)

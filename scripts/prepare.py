@@ -14,12 +14,14 @@ if __package__:
         CATEGORIES, ROOT,
         catalog_metadata, category_name, load_lookups, open_database, write_json,
     )
+    from .npc_data import prepare_npcs
     from .quest_data import prepare_quests
 else:
     from export_loader import (
         CATEGORIES, ROOT,
         catalog_metadata, category_name, load_lookups, open_database, write_json,
     )
+    from npc_data import prepare_npcs
     from quest_data import prepare_quests
 
 
@@ -151,6 +153,9 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
         quest_asset_path = prepare_quests(
             root=root, conn=conn, lookups=lookups, emit_json=emit_json, digest=digest,
         )
+        npc_asset_path = prepare_npcs(
+            root=root, conn=conn, lookups=lookups, emit_json=emit_json, digest=digest,
+        )
     finally:
         conn.close()
 
@@ -159,6 +164,7 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
         "exportSha256": digest,
         "assetPath": asset_path,
         "questAssetPath": quest_asset_path,
+        "npcAssetPath": npc_asset_path,
     })
     print(f"Prepared {len(item_rows)} item search records -> static/{asset_path}")
 

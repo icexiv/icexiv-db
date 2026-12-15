@@ -9,8 +9,7 @@
 图中节点颜色约定：
 
 - **橙色方框**：上游 EXDSchema 游戏原表（`.csv`）
-- **蓝色圆角框**：`icexiv.sqlite` 已落地的规范化事实表
-- **紫色虚线框**：规划中的扩展实体表与关系（如 NPC Tab）
+- **蓝色圆角框**：`icexiv.sqlite` 规范化事实表
 
 ---
 
@@ -380,9 +379,9 @@ flowchart LR
 
 ---
 
-## 三、NPC 图鉴（`/npcs/`，规划中）
+## 三、NPC 图鉴（`/npcs/`）
 
-NPC 图鉴以 `ENpcResident.#`（与 `ENpcBase.#` 1:1 同主键）为底层权威主键，同时复用现有商店、任务与地图关系，并补齐 NPC 外观穿搭、气泡台词、九宫幻卡、老主顾与具名角色多形态聚合。
+NPC 图鉴严格以 `ENpcResident.#`（与 `ENpcBase.#` 1:1 同主键）收录全部有名交互 NPC（ENpc），不做隐式归并；同时复用现有商店、任务与地图关系，并补齐 NPC 外观穿搭、气泡台词、九宫幻卡与老主顾。
 
 #pele.diagram(r#"""
 flowchart LR
@@ -404,35 +403,31 @@ flowchart LR
     enpcBase -->|"NpcEquip 回退穿搭 + Glasses0..1"| npcEq
     enpcBase -->|"Dye / Dye2 (7.0 双染)"| stain
     npcEq -->|"Dye / Dye2"| stain
-    enpcBase -->|"Balloon / DefaultBalloon"| balloon
+    enpcBase -->|"Balloon"| balloon
     enpcBase -.->|"Model* 反查玩家同款"| item
     npcEq -.->|"Model* 反查玩家同款"| item
-    enpcBase -->|"Level.Object"| level
+    enpcBase -->|"Level.Object (Type=8)"| level
     enpcBase -->|"ENpcData0..31"| tt
     tt -->|"掉落卡牌 ItemPossibleReward0..3"| item
     sat -->|"SatisfactionNpc.Npc"| enpcRes
 
-    enpcRes --> tNpcs(["npcs (规划)"])
+    enpcRes --> tNpcs(["npcs"])
     enpcBase --> tNpcs
-    level --> tNpcLoc(["npc_locations (规划)"])
-    enpcBase -.->|"商店分歧度 + 人形五官指纹折叠"| tNpcGrp(["npc_groups / members (规划)"])
-    tNpcs <-->|"actor_type='npc'"| tShops(["shops / shop_npcs (已有)"])
-    tNpcs <-->|"issuer / target / turn_in"| tQuests(["quests (已有)"])
+    level --> tNpcLoc(["npc_locations"])
+    tNpcs <-->|"actor_type='npc'"| tShops(["shops / shop_npcs"])
+    tNpcs <-->|"issuer / target / turn_in"| tQuests(["quests"])
 
     classDef gameSheet fill:#fcf2e8,stroke:#a45a29,color:#592e17,stroke-width:1.5px
     classDef dbTable fill:#e8f2fa,stroke:#2b6cb0,color:#1a365d,stroke-width:1.5px
-    classDef planned fill:#f3ecfa,stroke:#7b4fa3,color:#3f225c,stroke-width:1.5px,stroke-dasharray: 4 3
     class enpcRes,enpcBase,npcEq,mc,race,stain,balloon,item,level,tt,sat gameSheet
-    class tShops,tQuests dbTable
-    class tNpcs,tNpcLoc,tNpcGrp planned
+    class tNpcs,tNpcLoc,tShops,tQuests dbTable
 """#)
 
-### 规划中的 NPC 上游 CSV 增量
+### NPC Tab 上游 CSV 速查
 
-| 子模块 | 涉及 CSV | 核心连接键 | 预期落表 / 复用 |
+| 子模块 | 涉及 CSV | 核心连接键 | SQLite 落表 / 复用 |
 | --- | --- | --- | --- |
-| 身份与台词 | `ENpcResident`（已有）、`Balloon`（新增） | `ENpcResident.#`、`ENpcBase.Balloon` / `DefaultBalloon` | `npcs` |
-| 外观与 3D 预览 | `ENpcBase`（已有）、`NpcEquip`（新增）、`ModelChara`（已有）、`Race`（新增）、`Tribe`（新增）、`Stain`（已有）、`Glasses`（已有） | `ENpcBase.ModelChara`、`NpcEquip`、26 字节 `Customize`、`Model*` + `Dye`/`Dye2`、`NpcEquip.Glasses0..1` | `npcs`（`model_chara_json` / `customize_json` / `equip_json`） |
-| 角色归并与多形态 | `ENpcResident`、`ENpcBase`、`NpcEquip`、`shop_npcs` | 同名分组按商店分歧度与 `ModelChara.Type = 1` 人形五官指纹区分 `character` / `role` / `single` | `npc_groups`、`npc_group_members` |
-| 点位、商店与任务 | `Level`、`Map`、`PlaceName`（均为已有） | `Level.Object = ENpcBase.#`、`shop_npcs.actor_id`、`quests.issuer / target` | `npc_locations` + 直接反查 [`shops`](shops.md) / [`quests`](quests.md) / [`maps`](maps.md) |
-| 九宫幻卡与老主顾 | `TripleTriad`、`TripleTriadCard`、`TripleTriadRule`（新增）、`SatisfactionNpc`（已有） | `ENpcBase.ENpcData0..31 -> TripleTriad.#`、`SatisfactionNpc.Npc` | `npcs` 扩展字段或独立关联表 |
+| 身份与台词 | `ENpcResident`、`Balloon` | `ENpcResident.#`、`ENpcBase.Balloon` | [`npcs`](npcs.md) |
+| 外观与穿搭 | `ENpcBase`、`NpcEquip`、`ModelChara`、`Race`、`Tribe`、`Stain` | `ENpcBase.ModelChara`、`NpcEquip`、26 字节 `Customize`、`Model*` + `Dye`/`Dye2`、`NpcEquip.Glasses0..1` | [`npcs`](npcs.md)、[`lookups`](lookups.md)（`races` / `tribes`） |
+| 点位、商店与任务 | `Level`（`Type=8`）、`Map`、`PlaceName` | `Level.Object = ENpcBase.#`、`shop_npcs.actor_id`、`quests.issuer / target` | [`npcs`](npcs.md)（`npc_locations`）+ 直接反查 [`shops`](shops.md) / [`quests`](quests.md) / [`maps`](maps.md) |
+| 九宫幻卡与老主顾 | `TripleTriad`、`TripleTriadCard`、`TripleTriadRule`、`SatisfactionNpc` | `ENpcBase.ENpcData0..31 -> TripleTriad.#`、`SatisfactionNpc.Npc` | [`npcs`](npcs.md)（`triple_triad_json` / `satisfaction_json`） |

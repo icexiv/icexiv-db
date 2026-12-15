@@ -1,4 +1,4 @@
-// Site-wide unified lookup (Ctrl+K): searches Items, Quests, and Duties from any page.
+// Site-wide unified lookup (Ctrl+K): searches Items, Quests, Duties, and NPCs from any page.
 import {iconUrl} from './assets.js';
 
 const form = document.querySelector('#item-lookup');
@@ -8,10 +8,13 @@ if (form) {
   const assets = new URL(form.dataset.assets || './', location.href);
   const itemsUrl = new URL(form.dataset.itemsUrl || 'items/index.html', location.href);
   const questsUrl = new URL(form.dataset.questsUrl || 'quests/index.html', location.href);
+  const npcsUrl = new URL(form.dataset.npcsUrl || 'npcs/index.html', location.href);
   const itemsIndexUrl = form.dataset.itemsIndex ? new URL(form.dataset.itemsIndex, location.href) : null;
   const questsIndexUrl = form.dataset.questsIndex ? new URL(form.dataset.questsIndex, location.href) : null;
   const questsGraphUrl = form.dataset.questsGraph ? new URL(form.dataset.questsGraph, location.href) : null;
+  const npcsIndexUrl = form.dataset.npcsIndex ? new URL(form.dataset.npcsIndex, location.href) : null;
   const preferQuest = form.dataset.section === 'quests';
+  const preferNpc = form.dataset.section === 'npcs';
 
   const DUTY_COLOR = {
     2: '#2563eb',
@@ -23,7 +26,7 @@ if (form) {
 
   let pending = null;
   let revision = 0;
-  let lastTotals = { items: 0, quests: 0, duties: 0 };
+  let lastTotals = { items: 0, quests: 0, duties: 0, npcs: 0 };
 
   async function fetchJson(url) {
     if (!url) return null;
@@ -38,11 +41,14 @@ if (form) {
         itemsIndexUrl ? Promise.all([fetchJson(itemsIndexUrl), fetchJson(new URL('filters.json', itemsIndexUrl))]) : [null, null],
         questsIndexUrl ? Promise.all([fetchJson(questsIndexUrl), fetchJson(new URL('filters.json', questsIndexUrl))]) : [null, null],
         questsGraphUrl ? fetchJson(questsGraphUrl).catch(() => null) : null,
-      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph]) => ({
+        npcsIndexUrl ? Promise.all([fetchJson(npcsIndexUrl), fetchJson(new URL('filters.json', npcsIndexUrl))]).catch(() => [null, null]) : [null, null],
+      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph, [npcRows, npcFilters]]) => ({
         items: itemRows || [],
         itemCategories: itemFilters?.categories || {},
         quests: questRows || [],
         questCategories: questFilters?.categories || {},
+        npcs: npcRows || [],
+        npcPlaces: npcFilters?.places || {},
         duties: (questGraph?.duties || []).map(d => ({
           id: Number(d[0]),
           name: String(d[1] || ''),
@@ -130,8 +136,27 @@ if (form) {
       }
       questHits.sort((a, b) => a.rank - b.rank || a.level - b.level || a.name.localeCompare(b.name, 'zh-CN'));
 
+      // 4. NPCs
+      const npcHits = [];
+      let npcTotal = 0;
+      for (const row of data.npcs) {
+        const [id, name, title, flags, , placeId] = row;
+        const text = name.toLowerCase();
+        const titleLow = (title || '').toLowerCase();
+        const idStr = String(id);
+        if (!text.includes(query) && !titleLow.includes(query) && !idStr.includes(query)) continue;
+        npcTotal++;
+        const rank = (text.includes(query) || idStr.includes(query)) ? rankOf(text, idStr, query) : 2;
+        const richness = (flags & 2 ? 4 : 0) + (flags & 4 ? 3 : 0) + (flags & 8 ? 2 : 0) + (flags & 16 ? 2 : 0) + (flags & 1 ? 1 : 0);
+        const place = placeId ? (data.npcPlaces[String(placeId)] || '') : '';
+        if (npcHits.length === 5 && (npcHits[4].rank < rank || (npcHits[4].rank === rank && npcHits[4].richness >= richness))) continue;
+        npcHits.push({ id, name, title, place, flags, rank, richness });
+        npcHits.sort((a, b) => a.rank - b.rank || b.richness - a.richness || a.id - b.id);
+        if (npcHits.length > 5) npcHits.pop();
+      }
+
       const itemTotal = gearTotal + otherItemTotal;
-      lastTotals = { items: itemTotal, quests: questHits.length, duties: dutyHits.length };
+      lastTotals = { items: itemTotal, quests: questHits.length, duties: dutyHits.length, npcs: npcTotal };
 
       // Build ordered sections: prefer current section unless another section has an exact match.
       const sections = [
@@ -140,7 +165,7 @@ if (form) {
           title: `装备 · ${gearTotal}`,
           entries: gearHits,
           bestRank: gearHits[0]?.rank ?? 9,
-          priority: preferQuest ? 2 : 0,
+          priority: preferQuest || preferNpc ? 2 : 0,
           render(entry) {
             const link = document.createElement('a');
             link.href = new URL(`items/${entry.id}.html`, assets).href;
@@ -160,7 +185,7 @@ if (form) {
           title: `其他物品 · ${otherItemTotal}`,
           entries: otherItemHits,
           bestRank: otherItemHits[0]?.rank ?? 9,
-          priority: preferQuest ? 3 : 1,
+          priority: preferQuest || preferNpc ? 3 : 1,
           render(entry) {
             const link = document.createElement('a');
             link.href = new URL(`items/${entry.id}.html`, assets).href;
@@ -216,6 +241,32 @@ if (form) {
             return link;
           },
         },
+        {
+          key: 'npcs',
+          title: `NPC · ${npcTotal}`,
+          entries: npcHits,
+          bestRank: npcHits[0]?.rank ?? 9,
+          priority: preferNpc ? 0 : 4,
+          render(entry) {
+            const link = document.createElement('a');
+            link.href = new URL(`npcs/${entry.id}.html`, assets).href;
+            const mark = document.createElement('span');
+            mark.className = 'lookup-npc-mark';
+            const label = document.createElement('span');
+            label.textContent = entry.title ? `${entry.name} 《${entry.title}》` : entry.name;
+            const meta = document.createElement('small');
+            const tags = [];
+            if (entry.place) tags.push(entry.place);
+            if (entry.flags & 2) tags.push('商店');
+            if (entry.flags & 4) tags.push('任务');
+            if (entry.flags & 8) tags.push('幻卡');
+            if (entry.flags & 16) tags.push('老主顾');
+            tags.push(`#${entry.id}`);
+            meta.textContent = tags.join(' · ');
+            link.append(mark, label, meta);
+            return link;
+          },
+        },
       ].filter(s => s.entries.length > 0);
 
       sections.sort((a, b) => {
@@ -234,19 +285,24 @@ if (form) {
         }
       }
 
-      if (itemTotal || questHits.length) {
+      if (itemTotal || questHits.length || npcTotal) {
         const footer = document.createElement('div');
         footer.className = 'lookup-footer';
         const footerLinks = [];
         if (itemTotal) {
           const url = new URL(itemsUrl);
           url.searchParams.set('q', rawQuery);
-          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest ? 1 : 0]);
+          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest || preferNpc ? 1 : 0]);
         }
         if (questHits.length) {
           const url = new URL(questsUrl);
           url.searchParams.set('q', rawQuery);
-          footerLinks.push([`查看全部 ${questHits.length} 个任务 →`, url.href, preferQuest ? 0 : 1]);
+          footerLinks.push([`查看全部 ${questHits.length} 个任务 →`, url.href, preferQuest ? 0 : 2]);
+        }
+        if (npcTotal) {
+          const url = new URL(npcsUrl);
+          url.searchParams.set('q', rawQuery);
+          footerLinks.push([`查看全部 ${npcTotal} 个 NPC →`, url.href, preferNpc ? 0 : 3]);
         }
         footerLinks.sort((a, b) => a[2] - b[2]);
         for (const [text, href] of footerLinks) {
@@ -258,7 +314,7 @@ if (form) {
         fragment.append(footer);
       } else if (!dutyHits.length) {
         const empty = document.createElement('p');
-        empty.textContent = '没有找到匹配的物品、任务或副本';
+        empty.textContent = '没有找到匹配的物品、任务、副本或 NPC';
         fragment.append(empty);
       }
 
@@ -277,11 +333,13 @@ if (form) {
       event.preventDefault();
       return;
     }
-    const targetUrl = (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
-      ? questsUrl
-      : (lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.items > 0)
-        ? itemsUrl
-        : (preferQuest ? questsUrl : itemsUrl);
+    const targetUrl = (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs > 0)
+      ? npcsUrl
+      : (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
+        ? questsUrl
+        : (lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.items > 0)
+          ? itemsUrl
+          : (preferNpc ? npcsUrl : preferQuest ? questsUrl : itemsUrl);
     form.action = targetUrl.href;
   });
 

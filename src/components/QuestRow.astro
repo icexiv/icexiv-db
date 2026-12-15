@@ -1,0 +1,41 @@
+---
+import { detailUrl } from '../lib/urls';
+
+interface Props {
+  questId: string;
+  questName: string;
+  level: string | number;
+  sectionShort?: string;
+  genreName?: string;
+  roleLabel?: string;
+  qtyLabel?: string;
+  tags?: string[];
+}
+
+const {
+  questId,
+  questName,
+  level,
+  sectionShort,
+  genreName,
+  roleLabel,
+  qtyLabel,
+  tags = [],
+} = Astro.props;
+const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
+---
+<li class="relation-row">
+  {sectionShort && <span class="relation-mark">{sectionShort}</span>}
+  <span class="relation-level">Lv.{level}</span>
+  <div class="relation-main">
+    <a href={detailUrl('quests', questId)}>{questName}</a>
+    {genreName && <span class="relation-sub">{genreName}</span>}
+  </div>
+  {hasMeta && (
+    <div class="relation-meta">
+      {roleLabel && <span class="relation-badge">{roleLabel}</span>}
+      {qtyLabel && <span class="relation-qty">{qtyLabel}</span>}
+      {tags.map(tag => <span class="relation-tag">{tag}</span>)}
+    </div>
+  )}
+</li>

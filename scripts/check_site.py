@@ -16,7 +16,7 @@ from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from export_loader import ROOT, prepared_catalog, prepared_quests
+from export_loader import ROOT, prepared_catalog, prepared_npcs, prepared_quests
 
 
 class Links(HTMLParser):
@@ -35,7 +35,19 @@ class Links(HTMLParser):
 
     def handle_starttag(self, tag, attributes):
         attrs = dict(attributes)
-        for key in ("href", "src", "action", "data-index", "data-index-url", "data-filters-url", "data-catalog-url"):
+        for key in (
+            "href",
+            "src",
+            "action",
+            "data-index",
+            "data-index-url",
+            "data-filters-url",
+            "data-catalog-url",
+            "data-quests-index",
+            "data-quests-url",
+            "data-npcs-index",
+            "data-npcs-url",
+        ):
             if url := attrs.get(key):
                 self.urls.add(url)
         if id_ := attrs.get("id"):
@@ -79,7 +91,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 _SSR_ROUTE_RE = re.compile(
-    r"^(?:index\.html|(?:items|quests)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html|labs/quest-atlas\.html)$"
+    r"^(?:index\.html|(?:items|quests|npcs)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html|labs/quest-atlas\.html)$"
 )
 
 
@@ -122,6 +134,7 @@ def verify(output: Path, domestic: bool) -> None:
 
     ids, items = prepared_catalog()
     quests = prepared_quests()
+    npcs = prepared_npcs()
     assert quests is not None, "Missing prepared quests metadata"
 
     # Verify bundled SQLite matches prepared catalog.
@@ -139,6 +152,9 @@ def verify(output: Path, domestic: bool) -> None:
         has_maps = bool(
             conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'maps'").fetchone()
         )
+        has_npcs = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'npcs'").fetchone()
+        )
         assert db_item_count == len(ids), f"SQLite items count mismatch: {db_item_count} != {len(ids)}"
         assert db_quest_count == len(quests["items"]), "SQLite quests count mismatch"
         assert db_recipe_count > 0, "SQLite recipes table is empty"
@@ -152,6 +168,12 @@ def verify(output: Path, domestic: bool) -> None:
         if has_maps:
             db_map_count = conn.execute("SELECT COUNT(*) FROM maps").fetchone()[0]
             assert db_map_count > 100, f"SQLite maps table unexpectedly small: {db_map_count}"
+        db_npc_count = 0
+        if has_npcs:
+            db_npc_count = conn.execute("SELECT COUNT(*) FROM npcs").fetchone()[0]
+            assert npcs is not None and db_npc_count == len(npcs["items"]), (
+                f"SQLite npcs count mismatch: {db_npc_count}"
+            )
     finally:
         conn.close()
 
@@ -182,6 +204,9 @@ def verify(output: Path, domestic: bool) -> None:
     assert f"{quests['assetPath']}/index.json" in client_files
     assert f"{quests['assetPath']}/filters.json" in client_files
     assert f"{quests['assetPath']}/graph.json" in client_files
+    if npcs is not None and npcs["assetPath"]:
+        assert f"{npcs['assetPath']}/index.json" in client_files
+        assert f"{npcs['assetPath']}/filters.json" in client_files
     atlas = json.loads((client_dir / quests["assetPath"] / "graph.json").read_bytes())
     assert atlas["meta"]["questCount"] == len(quests["items"])
     assert len(atlas["nodes"]) == len(quests["items"])
@@ -236,7 +261,7 @@ def verify(output: Path, domestic: bool) -> None:
 
         # Check redirects & 404s.
         first_series = quests["series"][0][0]
-        for path, expected_loc in [
+        redirects = [
             ("/items", "/items/index.html"),
             ("/items/", "/items/index.html"),
             ("/items/708", "/items/708.html"),
@@ -248,17 +273,32 @@ def verify(output: Path, domestic: bool) -> None:
             (f"/quests/series/{first_series}", f"/quests/series/{first_series}.html"),
             ("/labs/quest-atlas", "/labs/quest-atlas.html"),
             ("/docs/renderer", "/docs/renderer.html"),
-        ]:
+        ]
+        if has_npcs:
+            redirects.extend([
+                ("/npcs", "/npcs/index.html"),
+                ("/npcs/", "/npcs/index.html"),
+                ("/npcs/1000100", "/npcs/1000100.html"),
+                ("/npcs/page/2", "/npcs/page/2.html"),
+                ("/npcs/page/1.html", "/npcs/index.html"),
+            ])
+        for path, expected_loc in redirects:
             status, headers, _ = fetch(path)
             loc = headers.get("Location") or headers.get("location")
             assert status == 301 and loc == expected_loc, f"{path}: expected 301 -> {expected_loc}, got {status} -> {loc}"
 
-        for missing in (
+        missing_paths = [
             "/items/99999999.html",
             "/items/page/99999.html",
             "/quests/index.html?quest=99999999",
             "/quests/series/doesnotexist.html",
-        ):
+        ]
+        if has_npcs:
+            missing_paths.extend([
+                "/npcs/99999999.html",
+                "/npcs/page/99999.html",
+            ])
+        for missing in missing_paths:
             status, _, _ = fetch(missing)
             assert status == 404, f"{missing}: expected 404, got {status}"
 
@@ -330,6 +370,15 @@ def verify(output: Path, domestic: bool) -> None:
             ("quests/index.html", "/quests/index.html?quest=67826"),
             (f"quests/series/{first_series}.html", f"/quests/series/{first_series}.html"),
             ("labs/quest-atlas.html", "/labs/quest-atlas.html"),
+            *(
+                [
+                    ("npcs/index.html", "/npcs/index.html"),
+                    ("npcs/page/2.html", "/npcs/page/2.html"),
+                    ("npcs/1000100.html", "/npcs/1000100.html"),
+                ]
+                if has_npcs
+                else []
+            ),
             *((p, "/" + p) for p in sorted(expected_static_html)),
         ]
 
@@ -342,6 +391,8 @@ def verify(output: Path, domestic: bool) -> None:
             directory, name = posixpath.split(logical_path)
             if directory == "items" and name != "index.html":
                 assert "item-fields" in parser.ids, f"{url_path}: missing static item facts"
+            elif directory == "npcs" and name != "index.html":
+                assert "npc-fields" in parser.ids, f"{url_path}: missing static npc facts"
             elif url_path.startswith("/quests/index.html?quest="):
                 assert parser.quest_fallback, f"{url_path}: missing static quest relations"
             elif logical_path == "labs/quest-atlas.html":
@@ -357,7 +408,7 @@ def verify(output: Path, domestic: bool) -> None:
                 raise AssertionError(f"{url_path}: {url} -> unresolved target {target}")
 
         print(
-            f"Verified SSR release ({db_item_count:,} items, {db_quest_count:,} quests, "
+            f"Verified SSR release ({db_item_count:,} items, {db_quest_count:,} quests, {db_npc_count:,} npcs, "
             f"{len(expected_static_html)} prerendered pages, {len(pages_to_check)} live HTTP checks via {Path(runtime).name})"
         )
     finally:

@@ -58,6 +58,7 @@ const KIND_LABELS = {
   outdoor: '室外庭具 (outdoor)',
   customize: '人物外观 (customize)',
   emote: '情感动作 (emote)',
+  npc: 'NPC 外观 (npc)',
 };
 
 const EQUIP_SLOT_LABELS = {
@@ -515,6 +516,23 @@ export function describeModelSpec(spec, state, {stains = {}, actors = {}, mountM
         value: spec.timelines.map(([id, key]) => `#${id} → ${key}`).join('；'),
         mono: true,
       });
+    }
+  } else if (spec.kind === 'npc') {
+    if (spec.npcId != null) rows.push({label: 'NPC ID', value: `#${spec.npcId}`, mono: true});
+    rows.push({label: 'NPC 模型类型', value: spec.npcKind === 'humanoid' ? '人形角色 (Customize)' : 'ModelChara (怪物/亚人)'});
+    if (spec.npcKind === 'humanoid' && Array.isArray(spec.customize)) {
+      rows.push({
+        label: '外观字节',
+        value: `Race ${spec.customize[0]} · Tribe ${spec.customize[4]} · Gender ${spec.customize[1]} · Face ${spec.customize[5]} · Hair ${spec.customize[6]}`,
+        mono: true,
+      });
+      if (spec.equipment?.length) {
+        rows.push({label: '穿戴槽位', value: `${spec.equipment.length} 件装备${spec.mainHand || spec.offHand ? ' + 武器' : ''}`});
+      }
+    } else if (Array.isArray(spec.modelChara)) {
+      const [t, m, b, v] = spec.modelChara;
+      rows.push({label: 'ModelChara', value: `Type ${t} · m${pad4(m)} / b${pad4(b)} / v${pad4(v || 1)}`, mono: true});
+      rows.push({label: '入口 MDL', value: charaModelPath(spec.modelChara), mono: true});
     }
   }
 

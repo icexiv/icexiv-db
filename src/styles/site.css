@@ -172,16 +172,16 @@ body:has(.changelog-dialog[open]) {overflow:hidden}
   .update-sidebar a {white-space:nowrap}
 }
 .workspace {width:100%;max-width:var(--width);margin:0 auto;padding:0 var(--gutter);min-width:0}
-.workspace:has(#catalog-page) {max-width:none;padding:0 clamp(16px,2vw,28px)}
-html.js .workspace:has(#catalog-page),
+.workspace:has(#catalog-page, #npc-catalog-page) {max-width:none;padding:0 clamp(16px,2vw,28px)}
+html.js .workspace:has(#catalog-page, #npc-catalog-page),
 .workspace:has(#catalog-page .search-form) {padding:0}
-html.js .workspace:has(#catalog-page) > .catalog-intro,
+html.js .workspace:has(#catalog-page, #npc-catalog-page) > .catalog-intro,
 .workspace:has(#catalog-page .search-form) > .catalog-intro {
   position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0
 }
-html.js .workspace:has(#catalog-page) > main,
+html.js .workspace:has(#catalog-page, #npc-catalog-page) > main,
 .workspace:has(#catalog-page .search-form) > main {margin:0}
-html.js .workspace:has(#catalog-page) > footer,
+html.js .workspace:has(#catalog-page, #npc-catalog-page) > footer,
 .workspace:has(#catalog-page .search-form) > footer {padding-inline:clamp(16px,2vw,24px)}
 /* Zero-flash boot shell for 物品图鉴: shown immediately on Frame 1 under html.js until catalog.js reveals .search-form */
 .catalog-boot-chrome {display:none}
@@ -264,6 +264,7 @@ button:hover:not(:disabled),select:hover,input:hover {border-color:var(--accent)
 #lookup-results small {margin-left:auto;color:var(--dim);white-space:nowrap;font-size:.74rem}
 .lookup-duty-mark {flex:none;width:9px;height:9px;margin:0 8px;border-radius:2px;background:var(--duty-color,#2563eb);transform:rotate(45deg)}
 .lookup-quest-mark {flex:none;width:8px;height:8px;margin:0 8px;border-radius:50%;background:var(--accent);opacity:.65}
+.lookup-npc-mark {flex:none;width:8px;height:8px;margin:0 8px;border-radius:2px;background:#0f766e;opacity:.75}
 .lookup-footer {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 .lookup-footer a {flex:1;justify-content:center;color:var(--accent);font-size:.78rem;font-weight:500;min-height:30px}
 .filter-box {container-type:inline-size;border:1px solid var(--line);border-radius:8px;background:var(--rail)}
@@ -377,45 +378,46 @@ td .item-icon {margin-right:8px}
 .card-buff.card-meta {font-size:.72rem;color:var(--dim);font-weight:400}
 .card-body .card-detail {-webkit-line-clamp:2;-webkit-box-orient:vertical;display:-webkit-box;overflow:hidden}
 .card-id {font: .75rem/1.6 ui-monospace,monospace;white-space:nowrap}
-/* Unified App-Shell Tabs + Filter Strip for 物品图鉴 (1:1 isomorphic with 任务图鉴 .qw-topbar) */
+/* Unified App-Shell Tabs + Filter Strip for 物品图鉴 & NPC 图鉴 (1:1 isomorphic with 任务图鉴 .qw-topbar) */
 #catalog-page .search-form {margin:0}
-#catalog-page .catalog-tabs-bar {
+:is(#catalog-page, #npc-catalog-page) {margin-top:0}
+:is(#catalog-page, #npc-catalog-page) .catalog-tabs-bar {
   display:flex;align-items:center;justify-content:space-between;gap:16px;
   padding:0 clamp(16px,2vw,24px);background:var(--paper);border-bottom:1px solid var(--line);
 }
-#catalog-page .catalog-tabs-bar .view-tabs {
+:is(#catalog-page, #npc-catalog-page) .catalog-tabs-bar .view-tabs {
   flex:1;min-width:0;margin:0;padding:0;border-bottom:0;
   gap:clamp(.65rem,1.8vw,1.45rem);scrollbar-width:none;
 }
-#catalog-page .view-tabs::-webkit-scrollbar {display:none}
-#catalog-page .view-tabs button {padding:11px 0;font-size:.86rem;white-space:nowrap;transition:color 120ms,border-color 120ms}
-#catalog-page .view-tabs button:hover {color:var(--ink);border-color:transparent}
-#catalog-page .view-tabs button[aria-pressed=true]:hover {border-color:currentColor}
+:is(#catalog-page, #npc-catalog-page) .view-tabs::-webkit-scrollbar {display:none}
+:is(#catalog-page, #npc-catalog-page) .view-tabs button {padding:11px 0;font-size:.86rem;white-space:nowrap;transition:color 120ms,border-color 120ms}
+:is(#catalog-page, #npc-catalog-page) .view-tabs button:hover {color:var(--ink);border-color:transparent}
+:is(#catalog-page, #npc-catalog-page) .view-tabs button[aria-pressed=true]:hover {border-color:currentColor}
 
-#catalog-page .catalog-tabs-actions {
+:is(#catalog-page, #npc-catalog-page) .catalog-tabs-actions {
   display:inline-flex;align-items:center;gap:10px;flex:none;padding:5px 0;
 }
-#catalog-page .catalog-tabs-actions #catalog-status {
+:is(#catalog-page, #npc-catalog-page) .catalog-tabs-actions :is(#catalog-status, #npc-catalog-status) {
   margin:0;color:var(--dim);font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums;
 }
-#catalog-page .catalog-tabs-actions #catalog-status strong {color:var(--ink);font-weight:600}
-#catalog-page .catalog-filter-toggle {
+:is(#catalog-page, #npc-catalog-page) .catalog-tabs-actions :is(#catalog-status, #npc-catalog-status) strong {color:var(--ink);font-weight:600}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-toggle {
   display:inline-flex;align-items:center;gap:5px;
   height:30px;padding:0 10px;border:1px solid var(--line);border-radius:6px;
   background:var(--paper);color:var(--dim);font-size:.78rem;font-weight:500;white-space:nowrap;cursor:pointer;
   transition:border-color 120ms,background-color 120ms,color 120ms;
 }
-#catalog-page .catalog-filter-toggle:hover {border-color:var(--accent);color:var(--ink)}
-#catalog-page .catalog-filter-toggle[aria-expanded=true] {background:var(--rail);color:var(--ink)}
-#catalog-page .catalog-filter-icon,#catalog-page .catalog-filter-chevron {display:inline-flex;flex:none;color:currentColor}
-#catalog-page .catalog-filter-chevron {opacity:.7;transition:transform 160ms ease}
-#catalog-page .catalog-filter-toggle[aria-expanded=true] .catalog-filter-chevron {transform:rotate(180deg)}
-#catalog-page .catalog-filter-badge {
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-toggle:hover {border-color:var(--accent);color:var(--ink)}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-toggle[aria-expanded=true] {background:var(--rail);color:var(--ink)}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-icon,:is(#catalog-page, #npc-catalog-page) .catalog-filter-chevron {display:inline-flex;flex:none;color:currentColor}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-chevron {opacity:.7;transition:transform 160ms ease}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-toggle[aria-expanded=true] .catalog-filter-chevron {transform:rotate(180deg)}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-badge {
   display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;
   border-radius:999px;background:var(--accent);color:var(--paper);
   font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
 }
-#catalog-page .catalog-filter-badge[hidden] {display:none}
+:is(#catalog-page, #npc-catalog-page) .catalog-filter-badge[hidden] {display:none}
 #catalog-page .catalog-layout-switch {
   flex:none;display:inline-flex;gap:2px;padding:2px;background:var(--selected);border-radius:6px;
 }
@@ -429,7 +431,7 @@ td .item-icon {margin-right:8px}
   background:var(--paper);color:var(--accent);border-color:var(--line);font-weight:600;
 }
 
-#catalog-page .filter-box {
+:is(#catalog-page, #npc-catalog-page) .filter-box {
   position:relative;border:0;border-bottom:1px solid var(--line);border-radius:0;background:var(--rail);
 }
 #catalog-page .filter-heading {
@@ -471,8 +473,8 @@ td .item-icon {margin-right:8px}
   margin:0;padding:42px clamp(16px,2vw,24px);text-align:center;color:var(--dim);font-size:.88rem;
 }
 #catalog-page .item-grid {padding:12px clamp(16px,2vw,24px) 16px}
-#catalog-page .table-scroll {margin:12px clamp(16px,2vw,24px) 16px}
-#catalog-page .pagination {padding-inline:clamp(16px,2vw,24px)}
+:is(#catalog-page, #npc-catalog-page) .table-scroll {margin:12px clamp(16px,2vw,24px) 16px}
+:is(#catalog-page, #npc-catalog-page) .pagination {padding-inline:clamp(16px,2vw,24px)}
 
 .pagination,.page-links {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px}
 .pagination {margin:24px 0;color:var(--dim);font-size:.9rem;font-variant-numeric:tabular-nums}
@@ -598,6 +600,8 @@ td .item-icon {margin-right:8px}
 .shop-npc-head {display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
 .shop-npc-meta {display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
 .shop-npc-name {color:var(--ink);font-weight:500;flex-shrink:0}
+.shop-npc-link,.qw-npc-link {color:var(--ink);text-decoration:underline;text-decoration-color:#bbb;text-underline-offset:3px}
+.shop-npc-link:hover,.qw-npc-link:hover {text-decoration-color:var(--ink)}
 .shop-npc-loc {font-variant-numeric:tabular-nums;color:var(--dim);font-size:.8rem}
 .shop-npc-meta .map-coord-btn {margin-left:-4px;font-size:.8rem}
 .shop-npc-tab {font-size:.72rem;line-height:1.35;color:var(--dim);padding:1px 6px;border-radius:4px;background:var(--rail);max-width:100%}
@@ -827,7 +831,9 @@ body:has(.map-dialog[open]) {overflow:hidden}
 .gear-relations h2 {margin:0 0 1rem;font-size:1.3rem;font-weight:650;line-height:1.35;letter-spacing:-.01em}
 .craft-count {font-size:.86rem;font-weight:400;color:var(--dim)}
 db-preview {display:block;margin-top:2.25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+db-preview[data-embedded] {margin-top:0;padding-top:0;border-top:0;margin-bottom:16px}
 db-preview > h2 {margin:0 0 1rem;font-size:1.3rem;font-weight:650;line-height:1.35;letter-spacing:-.01em}
+#item-preview > [role="status"]:not(:empty) {margin-left:10px;color:var(--dim);font-size:.86rem}
 #orchestrion-preview h2 {margin:0 0 1rem;font-size:1.3rem;font-weight:650;line-height:1.35;letter-spacing:-.01em}
 db-recipe-tabs {display:block}
 .recipe-tabs-bar {
@@ -989,23 +995,23 @@ footer {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;bord
   .buff-group {grid-template-columns:1fr}
   .job-line {grid-template-columns:1fr;justify-items:start}
 
-  /* Compact, zero-overflow mobile 物品图鉴 chrome */
+  /* Compact, zero-overflow mobile 物品图鉴 & NPC 图鉴 chrome */
   .catalog-boot-chrome .filter-box {display:none}
-  #catalog-page .catalog-tabs-bar {
+  :is(#catalog-page, #npc-catalog-page) .catalog-tabs-bar {
     flex-direction:column;align-items:stretch;gap:0;padding:0;
   }
-  #catalog-page .catalog-tabs-bar .view-tabs {
+  :is(#catalog-page, #npc-catalog-page) .catalog-tabs-bar .view-tabs {
     width:100%;padding:0 12px;gap:14px;border-bottom:1px solid #f0f0f0;
   }
-  #catalog-page .view-tabs button,
+  :is(#catalog-page, #npc-catalog-page) .view-tabs button,
   .catalog-boot-chrome .boot-tab {padding:8px 0;font-size:.82rem}
-  #catalog-page .catalog-tabs-actions {
+  :is(#catalog-page, #npc-catalog-page) .catalog-tabs-actions {
     display:flex;align-items:center;justify-content:space-between;gap:6px;
     width:100%;padding:5px 12px;
   }
-  #catalog-page .catalog-tabs-actions #catalog-status,
+  :is(#catalog-page, #npc-catalog-page) .catalog-tabs-actions :is(#catalog-status, #npc-catalog-status),
   .catalog-boot-chrome .boot-count {margin-right:auto;font-size:.76rem}
-  #catalog-page .catalog-filter-toggle {height:28px;padding:0 8px;gap:4px;font-size:.75rem}
+  :is(#catalog-page, #npc-catalog-page) .catalog-filter-toggle {height:28px;padding:0 8px;gap:4px;font-size:.75rem}
   #catalog-page .catalog-layout-switch button,
   .catalog-boot-chrome .boot-mode {height:24px;padding:0 7px;gap:3px;font-size:.74rem}
   #catalog-page .catalog-layout-switch svg {width:13px;height:13px}
@@ -1021,8 +1027,8 @@ footer {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;bord
   #catalog-page .results-toolbar select {height:26px;padding:0 7px;font-size:.74rem;white-space:nowrap}
   #catalog-page .results-toolbar > label {font-size:.74rem;gap:4px;white-space:nowrap}
   #catalog-page .item-grid {padding:10px 12px 14px}
-  #catalog-page .table-scroll {margin:10px 12px 14px}
-  #catalog-page .pagination {padding-inline:12px}
+  :is(#catalog-page, #npc-catalog-page) .table-scroll {margin:10px 12px 14px}
+  :is(#catalog-page, #npc-catalog-page) .pagination {padding-inline:12px}
 }
 @media(max-width:50rem), (pointer:coarse) {
   .lookup-entry kbd {display:none}

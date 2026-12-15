@@ -1886,9 +1886,9 @@ function start() {
     const issuerCoord = req?.issuerMapCoord || null;
     const beastDisplay = [req?.beastTribe, req?.beastRank].filter(Boolean).join(' · ');
     const rows = [
-      [req?.issuerCoord ? '接取位置' : '地点', placeDisplay, issuerCoord],
-      ...(detail?.issuerName ? [['起始 NPC', detail.issuerName]] : []),
-      ...(detail?.targetName && detail.targetName !== detail.issuerName ? [['目标 NPC', detail.targetName]] : []),
+      [req?.issuerCoord ? '接取位置' : '地点', placeDisplay, issuerCoord, ''],
+      ...(detail?.issuerName ? [['起始 NPC', detail.issuerName, null, detail.issuerHref || '']] : []),
+      ...(detail?.targetName && detail.targetName !== detail.issuerName ? [['目标 NPC', detail.targetName, null, detail.targetHref || '']] : []),
       ...(req?.jobLabel ? [['要求职业', req.jobLabel]] : []),
       ...(req?.level2 ? [['副职业等级', `Lv. ${req.level2}`]] : []),
       ...(req?.levelRange ? [['等级范围', req.levelRange]] : []),
@@ -1906,7 +1906,7 @@ function start() {
       ['类型', detail?.genreName || node.genre],
       ...(detail ? [['重复周期', req?.repeatLabel || (detail.repeatable ? '可重复' : '不可重复')]] : []),
     ];
-    for (const [label, value, mapCoord] of rows) {
+    for (const [label, value, mapCoord, href] of rows) {
       if (!value) continue;
       const item = el('div', null, 'qw-fact');
       const valEl = el('strong');
@@ -1918,6 +1918,10 @@ function start() {
           '',
           pinsFor(mapCoord.mapId, 'issuer'),
         ));
+      } else if (href) {
+        const link = el('a', value, 'qw-npc-link');
+        link.href = href;
+        valEl.append(link);
       } else {
         valEl.textContent = value;
       }

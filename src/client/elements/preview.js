@@ -15,32 +15,38 @@ export default class GamePreview extends HTMLElement {
     const assets = siteAssets();
     if (!assets?.index || !assets?.blobs || (!assets?.manifest && !assets?.vfsRoot)) return;
 
-    const heading = document.createElement('h2');
-    heading.id = 'preview';
-    heading.className = 'anchored-heading';
+    const embedded = this.hasAttribute('data-embedded');
     const body = document.createElement('section');
     body.id = 'item-preview';
-    const titles = {
-      emote: '情感动作预览',
-      outfit: '套装试穿',
-      customize: '外观预览',
-      mount: '坐骑模型',
-      companion: '宠物模型',
-      ornament: '时尚配饰模型',
-      barding: '陆行鸟装甲',
-      indoor: '室内家具模型',
-      outdoor: '庭具模型',
-    };
-    const titleText = titles[spec.kind] ?? '3D 模型预览';
-    heading.textContent = titleText;
-    const anchor = document.createElement('a');
-    anchor.href = '#preview';
-    anchor.className = 'heading-anchor';
-    anchor.setAttribute('aria-label', `复制「${titleText}」链接`);
-    anchor.title = '复制链接';
-    anchor.innerHTML = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 9.25a3.25 3.25 0 0 0 4.6 0l1.9-1.9a3.25 3.25 0 0 0-4.6-4.6l-1.1 1.1"/><path d="M9.25 6.75a3.25 3.25 0 0 0-4.6 0l-1.9 1.9a3.25 3.25 0 0 0 4.6 4.6l1.1-1.1"/></svg>';
-    heading.append(anchor);
-    this.replaceChildren(heading, body);
+    if (embedded) {
+      this.replaceChildren(body);
+    } else {
+      const heading = document.createElement('h2');
+      heading.id = 'preview';
+      heading.className = 'anchored-heading';
+      const titles = {
+        emote: '情感动作预览',
+        outfit: '套装试穿',
+        customize: '外观预览',
+        mount: '坐骑模型',
+        companion: '宠物模型',
+        ornament: '时尚配饰模型',
+        barding: '陆行鸟装甲',
+        indoor: '室内家具模型',
+        outdoor: '庭具模型',
+        npc: '3D 外观预览',
+      };
+      const titleText = titles[spec.kind] ?? '3D 模型预览';
+      heading.textContent = titleText;
+      const anchor = document.createElement('a');
+      anchor.href = '#preview';
+      anchor.className = 'heading-anchor';
+      anchor.setAttribute('aria-label', `复制「${titleText}」链接`);
+      anchor.title = '复制链接';
+      anchor.innerHTML = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.75 9.25a3.25 3.25 0 0 0 4.6 0l1.9-1.9a3.25 3.25 0 0 0-4.6-4.6l-1.1 1.1"/><path d="M9.25 6.75a3.25 3.25 0 0 0-4.6 0l-1.9 1.9a3.25 3.25 0 0 0 4.6 4.6l1.1-1.1"/></svg>';
+      heading.append(anchor);
+      this.replaceChildren(heading, body);
+    }
 
     try {
       const {mountPreview} = await import('../preview-viewer.js');

@@ -254,3 +254,105 @@ test('emote preview resolves per-actor program preview and falls back on -1 inde
   assert.deepEqual(male.scene.actions[0].program, actionMeta.bundle);
   assert.deepEqual(male.scene.actions[0].preview, actionMeta.preview);
 });
+
+test('NPC preview builds humanoid actor (adult & BodyType 4 child) with 1-based Face conversion and non-humanoid chara', async () => {
+  const {describeCapabilities, buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
+  const baseCust = [2, 1, 1, 50, 3, 3, 105, 0, 82, 53, 43, 0, 1, 0, 0, 0, 0, 0, 0, 0, 39, 25, 0, 50, 0, 0];
+  const npcCust = [2, 1, 1, 50, 4, 3, 1, 129, 40, 21, 5, 146, 12, 0, 4, 21, 0, 0, 0, 128, 41, 50, 1, 100, 4, 172];
+  const actors = {
+    '2-1': {
+      sklb: 'chara/human/c0601/skeleton/base/b0001/skl_c0601b0001.sklb',
+      pap: 'chara/human/c0601/animation/a0001/bt_common/resident/idle.pap',
+      customize: baseCust,
+      equipment: [],
+    },
+  };
+  const existing = new Set([
+    'chara/human/c0601/obj/face/f0003/model/c0601f0003_fac.mdl',
+    'chara/equipment/e0005/e0005.imc',
+    'chara/equipment/e0005/model/c0601e0005_glv.mdl',
+  ]);
+  const source = {exists: async p => existing.has(p)};
+  const humanoidSpec = {
+    kind: 'npc',
+    npcKind: 'humanoid',
+    npcId: 1000100,
+    name: '缪恩',
+    customize: npcCust,
+    scale: 1,
+    bodyType: 1,
+    equipment: [
+      {slot: 4, label: '身体', modelMain: String(9066 | (1 << 16)), stainIds: [0, 0]},
+      {slot: 5, label: '手部', modelMain: String(5 | (117 << 16)), stainIds: [1, 0]},
+    ],
+  };
+  const caps = describeCapabilities(humanoidSpec, {actors});
+  assert.equal(caps.actorOnly, true);
+  assert.deepEqual(caps.availRaces, []);
+
+  const built = await buildPreviewScene(humanoidSpec, {mode: 'actor', extraOn: true}, {actors, source});
+  assert.equal(built.scene.entities[0].asset.kind, 'actor');
+  // ENpcBase Face=3 maps to 0-based head=2 (f0003); hair h0001 missing so fell back to baseCust[6]=105!
+  assert.equal(built.scene.entities[0].asset.customize[5], 2);
+  assert.equal(built.scene.entities[0].asset.customize[6], 105);
+  assert.equal(built.scene.entities[0].asset.customize[8], 40);
+  // Available equipment (e0005 glv) is worn; unavailable e9066 is skipped with a transparent notice.
+  assert.equal(built.scene.entities.length, 2);
+  assert.equal(built.scene.entities[1].id, 'gear:5');
+  assert.deepEqual(built.scene.attachments, [{kind: 'wear', parent: 'wearer', child: 'gear:5'}]);
+  assert.match(built.notice, /发型 h0001/);
+  assert.match(built.notice, /身体 e9066/);
+
+  // BodyType=4 child NPC (Alisaie c0604, Face=201 -> f0201 -> head=200, Hair=201)
+  const alisaieFiles = new Set([
+    'chara/human/c0604/skeleton/base/b0001/skl_c0604b0001.sklb',
+    'chara/human/c0104/skeleton/base/b0001/skl_c0104b0001.sklb',
+    'chara/human/c0104/animation/a0001/bt_common/resident/idle.pap',
+    'chara/human/c0604/obj/face/f0201/model/c0604f0201_fac.mdl',
+    'chara/human/c0604/obj/hair/h0201/model/c0604h0201_hir.mdl',
+    'chara/equipment/e9059/e9059.imc',
+    'chara/equipment/e9059/model/c0604e9059_top.mdl',
+  ]);
+  const alisaieSpec = {
+    kind: 'npc',
+    npcKind: 'humanoid',
+    npcId: 1007684,
+    name: '阿莉塞',
+    customize: [2, 1, 4, 255, 3, 201, 201, 1, 0, 146, 0, 0, 0, 0, 0, 146, 0, 0, 0, 0, 0, 50, 1, 50, 0, 0],
+    scale: 0.97,
+    bodyType: 4,
+    equipment: [
+      {slot: 4, label: '身体', modelMain: String(9059 | (1 << 16)), stainIds: [0, 0]},
+    ],
+  };
+  const alisaieBuilt = await buildPreviewScene(
+    alisaieSpec,
+    {mode: 'actor', extraOn: true},
+    {actors, source: {exists: async p => alisaieFiles.has(p)}},
+  );
+  assert.equal(alisaieBuilt.scene.entities[0].asset.sklb, 'chara/human/c0604/skeleton/base/b0001/skl_c0604b0001.sklb');
+  assert.equal(alisaieBuilt.scene.entities[0].asset.poseSklb, 'chara/human/c0104/skeleton/base/b0001/skl_c0104b0001.sklb');
+  assert.equal(alisaieBuilt.scene.entities[0].asset.pap, 'chara/human/c0104/animation/a0001/bt_common/resident/idle.pap');
+  assert.equal(alisaieBuilt.scene.entities[0].asset.record, 0);
+  assert.equal(alisaieBuilt.scene.entities[0].asset.customize[2], 4);
+  assert.equal(alisaieBuilt.scene.entities[0].asset.customize[3], 50);
+  assert.equal(alisaieBuilt.scene.entities[0].asset.customize[5], 200);
+  assert.equal(alisaieBuilt.scene.entities[1].id, 'gear:4');
+  assert.equal(alisaieBuilt.notice, undefined);
+
+  const charaSpec = {
+    kind: 'npc',
+    npcKind: 'chara',
+    npcId: 1000063,
+    name: '邮差莫古力',
+    modelChara: [2, 1013, 1, 1],
+    scale: 1.2,
+  };
+  const charaSource = {
+    exists: async p => p === 'chara/demihuman/d1013/obj/equipment/e0001/model/d1013e0001_top.mdl',
+  };
+  const charaBuilt = await buildPreviewScene(charaSpec, {mode: 'standalone'}, {source: charaSource});
+  assert.equal(charaBuilt.scene.entities[0].asset.kind, 'chara');
+  assert.equal(charaBuilt.scene.entities[0].asset.isDemihuman, true);
+  assert.equal(charaBuilt.scene.entities[0].transform[0], 1.2);
+});

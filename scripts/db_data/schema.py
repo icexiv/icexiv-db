@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema (v5) and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v6) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 5
+DB_SCHEMA_VERSION = 6
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -233,6 +233,37 @@ CREATE TABLE maps (
   offset_y INTEGER NOT NULL DEFAULT 0,
   markers_json TEXT NOT NULL DEFAULT '[]'
 );
+
+CREATE TABLE npcs (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  map_icon INTEGER NOT NULL DEFAULT 0,
+  race INTEGER NOT NULL DEFAULT 0,
+  tribe INTEGER NOT NULL DEFAULT 0,
+  gender INTEGER NOT NULL DEFAULT 0,
+  body_type INTEGER NOT NULL DEFAULT 0,
+  scale REAL NOT NULL DEFAULT 1.0,
+  model_chara_json TEXT,
+  customize_json TEXT,
+  equip_json TEXT,
+  balloon TEXT NOT NULL DEFAULT '',
+  triple_triad_json TEXT,
+  satisfaction_json TEXT,
+  flags INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_npcs_name ON npcs(name, id);
+
+CREATE TABLE npc_locations (
+  npc_id INTEGER NOT NULL,
+  map_id INTEGER NOT NULL,
+  place_id INTEGER NOT NULL DEFAULT 0,
+  map_x REAL NOT NULL,
+  map_y REAL NOT NULL,
+  pos INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (npc_id, map_id, place_id, pos)
+) WITHOUT ROWID;
+CREATE INDEX idx_npc_locations_place ON npc_locations(place_id, npc_id);
 
 CREATE TABLE item_routes (
   item_id INTEGER PRIMARY KEY,
@@ -731,6 +762,56 @@ class IcexivDbWriter:
             )
 
         self.write_item_relations(shops_doc.get("relations", []))
+
+    def write_npcs(self, npcs_doc: dict) -> None:
+        lookups = npcs_doc.get("lookups", {})
+        for kind in ("races", "tribes", "places"):
+            if lookups.get(kind):
+                self.write_lookup(kind, lookups[kind])
+
+        npc_rows = npcs_doc.get("npcs", [])
+        if npc_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO npcs (
+                  id, name, title, map_icon, race, tribe, gender, body_type, scale,
+                  model_chara_json, customize_json, equip_json, balloon,
+                  triple_triad_json, satisfaction_json, flags
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(n["id"]),
+                        n["name"],
+                        n.get("title") or "",
+                        int(n.get("mapIcon") or 0),
+                        int(n.get("race") or 0),
+                        int(n.get("tribe") or 0),
+                        int(n.get("gender") or 0),
+                        int(n.get("bodyType") or 0),
+                        float(n.get("scale") if n.get("scale") is not None else 1.0),
+                        compact_json(n["modelChara"]) if n.get("modelChara") is not None else None,
+                        compact_json(n["customize"]) if n.get("customize") is not None else None,
+                        compact_json(n["equip"]) if n.get("equip") is not None else None,
+                        n.get("balloon") or "",
+                        compact_json(n["tripleTriad"]) if n.get("tripleTriad") is not None else None,
+                        compact_json(n["satisfaction"]) if n.get("satisfaction") is not None else None,
+                        int(n.get("flags") or 0),
+                    )
+                    for n in npc_rows
+                ),
+            )
+
+        loc_rows = npcs_doc.get("locations", [])
+        if loc_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO npc_locations (
+                  npc_id, map_id, place_id, map_x, map_y, pos
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                loc_rows,
+            )
 
     def write_maps(self, maps_doc: dict) -> None:
         if maps_doc.get("places"):

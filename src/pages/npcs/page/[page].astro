@@ -1,0 +1,12 @@
+---
+import NpcCatalog from '../../../components/NpcCatalog.astro';
+import NotFound from '../../../components/NotFound.astro';
+import { npcs } from '../../../lib/data';
+
+const raw = Astro.params.page ?? '';
+const match = raw.match(/^(\d+)(?:\.html)?$/);
+const page = match ? Number(match[1]) : NaN;
+const valid = Number.isSafeInteger(page) && page >= 2 && page <= npcs.pageCount;
+if (!valid) Astro.response.status = 404;
+---
+{valid ? <NpcCatalog page={page}/> : <NotFound message={`未找到 NPC 目录第 ${raw} 页。`}/>}

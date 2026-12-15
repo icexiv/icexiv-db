@@ -1,5 +1,7 @@
 ---
+import ItemInline from './ItemInline.astro';
 import MapCoordButton, { type MapPinItem } from './MapCoordButton.astro';
+import QuestRow from './QuestRow.astro';
 import RelationPager from './RelationPager.astro';
 import SectionAnchor from './SectionAnchor.astro';
 import type {
@@ -235,19 +237,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                             entry.costs.map((cost, idx) => (
                               <>
                                 {idx > 0 && <span class="shop-plus">+</span>}
-                                <span class="shop-atom">
-                                  {cost.item ? (
-                                    <a href={detailUrl('items', cost.item.id)} class="shop-item-link">
-                                      <img src={iconUrl(cost.item.icon)} alt="" width="20" height="20" loading="lazy" decoding="async" class="shop-item-icon"/>
-                                      <span>{cost.item.name}</span>
-                                    </a>
-                                  ) : (
-                                    <span class="shop-currency-name">{cost.currencyLabel ?? '货币'}</span>
-                                  )}
-                                  {cost.hq && <span class="relation-tag">HQ</span>}
-                                  {cost.qtyLabel && <span class="relation-qty">{cost.qtyLabel}</span>}
-                                  {cost.collectabilityLabel && <span class="relation-tag">{cost.collectabilityLabel}</span>}
-                                </span>
+                                <ItemInline
+                                  item={cost.item}
+                                  fallbackLabel={cost.currencyLabel ?? '货币'}
+                                  hq={cost.hq}
+                                  qtyLabel={cost.qtyLabel}
+                                  note={cost.collectabilityLabel}
+                                />
                               </>
                             ))
                           )}
@@ -259,16 +255,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                               {entry.receives.map((rec, idx) => (
                                 <>
                                   {idx > 0 && <span class="shop-plus">+</span>}
-                                  <span class="shop-atom">
-                                    {rec.item && (
-                                      <a href={detailUrl('items', rec.item.id)} class="shop-item-link">
-                                        <img src={iconUrl(rec.item.icon)} alt="" width="20" height="20" loading="lazy" decoding="async" class="shop-item-icon"/>
-                                        <span>{rec.item.name}</span>
-                                      </a>
-                                    )}
-                                    {rec.hq && <span class="relation-tag">HQ</span>}
-                                    {rec.qtyLabel && <span class="relation-qty">{rec.qtyLabel}</span>}
-                                  </span>
+                                  <ItemInline item={rec.item} hq={rec.hq} qtyLabel={rec.qtyLabel}/>
                                 </>
                               ))}
                             </div>
@@ -294,7 +281,9 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                             return (
                               <li class="shop-npc">
                                 <div class="shop-npc-head">
-                                  <span class="shop-npc-name">{npc.name}</span>
+                                  {npc.actorType === 'npc' && npc.actorId > 0
+                                    ? <a class="shop-npc-name shop-npc-link" href={detailUrl('npcs', npc.actorId)}>{npc.name}</a>
+                                    : <span class="shop-npc-name">{npc.name}</span>}
                                   {npc.tabName && npc.tabName !== npc.name && <span class="shop-npc-tab">{npc.tabName}</span>}
                                 </div>
                                 {hasMeta && (
@@ -337,7 +326,9 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                 return (
                                   <li class="shop-npc">
                                     <div class="shop-npc-head">
-                                      <span class="shop-npc-name">{npc.name}</span>
+                                      {npc.actorType === 'npc' && npc.actorId > 0
+                                        ? <a class="shop-npc-name shop-npc-link" href={detailUrl('npcs', npc.actorId)}>{npc.name}</a>
+                                        : <span class="shop-npc-name">{npc.name}</span>}
                                       {npc.tabName && npc.tabName !== npc.name && <span class="shop-npc-tab">{npc.tabName}</span>}
                                     </div>
                                     {hasMeta && (
@@ -398,30 +389,27 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                 <li class="relation-row shop-use-row">
                   <div class="relation-main shop-use-main">
                     {entry.product ? (
-                      <span class="shop-atom">
-                        <a href={detailUrl('items', entry.product.id)} class="shop-item-link shop-item-link-lg">
-                          <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
-                          <span>{entry.product.name}</span>
-                        </a>
-                        {entry.productHq && <span class="relation-tag">HQ</span>}
-                        {entry.productQtyLabel && entry.productQtyLabel !== '×1' && <span class="relation-qty">{entry.productQtyLabel}</span>}
-                      </span>
+                      <ItemInline
+                        item={entry.product}
+                        iconSize={24}
+                        large
+                        hq={entry.productHq}
+                        qtyLabel={entry.productQtyLabel && entry.productQtyLabel !== '×1' ? entry.productQtyLabel : undefined}
+                      />
                     ) : (
                       <span class="shop-lottery-title">{entry.kindLabel}</span>
                     )}
                     {entry.extraReceives.map(rec => rec.item && (
-                      <span class="shop-atom">
+                      <>
                         <span class="shop-plus">+</span>
-                        <a href={detailUrl('items', rec.item.id)} class="shop-item-link">
-                          <img src={iconUrl(rec.item.icon)} alt="" width="20" height="20" loading="lazy" decoding="async" class="shop-item-icon"/>
-                          <span>{rec.item.name}</span>
-                        </a>
-                        {rec.qtyLabel && <span class="relation-qty">{rec.qtyLabel}</span>}
-                      </span>
+                        <ItemInline item={rec.item} qtyLabel={rec.qtyLabel}/>
+                      </>
                     ))}
                     {canMapFirst && firstNpc ? (
                       <span class="shop-use-npc">
-                        <span>{firstNpc.name}</span>
+                        {firstNpc.actorType === 'npc' && firstNpc.actorId > 0
+                          ? <a class="shop-npc-link" href={detailUrl('npcs', firstNpc.actorId)}>{firstNpc.name}</a>
+                          : <span>{firstNpc.name}</span>}
                         <MapCoordButton
                           mapId={firstNpc.mapId!}
                           x={firstNpc.mapX!}
@@ -445,19 +433,14 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                       {entry.costs.map((cost, idx) => (
                         <>
                           {idx > 0 && <span class="shop-plus">+</span>}
-                          <span class="shop-atom">
-                            {cost.item ? (
-                              <a href={detailUrl('items', cost.item.id)} class="shop-item-link">
-                                <img src={iconUrl(cost.item.icon)} alt="" width="18" height="18" loading="lazy" decoding="async" class="shop-item-icon"/>
-                                <span>{cost.item.name}</span>
-                              </a>
-                            ) : (
-                              <span class="shop-currency-name">{cost.currencyLabel ?? '货币'}</span>
-                            )}
-                            {cost.hq && <span class="relation-tag">HQ</span>}
-                            {cost.qtyLabel && <span class="relation-qty">{cost.qtyLabel}</span>}
-                            {cost.collectabilityLabel && <span class="relation-tag">{cost.collectabilityLabel}</span>}
-                          </span>
+                          <ItemInline
+                            item={cost.item}
+                            fallbackLabel={cost.currencyLabel ?? '货币'}
+                            iconSize={18}
+                            hq={cost.hq}
+                            qtyLabel={cost.qtyLabel}
+                            note={cost.collectabilityLabel}
+                          />
                         </>
                       ))}
                     </div>
@@ -485,19 +468,16 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
           >
             <ul class="relation-rows" data-relation-list>
               {(group.entries as QuestRelationEntry[]).map(entry => (
-                <li class="relation-row">
-                  <span class="relation-mark">{entry.sectionShort}</span>
-                  <span class="relation-level">Lv.{entry.level}</span>
-                  <div class="relation-main">
-                    <a href={detailUrl('quests', entry.questId)}>{entry.questName}</a>
-                    <span class="relation-sub">{entry.genreName}</span>
-                  </div>
-                  <div class="relation-meta">
-                    <span class="relation-badge">{entry.roleLabel}</span>
-                    {entry.qtyLabel && <span class="relation-qty">{entry.qtyLabel}</span>}
-                    {entry.tags.map(tag => <span class="relation-tag">{tag}</span>)}
-                  </div>
-                </li>
+                <QuestRow
+                  questId={entry.questId}
+                  questName={entry.questName}
+                  level={entry.level}
+                  sectionShort={entry.sectionShort}
+                  genreName={entry.genreName}
+                  roleLabel={entry.roleLabel}
+                  qtyLabel={entry.qtyLabel}
+                  tags={entry.tags}
+                />
               ))}
             </ul>
             <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>

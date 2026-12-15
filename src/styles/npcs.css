@@ -1,0 +1,236 @@
+/* Scoped styles for NPC catalog (/npcs/) and NPC detail (/npcs/[id].html).
+   Shared App-Shell, .view-tabs, .filter-box, .relation-rows, .relation-badge,
+   .relation-tag, .shop-atoms, .item-grid, and .pagination live in site.css. */
+
+.npc-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 8px 12px;
+  padding: 10px clamp(16px, 2vw, 24px) 12px;
+}
+.npc-filter-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: .74rem;
+  line-height: 1.2;
+  color: var(--dim);
+}
+.npc-filter-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: .82rem;
+}
+.npc-reset-btn {
+  height: 34px;
+  padding: 0 12px;
+  font-size: .8rem;
+  white-space: nowrap;
+}
+.npc-role-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.npc-list-table td:last-child {
+  width: 22%;
+}
+
+/* Detail page */
+.npc-detail-main {
+  min-width: 0;
+}
+.npc-heading {
+  margin-bottom: 14px;
+}
+.npc-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.npc-title-row h1 {
+  margin: 0;
+}
+.npc-title-tag {
+  font-size: 1rem;
+  color: var(--dim);
+  font-weight: 500;
+}
+.npc-subtitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.npc-quick-nav {
+  margin-top: 12px;
+}
+.npc-balloon {
+  margin: 14px 0 18px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  background: var(--rail);
+  border-radius: 0 6px 6px 0;
+}
+.npc-balloon-label {
+  display: block;
+  font-size: .74rem;
+  color: var(--dim);
+  margin-bottom: 4px;
+}
+.npc-balloon p {
+  margin: 0;
+  white-space: pre-line;
+}
+.npc-section {
+  margin-top: 2.25rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.npc-section > h2 {
+  margin: 0 0 .9rem;
+  font-size: 1.3rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -.01em;
+}
+.npc-loc-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.npc-loc-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.npc-shop-list {
+  display: grid;
+  gap: 10px;
+}
+.npc-shop-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  overflow: hidden;
+}
+.npc-shop-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  background: var(--rail);
+  font-weight: 600;
+}
+.npc-shop-body {
+  padding: 10px 14px 12px;
+}
+.npc-shop-unlock,
+.npc-inline-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.npc-shop-unlock {
+  margin: 0 0 10px;
+}
+.npc-trade-table {
+  width: 100%;
+  font-size: .88rem;
+}
+.npc-trade-table td {
+  vertical-align: top;
+}
+.npc-trade-reqs {
+  margin-left: 0;
+}
+.npc-tt-decks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.npc-tag-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.npc-tt-rewards {
+  margin-top: 16px;
+}
+.npc-sub-meta {
+  margin: 10px 0 0;
+  font-size: .86rem;
+}
+.npc-equip-table {
+  width: 100%;
+  font-size: .88rem;
+}
+.npc-dye-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.npc-dye-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: .82rem;
+}
+.npc-dye-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid #0003;
+  flex: none;
+}
+.npc-same-note {
+  margin: 0 0 10px;
+  font-size: .85rem;
+}
+.npc-same-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.npc-same-pill {
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: .84rem;
+}
+
+@media (max-width: 768px) {
+  .npc-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 8px 12px 10px;
+  }
+  .npc-filter-query,
+  .npc-reset-btn {
+    grid-column: 1 / -1;
+  }
+  .npc-filter-field :is(input, select) {
+    height: 32px;
+    padding: 0 8px;
+  }
+}

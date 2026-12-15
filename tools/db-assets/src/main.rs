@@ -106,13 +106,14 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
     let kinds = args.resolved_kinds();
     let need_quests = kinds.contains(&ExtractKind::Icons);
     let need_maps = kinds.contains(&ExtractKind::Maps);
+    let need_npcs = kinds.contains(&ExtractKind::Vfs);
 
     ui.begin(&format!("db-assets extract ({jobs} workers)"));
 
     let load_stage = ui.stage("load", None, 0);
     load_stage.set_detail("reading data/ manifests & opening SqPack");
     let data_dir = args.data.clone();
-    let (items, quests, map_tex_ids) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (items, quests, map_tex_ids, npcs) = tokio::task::spawn_blocking(move || -> Result<_> {
         let items = data::load_items(&data_dir)?;
         let quests = if need_quests {
             Some(data::load_quests(&data_dir)?)
@@ -124,7 +125,12 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
         } else {
             None
         };
-        Ok((items, quests, map_tex_ids))
+        let npcs = if need_npcs {
+            data::load_npcs(&data_dir)?
+        } else {
+            Vec::new()
+        };
+        Ok((items, quests, map_tex_ids, npcs))
     })
     .await
     .context("data loader panicked")??;
@@ -137,7 +143,15 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
         .as_ref()
         .map(|m| format!(" · {} maps", m.len()))
         .unwrap_or_default();
-    load_stage.finish(format!("{} items{quest_info}{map_info}", items.items.len()));
+    let npc_info = if need_npcs && !npcs.is_empty() {
+        format!(" · {} npcs", npcs.len())
+    } else {
+        String::new()
+    };
+    load_stage.finish(format!(
+        "{} items{quest_info}{map_info}{npc_info}",
+        items.items.len()
+    ));
 
     for kind in kinds {
         match kind {
@@ -190,6 +204,7 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
                     Arc::clone(&sqpack),
                     &args.assets,
                     &items,
+                    &npcs,
                     game_version,
                     jobs,
                     ui,

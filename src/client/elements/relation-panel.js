@@ -36,6 +36,7 @@ export default class GameRelationPanel extends HTMLElement {
     const assetRoot = siteRoot();
     const itemHref = itemId => new URL(`items/${itemId}.html`, assetRoot).href;
     const questHref = questId => new URL(`quests/index.html?quest=${questId}`, assetRoot).href;
+    const npcHref = npcId => new URL(`npcs/${npcId}.html`, assetRoot).href;
 
     const makeIcon = (src, size = 32, cls = 'item-icon') => {
       const img = mods.element('img', null, cls);
@@ -102,7 +103,13 @@ export default class GameRelationPanel extends HTMLElement {
     const renderNpcItem = (npc, allNpcs = []) => {
       const li = mods.element('li', null, 'shop-npc');
       const head = mods.element('div', null, 'shop-npc-head');
-      head.append(mods.element('span', npc.name ?? '', 'shop-npc-name'));
+      if (npc.actorType === 'npc' && npc.actorId > 0) {
+        const a = mods.element('a', npc.name ?? '', 'shop-npc-name shop-npc-link');
+        a.href = npcHref(npc.actorId);
+        head.append(a);
+      } else {
+        head.append(mods.element('span', npc.name ?? '', 'shop-npc-name'));
+      }
       if (npc.tabName && npc.tabName !== npc.name) {
         head.append(mods.element('span', npc.tabName, 'shop-npc-tab'));
       }
@@ -215,8 +222,14 @@ export default class GameRelationPanel extends HTMLElement {
       const firstLoc = firstNpc ? [firstNpc.place, firstNpc.coord].filter(Boolean).join(' ') : '';
       if (firstNpc && firstLoc && firstNpc.mapId && typeof firstNpc.mapX === 'number' && typeof firstNpc.mapY === 'number') {
         const npcWrap = mods.element('span', null, 'shop-use-npc');
+        if (firstNpc.actorType === 'npc' && firstNpc.actorId > 0) {
+          const a = mods.element('a', firstNpc.name ?? '', 'shop-npc-link');
+          a.href = npcHref(firstNpc.actorId);
+          npcWrap.append(a);
+        } else {
+          npcWrap.append(mods.element('span', firstNpc.name ?? ''));
+        }
         npcWrap.append(
-          mods.element('span', firstNpc.name ?? ''),
           makeMapCoordBtn(firstNpc, npcs.length === 1 ? firstLoc : (firstNpc.place || firstLoc), npcs),
         );
         if (npcs.length > 1) npcWrap.append(mods.element('span', `等 ${npcs.length} 处`));

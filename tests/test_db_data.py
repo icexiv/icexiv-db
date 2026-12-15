@@ -682,7 +682,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "5")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "6")
                 # Prices stored on items table
                 self.assertEqual(conn.execute("SELECT price_mid, price_low FROM items WHERE id = 4551").fetchone(), (28, 2))
 
@@ -1084,5 +1084,106 @@ class DbDataTests(unittest.TestCase):
                 self.assertEqual(rec, (100, "锻铁匠", 50))
                 ex = conn.execute("SELECT qty FROM item_relations WHERE item_id = 100 AND kind = 'shop_exchange'").fetchone()
                 self.assertEqual(ex, (1,))
+            finally:
+                conn.close()
+
+    def test_build_writes_npcs_locations_appearance_and_functions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            csv_dir.mkdir()
+            out_dir = root / "data"
+
+            _write_csv(csv_dir / "Item.csv", ["#", "Name", "ItemUICategory"], [
+                [9801, "幻卡：缪恩", 61],
+                [4551, "恢复药", 44],
+            ])
+            _write_csv(csv_dir / "Race.csv", ["#", "Masculine", "Feminine"], [[2, "精灵族", "精灵族"]])
+            _write_csv(csv_dir / "Tribe.csv", ["#", "Masculine", "Feminine"], [[3, "森林之民", "森林之民"]])
+            _write_csv(csv_dir / "ModelChara.csv", ["#", "Type", "Model", "Base", "Variant"], [
+                [0, 1, 0, 1, 1],
+                [8, 2, 1006, 1, 1],
+            ])
+            _write_csv(csv_dir / "Balloon.csv", ["#", "Slowly", "Dialogue"], [[267, "False", "欢迎光临魔女咖啡馆！"]])
+            _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [[52, "格里达尼亚新街"]])
+            _write_csv(csv_dir / "Map.csv", ["#", "MapMarkerRange", "Id", "SizeFactor", "OffsetX", "OffsetY", "PlaceNameRegion", "PlaceName", "PlaceNameSub"], [
+                [2, 0, "f1t1/00", 200, 0, 0, 0, 52, 0],
+            ])
+            _write_csv(csv_dir / "Level.csv", ["#", "X", "Y", "Z", "Yaw", "Radius", "Type", "Object", "Map"], [
+                [1140490, 23.85, -8.0, 115.92, 1.5, 1.0, 8, 1000100, 2],
+            ])
+            _write_csv(csv_dir / "NpcEquip.csv", [
+                "#", "ModelMainHand", "DyeMainHand", "Dye2MainHand",
+                "ModelBody", "DyeBody", "Dye2Body", "Visor", "Glasses0", "Glasses1",
+            ], [
+                [50, "0, 0, 0, 0", 0, 0, 65536 + 100, 1, 2, "False", 12, 0],
+            ])
+            _write_csv(csv_dir / "TripleTriadCard.csv", ["#", "Name"], [[30, "缪恩"], [35, "陆行鸟"]])
+            _write_csv(csv_dir / "TripleTriadRule.csv", ["#", "Name"], [[3, "三明牌"]])
+            _write_csv(csv_dir / "TripleTriad.csv", [
+                "#", "TripleTriadCardFixed0", "TripleTriadCardVariable0",
+                "TripleTriadRule0", "UsesRegionalRules", "Fee", "PreviousQuest0",
+                "StartTime", "EndTime", "ItemPossibleReward0",
+            ], [
+                [2293767, 30, 35, 3, "True", 15, 66046, 0, 0, 9801],
+            ])
+            _write_csv(csv_dir / "SatisfactionNpc.csv", ["#", "Npc", "QuestRequired", "LevelUnlock", "DeliveriesPerWeek"], [
+                [1, 1000100, 68000, 60, 6],
+            ])
+            _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular", "Title", "Map"], [
+                [1000100, "缪恩", "冒险者行会", 3],
+                [1003069, "库啵洛·叩普", "", 0],
+                [1009999, "", "", 0],
+            ])
+            _write_csv(csv_dir / "ENpcBase.csv", [
+                "#", "ENpcData0", "Scale", "ModelChara", "Race", "Gender", "BodyType", "Height", "Tribe",
+                "NpcEquip", "ModelMainHand", "ModelHead", "DyeHead", "ModelBody", "Visor", "Balloon",
+            ], [
+                [1000100, 2293767, 1.0, 0, 2, 1, 1, 50, 3, 50, "1703, 1, 1, 0", 65536 + 90, 5, 0, "True", 267],
+                [1003069, 0, 1.0, 8, 0, 0, 0, 0, 0, 0, "0, 0, 0, 0", 0, 0, 0, "False", 0],
+                [1009999, 0, 1.0, 0, 0, 0, 0, 0, 0, 0, "0, 0, 0, 0", 0, 0, 0, "False", 0],
+            ])
+
+            manifest = db_data.build(csv_dir, out_dir)
+            self.assertEqual(manifest["files"]["database"]["npcs"], 2)
+
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                rows = conn.execute(
+                    "SELECT id, name, title, race, tribe, gender, balloon, flags, model_chara_json, customize_json, equip_json, triple_triad_json, satisfaction_json FROM npcs ORDER BY id"
+                ).fetchall()
+                self.assertEqual(len(rows), 2)
+                m = rows[0]
+                self.assertEqual(m[:7], (1000100, "缪恩", "冒险者行会", 2, 3, 1, "欢迎光临魔女咖啡馆！"))
+                # flags: has_location(1) | has_tt(8) | has_sat(16) | is_humanoid(32) = 57
+                self.assertEqual(m[7], 1 | 8 | 16 | 32)
+                self.assertEqual(json.loads(m[8]), [1, 0, 1, 1])
+                self.assertEqual(len(json.loads(m[9])), 26)
+                equip = json.loads(m[10])
+                self.assertEqual(equip["mainHand"], {"model": "1703, 1, 1, 0"})
+                self.assertEqual(equip["head"], {"modelId": 90, "variant": 1, "dye": 5})
+                # Body fell back to NpcEquip #50 with dual dyes + glasses
+                self.assertEqual(equip["body"], {"modelId": 100, "variant": 1, "dye": 1, "dye2": 2})
+                self.assertEqual(equip["glasses"], [12])
+                self.assertTrue(equip["visor"])
+                tt = json.loads(m[11])
+                self.assertEqual(tt["fee"], 15)
+                self.assertEqual(tt["rules"], ["三明牌"])
+                self.assertEqual(tt["fixedCards"], [[30, "缪恩"]])
+                self.assertEqual(tt["rewards"], [9801])
+                sat = json.loads(m[12])
+                self.assertEqual(sat, {"id": 1, "level": 60, "deliveriesPerWeek": 6, "questRequired": 68000})
+
+                # Non-humanoid Moogle
+                moogle = rows[1]
+                self.assertEqual(moogle[:2], (1003069, "库啵洛·叩普"))
+                self.assertEqual(moogle[7], 0)
+                self.assertEqual(json.loads(moogle[8]), [2, 1006, 1, 1])
+                self.assertIsNone(moogle[9])
+
+                locs = conn.execute("SELECT npc_id, map_id, place_id FROM npc_locations").fetchall()
+                self.assertEqual(locs, [(1000100, 2, 52)])
+                race = json.loads(conn.execute("SELECT value_json FROM lookups WHERE kind = 'races' AND id = '2'").fetchone()[0])
+                self.assertEqual(race["f"], "精灵族")
             finally:
                 conn.close()

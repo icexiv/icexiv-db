@@ -1,0 +1,46 @@
+---
+import type { ItemRef } from '../lib/item-relations';
+import { iconUrl } from '../lib/media';
+import { detailUrl } from '../lib/urls';
+
+interface Props {
+  item?: ItemRef;
+  fallbackLabel?: string;
+  iconSize?: number;
+  large?: boolean;
+  hq?: boolean;
+  qtyLabel?: string;
+  note?: string;
+}
+
+const {
+  item,
+  fallbackLabel = '未知物品',
+  iconSize = 20,
+  large = false,
+  hq = false,
+  qtyLabel,
+  note,
+} = Astro.props;
+---
+<span class="shop-atom">
+  {item ? (
+    <a href={detailUrl('items', item.id)} class:list={['shop-item-link', large && 'shop-item-link-lg']}>
+      <img
+        src={iconUrl(item.icon)}
+        alt=""
+        width={iconSize}
+        height={iconSize}
+        loading="lazy"
+        decoding="async"
+        class="shop-item-icon"
+      />
+      <span>{item.name}</span>
+    </a>
+  ) : (
+    <span class="shop-currency-name">{fallbackLabel}</span>
+  )}
+  {hq && <span class="relation-tag">HQ</span>}
+  {qtyLabel && <span class="relation-qty">{qtyLabel}</span>}
+  {note && <span class="relation-tag">{note}</span>}
+</span>

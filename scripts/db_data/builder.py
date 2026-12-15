@@ -12,6 +12,7 @@ import urllib.request
 
 from .csv_io import as_flag, as_int, file_sha256, sha256_bytes, sheet
 from .maps import build_maps
+from .npcs import build_npcs
 from .quests import build_quests
 from .routes import resolve_consumable, resolve_orchestrion, resolve_preview, resolve_unlock
 from .schema import IcexivDbWriter, compact_json
@@ -34,7 +35,10 @@ USED_CSVS = (
     "Quest.csv", "QuestBattle.csv", "QuestClassJobReward.csv", "QuestClassJobSupply.csv", "BeastRankBonus.csv",
     "QuestAcceptAdditionCondition.csv", "ScenarioTree.csv", "QuestChapter.csv", "QuestRedoChapterUI.csv",
     "ExVersion.csv", "JournalGenre.csv", "JournalCategory.csv",
-    "PlaceName.csv", "ENpcResident.csv", "ENpcBase.csv", "BeastTribe.csv", "BeastReputationRank.csv",
+    "PlaceName.csv", "ENpcResident.csv", "ENpcBase.csv", "NpcEquip.csv",
+    "Race.csv", "Tribe.csv", "Balloon.csv",
+    "TripleTriad.csv", "TripleTriadCard.csv", "TripleTriadRule.csv",
+    "BeastTribe.csv", "BeastReputationRank.csv",
     "GrandCompany.csv", "QuestRewardOther.csv", "Action.csv", "GeneralAction.csv",
     "ContentFinderCondition.csv", "ContentType.csv", "InstanceContent.csv", "TomestonesItem.csv", "Level.csv", "Map.csv", "MapMarker.csv", "Aetheryte.csv", "Festival.csv",
     "ParamGrow.csv", "GilShop.csv", "GilShopItem.csv", "SpecialShop.csv",
@@ -417,9 +421,33 @@ def build(
     item_names = {str(iid): raw_by_id[iid]["Name"] for iid in sorted_ids}
     quests_doc = build_quests(csv_dir, item_names, commit=commit)
     shops_doc = build_shops(csv_dir, raw_by_id)
+    shop_npc_ids: set[int] = set()
+    if shops_doc is not None:
+        for row in shops_doc.get("shopNpcs", ()):
+            if row[1] == "npc":
+                shop_npc_ids.add(int(row[2]))
+    quest_npc_ids: set[int] = set()
+    if quests_doc is not None:
+        for q in quests_doc.get("quests", []):
+            if q.get("issuer"):
+                quest_npc_ids.add(int(q["issuer"]))
+            if q.get("target"):
+                quest_npc_ids.add(int(q["target"]))
+            for t in q.get("turnIns", []):
+                meta = t.get("meta")
+                if isinstance(meta, dict) and meta.get("npc"):
+                    quest_npc_ids.add(int(meta["npc"]))
+    npcs_doc = build_npcs(
+        csv_dir,
+        set(raw_by_id),
+        shop_npc_ids=shop_npc_ids,
+        quest_npc_ids=quest_npc_ids,
+    )
     referenced_map_ids: set[int] = set()
     if shops_doc is not None:
         referenced_map_ids.update(shops_doc.get("mapIds", ()))
+    if npcs_doc is not None:
+        referenced_map_ids.update(npcs_doc.get("mapIds", ()))
     if quests_doc is not None:
         for q in quests_doc.get("quests", []):
             ic = q.get("requirements", {}).get("issuerCoord")
@@ -506,6 +534,8 @@ def build(
             db.write_quests(quests_doc)
         if shops_doc is not None:
             db.write_shops(shops_doc)
+        if npcs_doc is not None:
+            db.write_npcs(npcs_doc)
         if maps_doc is not None:
             db.write_maps(maps_doc)
 
@@ -532,6 +562,7 @@ def build(
             "quests": len(quests_doc["quests"]) if quests_doc is not None else 0,
             "shops": len(shops_doc["shops"]) if shops_doc is not None else 0,
             "shopTrades": len(shops_doc["trades"]) if shops_doc is not None else 0,
+            "npcs": len(npcs_doc["npcs"]) if npcs_doc is not None else 0,
         },
         "market": {
             "path": "profiles/market.json",
@@ -562,6 +593,7 @@ def build(
         f"{len(recipes_doc['byResult'])} craftable results"
         + (f", {len(quests_doc['quests'])} quests" if quests_doc is not None else "")
         + (f", {len(shops_doc['shops'])} shops ({len(shops_doc['trades'])} trades)" if shops_doc is not None else "")
+        + (f", {len(npcs_doc['npcs'])} npcs" if npcs_doc is not None else "")
         + f" -> {db_path}"
     )
     return manifest

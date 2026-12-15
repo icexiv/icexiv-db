@@ -48,6 +48,7 @@ function hasTable(tableName) {
 const HAS_V2_RELATIONS = hasTable('item_relations');
 const HAS_SHOP_TABLES = hasTable('shop_trades');
 const HAS_MAPS_TABLE = hasTable('maps');
+const HAS_NPCS_TABLE = hasTable('npcs');
 test.beforeEach(async ({ page }) => {
   await page.route('https://**/*', route => route.abort());
 });
@@ -70,22 +71,35 @@ test.describe('without JavaScript', () => {
     await expect(page.locator('.quest-graph-fallback')).toContainText('欢迎来到森林之都');
     await page.locator('.quest-graph-head a').click();
     await expect(page.locator('#q65537')).toHaveText('招募冒险者');
+    if (HAS_NPCS_TABLE) {
+      await page.goto('npcs/page/2.html');
+      await expect(page.locator('#npc-catalog tbody tr')).toHaveCount(100);
+      await expect(page.getByRole('link', { name: '上一页' })).toHaveAttribute('href', new URL('npcs/index.html', baseURL).pathname);
+      await page.goto('npcs/1000100.html');
+      await expect(page.locator('h1')).toHaveText('缪恩');
+      await expect(page.locator('#npc-fields')).toContainText('魔女咖啡馆总管');
+      await expect(page.locator('#九宫幻卡')).toBeVisible();
+      await expect(page.locator('#外观与穿搭')).toBeVisible();
+      await expect(page.locator('#同名-npc')).toBeVisible();
+      await expect(page.locator('.npc-section .relation-rows .relation-mark').first()).toBeVisible();
+      await expect(page.locator('db-preview')).toHaveCount(1);
+    }
   });
 
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-14.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-14');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-15.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-15');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-14.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 14 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-14');
+    await expect(page).toHaveURL(new URL('updates/2026-12-15.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 15 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-15');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(15);
+    await expect(sidebarList.locator('a')).toHaveCount(16);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('任务图鉴');
-    await expect(page.locator('.update-detail article')).toContainText('单人任务');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.3.0）');
+    await expect(page.locator('.update-detail article')).toContainText('阿莉塞');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -99,12 +113,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(15);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-14');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('单人任务');
-  await expect(entries.nth(4).locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.nth(2).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-14.html', baseURL).pathname);
+  await expect(entries).toHaveCount(16);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-15');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('阿莉塞');
+  await expect(entries.nth(5).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(3).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-15.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -114,7 +128,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-14.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-15.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -636,6 +650,64 @@ test('site lookup works from a detail page and searches across items, quests, an
   await expect(results.locator('a').first()).toHaveAttribute('href', new URL('items/708.html', baseURL).href);
   await input.fill('天然要害沙斯塔夏溶洞');
   await expect(results.locator('a').first()).toHaveAttribute('href', new URL('quests/index.html?duty=4', baseURL).href);
+  if (HAS_NPCS_TABLE) {
+    await input.fill('缪恩');
+    await expect(results.locator(`a[href="${new URL('npcs/1000100.html', baseURL).href}"]`).first()).toBeVisible();
+  }
+});
+
+test('NPC catalog, detail sections, map dialog, cross-links and redirects work cleanly', async ({ page, baseURL }) => {
+  test.skip(!HAS_NPCS_TABLE, 'npcs table not present in current SQLite fixture');
+
+  await page.goto('npcs/index.html');
+  await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
+  await page.locator('#npc-catalog .npc-tab-btn', { hasText: '九宫幻卡' }).click();
+  await page.locator('#npc-catalog .npc-filter-query input').fill('缪恩');
+  const hit = page.locator('#npc-catalog .npc-list-table a[href$="/1000100.html"]').first();
+  await expect(hit).toBeVisible();
+  await hit.click();
+  await expect(page).toHaveURL(/\/npcs\/1000100\.html/);
+  await expect(page.locator('h1')).toHaveText('缪恩');
+
+  const backLink = page.locator('.back-link a');
+  await expect.poll(async () => new URL(await backLink.getAttribute('href'), page.url()).searchParams.get('q')).toBe('缪恩');
+
+  // Map coordinate modal opens from NPC location button
+  const locBtn = page.locator('.npc-loc-btn').first();
+  await expect(locBtn).toBeVisible();
+  await locBtn.click();
+  const mapDialog = page.locator('dialog.map-dialog');
+  await expect(mapDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(mapDialog).toBeHidden();
+
+  // Satisfaction NPC renders its customer section
+  await page.goto('npcs/1019615.html');
+  await expect(page.locator('h1')).toHaveText('熙洛·阿里亚珀');
+  await expect(page.locator('#老主顾')).toBeVisible();
+
+  // Cross-links from item shop vendor and quest inspector land on NPC detail
+  await page.goto('items/4551.html');
+  const vendorLink = page.locator('#source-shop_gil a[href*="/npcs/"]').first();
+  await expect(vendorLink).toBeVisible();
+  await vendorLink.click();
+  await expect(page).toHaveURL(/\/npcs\/\d+\.html$/);
+  await expect(page.locator('#商店与兑换')).toBeVisible();
+
+  await page.goto('quests/index.html?quest=65537');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  const questNpcLink = page.locator('#qwi-facts a[href*="/npcs/"]').first();
+  await expect(questNpcLink).toBeVisible();
+  await questNpcLink.click();
+  await expect(page).toHaveURL(/\/npcs\/\d+\.html$/);
+  await expect(page.locator('#npc-fields')).toBeVisible();
+
+  // Redirect and 404
+  await page.goto('npcs/1000100');
+  await expect(page).toHaveURL(new URL('npcs/1000100.html', baseURL).href);
+  const missing = await page.goto('npcs/99999999.html');
+  expect(missing.status()).toBe(404);
+  await expect(page.locator('#not-found')).toBeVisible();
 });
 
 test('renderer v0.2 discovers and applies render settings before opening a scene', async ({ page, baseURL }) => {
@@ -659,7 +731,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.2.4', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.3.0', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
@@ -963,8 +1035,22 @@ test.describe('mobile layout and quest atlas touch gestures', () => {
       expect(canvasBox.height).toBeGreaterThan(vp.height * 0.72);
       await assertNoMobileOverflow(page);
 
-      // 4. Detail and update pages remain overflow-free
-      for (const route of ['items/708.html', 'quests/65537.html', 'updates/2026-12-09.html']) {
+      // 4. NPC catalog & detail pages remain overflow-free (filters default-collapsed like Items & Quests)
+      if (HAS_NPCS_TABLE) {
+        await page.goto('npcs/index.html');
+        await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
+        await expect(page.locator('#npc-catalog .catalog-filter-toggle')).toHaveAttribute('aria-expanded', 'false');
+        await expect(page.locator('#npc-catalog .filter-box')).toBeHidden();
+        await assertNoMobileOverflow(page);
+        await page.locator('#npc-catalog .catalog-filter-toggle').click();
+        await expect(page.locator('#npc-catalog .filter-box')).toBeVisible();
+        await assertNoMobileOverflow(page);
+      }
+
+      // 5. Detail and update pages remain overflow-free
+      const detailRoutes = ['items/708.html', 'quests/65537.html', 'updates/2026-12-09.html'];
+      if (HAS_NPCS_TABLE) detailRoutes.push('npcs/1000100.html');
+      for (const route of detailRoutes) {
         await page.goto(route);
         await assertNoMobileOverflow(page);
       }

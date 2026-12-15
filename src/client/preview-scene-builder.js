@@ -114,7 +114,63 @@ export function previewChoices(spec) {
 }
 
 export function usesActor(kind) {
-  return ['equipment', 'outfit', 'weapon', 'heldProp', 'facewear', 'mount', 'customize', 'emote'].includes(kind);
+  return ['equipment', 'outfit', 'weapon', 'heldProp', 'facewear', 'mount', 'customize', 'emote', 'npc'].includes(kind);
+}
+
+const CHILD_SUPPORTED_ADULTS = new Set([101, 201, 501, 601, 801, 1301, 1401]);
+
+export function raceCodeFromParts(race, tribe, gender, bodyType = 1) {
+  let pair = 1;
+  if (race === 1) pair = tribe === 2 ? 2 : 1;
+  else if (race === 2) pair = 3;
+  else if (race === 4) pair = 4;
+  else if (race === 5) pair = 5;
+  else if (race === 3) pair = 6;
+  else if (race === 6) pair = 7;
+  else if (race === 7) pair = 8;
+  else if (race === 8) pair = 9;
+  const adult = (pair * 2 - 1 + (gender ? 1 : 0)) * 100 + 1;
+  return bodyType === 4 && CHILD_SUPPORTED_ADULTS.has(adult) ? adult + 3 : adult;
+}
+
+export function actorKeyFromParts(race, tribe, gender) {
+  const r = race === 1 && tribe === 2 ? '1h' : String(race);
+  return `${r}-${gender ? 1 : 0}`;
+}
+
+function scaleMatrix(scale) {
+  const s = Number(scale);
+  if (!Number.isFinite(s) || s <= 0 || Math.abs(s - 1) < 1e-4) return undefined;
+  return [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1];
+}
+
+function pad4(n) {
+  return String(n).padStart(4, '0');
+}
+
+function equipmentImcPath(piece) {
+  const id = pad4(Number(BigInt(piece.modelMain) & 65535n));
+  const acc = piece.equipSlotCategory >= 9 && piece.equipSlotCategory <= 12;
+  return acc ? `chara/accessory/a${id}/a${id}.imc` : `chara/equipment/e${id}/e${id}.imc`;
+}
+
+function raceFallbackCodes(raceCode, gender) {
+  let chain;
+  if (raceCode % 100 === 4) chain = raceCode === 104 ? [104, 101] : [raceCode, 104, 101];
+  else if (raceCode === 1201) chain = [1201, 1101, 101];
+  else if (raceCode === 1501) chain = [1501, 901, 101];
+  else if (gender === 1) chain = [raceCode, 201, 101];
+  else chain = [raceCode, 101];
+  return [...new Set(chain)];
+}
+
+async function equipmentAvailable(source, piece, raceCode, gender, signal) {
+  if (!source?.exists) return true;
+  if (!(await source.exists(equipmentImcPath(piece), {signal}))) return false;
+  for (const rc of raceFallbackCodes(raceCode, gender)) {
+    if (await source.exists(equipmentMdlPath(piece, rc), {signal})) return true;
+  }
+  return false;
 }
 
 export async function loadEmoteProgram(source, spec, {signal} = {}) {
@@ -131,6 +187,20 @@ export async function loadEmoteProgram(source, spec, {signal} = {}) {
 }
 
 export function describeCapabilities(spec, {actors = {}, mountMeta = null, stains = {}} = {}) {
+  if (spec.kind === 'npc') {
+    const humanoid = spec.npcKind === 'humanoid';
+    return {
+      canUseActor: humanoid,
+      availRaces: [],
+      actorOnly: humanoid,
+      hasTryOn: false,
+      tryLabel: '试穿',
+      subLabels: null,
+      dyeChannels: 0,
+      customizeKind: null,
+      hasWeapons: humanoid && Boolean(spec.mainHand || spec.offHand),
+    };
+  }
   const canUseActor = usesActor(spec.kind);
   const availRaces = canUseActor ? RACES.filter(([id]) => actors[`${id}-0`] || actors[`${id}-1`]) : [];
   const actorOnly = ['emote', 'customize', 'outfit'].includes(spec.kind);
@@ -154,6 +224,7 @@ export function describeCapabilities(spec, {actors = {}, mountMeta = null, stain
     subLabels,
     dyeChannels,
     customizeKind,
+    hasWeapons: false,
   };
 }
 
@@ -244,8 +315,230 @@ export function buildStandaloneEntity(spec, stainIds = [0, 0], subIndex = 0) {
   return null;
 }
 
+function humanFaceFileBase(raceCode) {
+  return raceCode === 1601 ? 5 : 1;
+}
+
+async function anyExists(source, paths, signal) {
+  for (const p of paths) {
+    if (await source.exists(p, {signal})) return true;
+  }
+  return false;
+}
+
+async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
+  const transform = scaleMatrix(spec.scale);
+
+  if (spec.npcKind === 'chara') {
+    const mc = spec.modelChara;
+    const [t, m, b, v] = mc;
+    const model = charaModelPath(mc);
+    if (source?.exists && !(await source.exists(model, {signal}))) {
+      throw new DOMException('当前资产库尚未收录该 NPC 的模型文件，需先运行 db-assets 从游戏客户端补充提取。', 'NotFoundError');
+    }
+    const entity = {
+      id: 'npc',
+      ...(transform ? {transform} : {}),
+      asset: {
+        kind: 'chara',
+        model,
+        charaKind: 'npc',
+        modelId: m,
+        baseId: b,
+        variantId: v || 1,
+        isDemihuman: t === 2,
+      },
+    };
+    const animation = await resolveMountAnimation(source, mc, {signal, kind: 'companion'});
+    if (animation) entity.asset = {...entity.asset, animation};
+    return {scene: {entities: [entity]}, recommendedPreset: 'full'};
+  }
+
+  const rawCustomize = spec.customize;
+  const race = rawCustomize[0];
+  const gender = rawCustomize[1];
+  const bodyType = spec.bodyType || rawCustomize[2] || 1;
+  const tribe = rawCustomize[4];
+  const actorKey = actorKeyFromParts(race, tribe, gender);
+  const adultActor = actors[actorKey];
+
+  let raceCode = raceCodeFromParts(race, tribe, gender, bodyType);
+  let baseActor = adultActor;
+  const missingParts = [];
+  const notes = [];
+
+  if (raceCode % 100 === 4) {
+    const childSklb = `chara/human/c${pad4(raceCode)}/skeleton/base/b0001/skl_c${pad4(raceCode)}b0001.sklb`;
+    const childPoseSklb = 'chara/human/c0104/skeleton/base/b0001/skl_c0104b0001.sklb';
+    const childPap = 'chara/human/c0104/animation/a0001/bt_common/resident/idle.pap';
+    const hasChildSklb = !source?.exists || (await source.exists(childSklb, {signal}));
+    if (hasChildSklb) {
+      const hasChildPap = !source?.exists || (
+        (await source.exists(childPap, {signal})) && (await source.exists(childPoseSklb, {signal}))
+      );
+      baseActor = {
+        customize: adultActor?.customize ?? Array.from(rawCustomize),
+        equipment: [],
+        sklb: childSklb,
+        ...(hasChildPap ? {pap: childPap, poseSklb: childPoseSklb, record: 0} : {}),
+      };
+    } else {
+      raceCode = raceCodeFromParts(race, tribe, gender, 1);
+      notes.push('当前资产库尚未收录少年/少女骨骼（已暂用标准成人骨骼近似）');
+    }
+  } else if (bodyType === 4) {
+    notes.push('该种族无独立少年/少女骨骼（按标准骨骼渲染）');
+  }
+
+  if (!baseActor) throw Error(`缺少 NPC 对应种族预设 ${actorKey}`);
+
+  const isChild = raceCode % 100 === 4;
+  const rc = `c${pad4(raceCode)}`;
+  const customize = Uint8Array.from(rawCustomize);
+  customize[2] = isChild ? 4 : 1;
+  if (customize[3] > 100) customize[3] = 50;
+
+  // ENpcBase.Face is a 1-based direct file ID (e.g. f0003, f0201, Hrothgar F f0005..f0008),
+  // whereas icexiv-renderer's CharacterCustomize.head is 0-based (+1, or +5 for c1601).
+  const faceBase = humanFaceFileBase(raceCode);
+  const rawFaceId = Math.max(faceBase, rawCustomize[5]);
+  customize[5] = Math.max(0, rawFaceId - faceBase);
+
+  if (source?.exists) {
+    // Verify required humanoid face/hair meshes exist in VFS; gracefully fall back individual parts if not yet seeded.
+    const facePaths = [`chara/human/${rc}/obj/face/f${pad4(rawFaceId)}/model/${rc}f${pad4(rawFaceId)}_fac.mdl`];
+    if (race === 1 && tribe === 2) {
+      const mid = gender === 1 ? 'c0201' : 'c0101';
+      facePaths.push(`chara/human/${mid}/obj/face/f${pad4(rawFaceId)}/model/${mid}f${pad4(rawFaceId)}_fac.mdl`);
+    }
+    if (rawFaceId >= 101 && rawFaceId < 200) {
+      const baseFace = rawFaceId - 100;
+      facePaths.push(`chara/human/${rc}/obj/face/f${pad4(baseFace)}/model/${rc}f${pad4(baseFace)}_fac.mdl`);
+    }
+    if (!(await anyExists(source, facePaths, signal))) {
+      missingParts.push(`脸型 f${pad4(rawFaceId)}`);
+      customize[5] = isChild ? 0 : baseActor.customize[5];
+    }
+
+    const hairId = customize[6];
+    const hairPaths = [`chara/human/${rc}/obj/hair/h${pad4(hairId)}/model/${rc}h${pad4(hairId)}_hir.mdl`];
+    if (hairId >= 101 && hairId <= 200) {
+      hairPaths.push(
+        `chara/human/c0101/obj/hair/h${pad4(hairId)}/model/c0101h${pad4(hairId)}_hir.mdl`,
+        `chara/human/c0201/obj/hair/h${pad4(hairId)}/model/c0201h${pad4(hairId)}_hir.mdl`,
+      );
+    }
+    if (isChild) {
+      hairPaths.push(
+        `chara/human/c0104/obj/hair/h${pad4(hairId)}/model/c0104h${pad4(hairId)}_hir.mdl`,
+        `chara/human/c${pad4(raceCode - 3)}/obj/hair/h${pad4(hairId)}/model/c${pad4(raceCode - 3)}h${pad4(hairId)}_hir.mdl`,
+      );
+    }
+    if (!(await anyExists(source, hairPaths, signal))) {
+      missingParts.push(`发型 h${pad4(hairId)}`);
+      customize[6] = isChild ? 1 : baseActor.customize[6];
+    }
+
+    const facePaintId = customize[24] & 0x7f;
+    if (facePaintId > 0) {
+      const decalPath = `chara/common/texture/decal_face/_decal_${facePaintId}.tex`;
+      if (!(await source.exists(decalPath, {signal}))) {
+        customize[24] = 0;
+      }
+    }
+
+    if (race === 4 || race === 6) {
+      const tailId = customize[22] + 1;
+      const tailPath = `chara/human/${rc}/obj/tail/t${pad4(tailId)}/model/${rc}t${pad4(tailId)}_til.mdl`;
+      if (!(await source.exists(tailPath, {signal}))) {
+        customize[22] = isChild ? 0 : baseActor.customize[22];
+      }
+    } else if (race === 8) {
+      const earId = customize[22] + 1;
+      const earPath = `chara/human/${rc}/obj/zear/z${pad4(earId)}/model/${rc}z${pad4(earId)}_zer.mdl`;
+      if (!(await source.exists(earPath, {signal}))) {
+        customize[22] = baseActor.customize[22];
+      }
+    }
+  }
+
+  const entities = [{
+    id: 'wearer',
+    ...(transform ? {transform} : {}),
+    asset: {
+      kind: 'actor',
+      ...baseActor,
+      customize: Array.from(customize),
+      equipment: [],
+    },
+  }];
+  const attachments = [];
+
+  for (const rawPiece of spec.equipment ?? []) {
+    const piece = equipmentPiece(rawPiece, rawPiece.stainIds ?? [0, 0]);
+    const modelId = Number(BigInt(piece.modelMain) & 65535n);
+    if (modelId === 9903 || modelId === 65535) continue;
+    if (await equipmentAvailable(source, piece, raceCode, gender, signal)) {
+      const id = `gear:${piece.equipSlotCategory}`;
+      entities.push({id, asset: {kind: 'equipment', ...piece}});
+      attachments.push({kind: 'wear', parent: 'wearer', child: id});
+    } else {
+      const prefix = piece.equipSlotCategory >= 9 && piece.equipSlotCategory <= 12 ? 'a' : 'e';
+      missingParts.push(`${rawPiece.label || '装备'} ${prefix}${pad4(modelId)}`);
+    }
+  }
+
+  const showWeapons = state.extraOn !== false;
+  if (showWeapons && (spec.mainHand || spec.offHand)) {
+    const clade = baseActor.sklb.split('/')[2];
+    const attachWeapon = async (weapon, id, label) => {
+      if (!weapon?.modelMain) return;
+      const mdl = weaponMdlPath(weapon.modelMain);
+      if (source?.exists && !(await source.exists(mdl, {signal}))) {
+        const {w} = unpackWeaponModel(weapon.modelMain);
+        missingParts.push(`${label} w${pad4(w)}`);
+        return;
+      }
+      try {
+        const att = await resolveHeldAttachment(source, clade, weapon.modelMain, {signal});
+        const stainIds = weapon.stainIds ?? [0, 0];
+        const hasDye = Boolean(stainIds[0] || stainIds[1]);
+        entities.push({
+          id,
+          asset: hasDye
+            ? {kind: 'weapon', model: mdl, itemId: 0, modelMain: weapon.modelMain, stainIds}
+            : {kind: 'weapon', model: mdl, itemId: 0, modelMain: weapon.modelMain, resident: true},
+        });
+        attachments.push({parent: 'wearer', child: id, anchor: att.anchor, offset: att.offset});
+      } catch {
+        // Ignore weapons without an ATCH binding for this skeleton.
+      }
+    };
+    await attachWeapon(spec.mainHand, 'weapon:main', '主手');
+    await attachWeapon(spec.offHand, 'weapon:off', '副手');
+  }
+
+  if (missingParts.length > 0) {
+    notes.push(`当前资产库尚未收录部分 NPC 专属资源（${missingParts.slice(0, 4).join('、')}${missingParts.length > 4 ? ` 等 ${missingParts.length} 项` : ''}），其余部位已按游戏数据渲染`);
+  }
+  const notice = notes.length > 0 ? `${notes.join('；')}。` : '';
+
+  return {
+    scene: {
+      entities,
+      ...(attachments.length > 0 ? {attachments} : {}),
+    },
+    recommendedPreset: 'full',
+    ...(notice ? {notice} : {}),
+  };
+}
+
 export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = null, actionMeta = null, source, sdk, signal} = {}) {
   const {mode, race, gender, subIndex, stainIds, colorIdx, extraOn} = state;
+
+  if (spec.kind === 'npc') {
+    return buildNpcScene(spec, state, {actors, source, signal});
+  }
 
   if (mode === 'standalone') {
     const entity = buildStandaloneEntity(spec, stainIds, subIndex);

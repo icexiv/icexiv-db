@@ -15,6 +15,16 @@ import {
   type UseProductEntry,
 } from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
+import {
+  createNpcRegistry,
+  type NpcDetail,
+  type NpcEquipSlot,
+  type NpcQuestRef,
+  type NpcSameNameRef,
+  type NpcSatisfaction,
+  type NpcShopGroup,
+  type NpcTripleTriad,
+} from './npc-data';
 import { openReadonlySqlite, resolveDataFile, resolveDbPath, type SqliteDatabase, type SqliteStatement } from './sqlite';
 import type { Section } from './urls';
 
@@ -22,6 +32,13 @@ export type {
   BookRecipeEntry,
   IngredientRecipe,
   ItemRef,
+  NpcDetail,
+  NpcEquipSlot,
+  NpcQuestRef,
+  NpcSameNameRef,
+  NpcSatisfaction,
+  NpcShopGroup,
+  NpcTripleTriad,
   QuestRelationEntry,
   RelationDirection,
   RelationGroup,
@@ -190,7 +207,9 @@ export interface Quest {
   categoryName: string;
   expansion: string;
   placeName: string;
+  issuerId: number;
   issuerName: string;
+  targetId: number;
   targetName: string;
   repeatable: boolean;
   redoChapter: string;
@@ -268,6 +287,7 @@ const hasShops = existingTables.has('shops') && existingTables.has('shop_npcs') 
 const hasShopMapIds = hasShops
   && db.prepare('PRAGMA table_info(shop_npcs)').all<{ name: string }>().some(r => r.name === 'map_id');
 const hasMaps = existingTables.has('maps');
+const hasNpcs = existingTables.has('npcs') && existingTables.has('npc_locations');
 const hasQuestLinks = existingTables.has('quest_links');
 const hasQuestDialogues = existingTables.has('quest_dialogues');
 const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
@@ -313,10 +333,12 @@ const receipt = JSON.parse(readFileSync(resolveDataFile('prepared.json'), 'utf8'
   exportSha256: string;
   assetPath: string;
   questAssetPath?: string;
+  npcAssetPath?: string;
 };
 
 const itemCount = Number(db.prepare('SELECT COUNT(*) AS cnt FROM items').get<{ cnt: number }>()?.cnt ?? 0);
 const questCount = Number(db.prepare('SELECT COUNT(*) AS cnt FROM quests').get<{ cnt: number }>()?.cnt ?? 0);
+const npcCount = hasNpcs ? Number(db.prepare('SELECT COUNT(*) AS cnt FROM npcs').get<{ cnt: number }>()?.cnt ?? 0) : 0;
 const questSource = meta.quest_source_json ? JSON.parse(meta.quest_source_json) as { textCount?: number } : {};
 
 export const items: ItemCatalogMeta = {
@@ -335,6 +357,26 @@ export const quests: QuestCatalogMeta = {
   assetPath: receipt.questAssetPath ?? '',
   source: { textCount: Number(questSource.textCount ?? 0) },
 };
+
+export const npcs: CatalogMeta = {
+  count: npcCount,
+  pageSize: PAGE_SIZE,
+  pageCount: Math.max(1, Math.ceil(npcCount / PAGE_SIZE)),
+  assetPath: receipt.npcAssetPath ?? '',
+};
+
+const npcRegistry = createNpcRegistry({
+  db,
+  hasNpcs,
+  hasShops,
+  sectionShort: SECTION_SHORT,
+  lookup,
+  toItemRef,
+});
+
+export function npcDetail(id: number): NpcDetail | null {
+  return npcRegistry.npcDetail(id);
+}
 
 const relationRegistry = createRelationRegistry({
   db,
@@ -991,7 +1033,9 @@ export function questDetail(questId: number): Quest | null {
     categoryName: category?.name ?? '未分类',
     expansion: lookup<string>('expansions', Number(row.expansion)) ?? '未分类',
     placeName: lookup<string>('places', Number(row.place)) ?? '',
+    issuerId: Number(row.issuer ?? 0),
     issuerName: lookup<string>('npcs', Number(row.issuer)) ?? '',
+    targetId: Number(row.target ?? 0),
     targetName: lookup<string>('npcs', Number(row.target)) ?? '',
     repeatable: Boolean(row.repeatable),
     redoChapter,
@@ -1070,7 +1114,7 @@ function paginationLinks(section: Section, page: number, total: number): [string
 }
 
 export function catalogPage(section: Section, page: number): Page | null {
-  const info = section === 'items' ? items : quests;
+  const info = section === 'items' ? items : section === 'quests' ? quests : npcs;
   if (!Number.isSafeInteger(page) || page < 1 || page > info.pageCount) return null;
   const offset = (page - 1) * info.pageSize;
   const rows: string[][] = section === 'items'
@@ -1078,14 +1122,16 @@ export function catalogPage(section: Section, page: number): Page | null {
         ? stmts.itemPage.all<{ id: number; name: string; category: number; icon: number }>(offset, offset + info.pageSize)
         : stmts.itemPage.all<{ id: number; name: string; category: number; icon: number }>(info.pageSize, offset)
       ).map(r => [String(r.id), r.name, categoryName(Number(r.category)), String(r.icon)])
-    : stmts.questPage.all<{ id: number; name: string; category: number; level: number; place: number }>(offset, offset + info.pageSize)
-        .map(r => [
-          String(r.id),
-          r.name,
-          lookup<{ name: string }>('quest_categories', Number(r.category))?.name ?? '未分类',
-          String(r.level),
-          lookup<string>('places', Number(r.place)) ?? '',
-        ]);
+    : section === 'quests'
+      ? stmts.questPage.all<{ id: number; name: string; category: number; level: number; place: number }>(offset, offset + info.pageSize)
+          .map(r => [
+            String(r.id),
+            r.name,
+            lookup<{ name: string }>('quest_categories', Number(r.category))?.name ?? '未分类',
+            String(r.level),
+            lookup<string>('places', Number(r.place)) ?? '',
+          ])
+      : npcRegistry.npcPageRows(info.pageSize, offset);
   return {
     label: `第 ${page} / ${info.pageCount} 页`,
     items: rows,

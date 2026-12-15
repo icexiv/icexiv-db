@@ -1,0 +1,401 @@
+---
+import Site from '../../layouts/Site.astro';
+import Fields, { type FieldRow } from '../../components/Fields.astro';
+import ItemCard from '../../components/ItemCard.astro';
+import ItemInline from '../../components/ItemInline.astro';
+import MapCoordButton from '../../components/MapCoordButton.astro';
+import NotFound from '../../components/NotFound.astro';
+import QuestRow from '../../components/QuestRow.astro';
+import SectionAnchor from '../../components/SectionAnchor.astro';
+import { npcDetail } from '../../lib/data';
+import { hasPreview } from '../../lib/media';
+import { catalogUrl, detailUrl, headingId } from '../../lib/urls';
+import '../../styles/npcs.css';
+
+const raw = Astro.params.id ?? '';
+const match = raw.match(/^(\d+)(?:\.html)?$/);
+const npc = match ? npcDetail(Number(match[1])) : null;
+if (!npc) Astro.response.status = 404;
+
+const roleTags: string[] = [];
+if (npc) {
+  if (npc.flags & 2) roleTags.push('商店');
+  if (npc.flags & 4) roleTags.push('任务');
+  if (npc.flags & 8) roleTags.push('九宫幻卡');
+  if (npc.flags & 16) roleTags.push('老主顾');
+}
+
+const raceDisplay = npc ? [npc.raceName, npc.tribeName].filter(Boolean).join(' · ') : '';
+const rows: FieldRow[] = npc ? [
+  ['NPC ID', npc.id],
+  ...(npc.title ? [['称号', `《${npc.title}》`] as FieldRow] : []),
+  ...(raceDisplay ? [['种族 / 部族', raceDisplay] as FieldRow] : []),
+  ...(npc.genderLabel ? [['性别', npc.genderLabel] as FieldRow] : []),
+  ...(npc.modelTypeLabel ? [['模型类型', npc.modelTypeLabel] as FieldRow] : []),
+  ...(npc.scale !== 1 ? [['体型比例', `${npc.scale.toFixed(2)}×`] as FieldRow] : []),
+  ...(npc.modelChara && !npc.isHumanoid ? [['ModelChara', `Type ${npc.modelChara[0]} · m${npc.modelChara[1]} / b${npc.modelChara[2]} / v${npc.modelChara[3]}`] as FieldRow] : []),
+] : [];
+
+const totalQuests = npc ? npc.issuedQuests.length + npc.targetQuests.length : 0;
+const showAppearance = Boolean(npc && ((npc.preview && hasPreview) || npc.equipment.length > 0));
+const quickLinks: { href: string; label: string; count?: number }[] = npc ? [
+  ...(npc.locations.length > 0 ? [{ href: '#出现位置', label: '位置', count: npc.locations.length }] : []),
+  ...(npc.shops.length > 0 ? [{ href: '#商店与兑换', label: '商店', count: npc.shops.length }] : []),
+  ...(totalQuests > 0 ? [{ href: '#相关任务', label: '任务', count: totalQuests }] : []),
+  ...(npc.tripleTriad ? [{ href: '#九宫幻卡', label: '九宫幻卡' }] : []),
+  ...(npc.satisfaction ? [{ href: '#老主顾', label: '老主顾' }] : []),
+  ...(showAppearance ? [{ href: '#外观与穿搭', label: '外观与穿搭', ...(npc.equipment.length > 0 ? { count: npc.equipment.length } : {}) }] : []),
+  ...(npc.sameNameTotal > 0 ? [{ href: '#同名-npc', label: '同名', count: npc.sameNameTotal }] : []),
+] : [];
+
+const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name)}` : '';
+---
+{!npc ? <NotFound message={`未找到 NPC ${raw}。`}/> : <Site title={npc.title ? `${npc.name} 《${npc.title}》` : npc.name} section="npcs" path={`npcs/${npc.id}.html`}>
+  <main class="npc-detail-main">
+    <p class="back-link"><a href={catalogUrl('npcs')}>← NPC 目录</a></p>
+    <section id="npc-detail">
+      <div class="npc-heading">
+        <div class="npc-title-row">
+          <h1 id={headingId(npc.name)}>{npc.name}</h1>
+          {npc.title && <span class="npc-title-tag">《{npc.title}》</span>}
+        </div>
+        <div class="npc-subtitle">
+          <span class="muted">No. {npc.id}</span>
+          {roleTags.map(tag => <span class="relation-badge">{tag}</span>)}
+        </div>
+        {quickLinks.length > 1 && (
+          <nav class="relations-summary npc-quick-nav" aria-label="NPC 信息导航">
+            {quickLinks.map(link => (
+              <a href={link.href} class="relation-pill">
+                <span>{link.label}</span>
+                {link.count !== undefined && <strong>{link.count}</strong>}
+              </a>
+            ))}
+          </nav>
+        )}
+      </div>
+
+      {npc.balloon && (
+        <blockquote class="npc-balloon" aria-label="气泡台词">
+          <span class="npc-balloon-label">气泡台词</span>
+          <p>{npc.balloon}</p>
+        </blockquote>
+      )}
+
+      <Fields id="npc-fields" {rows}/>
+
+      {npc.locations.length > 0 && (
+        <section class="npc-section">
+          <h2 id="出现位置" class="anchored-heading">出现位置（{npc.locations.length}）<SectionAnchor id="出现位置" label="出现位置"/></h2>
+          <ul class="npc-loc-list">
+            {npc.locations.map(loc => (
+              <li>
+                <MapCoordButton
+                  mapId={loc.mapId}
+                  x={loc.x}
+                  y={loc.y}
+                  place={loc.place}
+                  label={npc.name}
+                  note={npc.title ? `《${npc.title}》` : undefined}
+                  text={loc.text}
+                  class="npc-loc-btn"
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {npc.shops.length > 0 && (
+        <section class="npc-section">
+          <h2 id="商店与兑换" class="anchored-heading">商店与兑换（{npc.shops.length}）<SectionAnchor id="商店与兑换" label="商店与兑换"/></h2>
+          <div class="npc-shop-list">
+            {npc.shops.map((shop, idx) => (
+              <details class="npc-shop-card" open={idx === 0 || npc.shops.length <= 2}>
+                <summary class="npc-shop-summary">
+                  <span class="npc-shop-name">{shop.name}</span>
+                  {shop.tabName && <span class="shop-npc-tab">{shop.tabName}</span>}
+                  <span class="relation-badge">{shop.kindLabel} · {shop.trades.length} 项</span>
+                </summary>
+                <div class="npc-shop-body">
+                  {shop.unlockQuest && (
+                    <div class="npc-shop-unlock">
+                      <a href={detailUrl('quests', shop.unlockQuest.id)} class="relation-tag relation-tag-link">
+                        解锁：{shop.unlockQuest.name}
+                      </a>
+                    </div>
+                  )}
+                  <div class="table-scroll">
+                    <table class="npc-trade-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">获得</th>
+                          <th scope="col">消耗</th>
+                          <th scope="col">条件</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {shop.trades.map(trade => (
+                          <tr>
+                            <td>
+                              {trade.receives.length === 0 ? <span class="shop-lottery-title">随机鉴定</span> : (
+                                <div class="shop-atoms">
+                                  {trade.receives.map((rec, i) => (
+                                    <>
+                                      {i > 0 && <span class="shop-plus">+</span>}
+                                      <ItemInline
+                                        item={rec.item}
+                                        hq={rec.hq}
+                                        qtyLabel={(rec.qty > 1 || rec.qtyLabel.includes('/')) ? `×${rec.qtyLabel}` : undefined}
+                                      />
+                                    </>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {trade.costs.length === 0 ? <span class="shop-free-badge">免费领取</span> : (
+                                <div class="shop-atoms">
+                                  {trade.costs.map((cost, i) => (
+                                    <>
+                                      {i > 0 && <span class="shop-plus">+</span>}
+                                      <ItemInline
+                                        item={cost.item}
+                                        fallbackLabel={cost.currencyLabel ?? '货币'}
+                                        hq={cost.hq}
+                                        qtyLabel={`×${cost.qtyLabel}`}
+                                        note={cost.collectability}
+                                      />
+                                    </>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              {trade.requirements.length > 0 ? (
+                                <div class="relation-meta npc-trade-reqs">
+                                  {trade.requirements.map(req => req.questId ? (
+                                    <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                                  ) : (
+                                    <span class="relation-tag">{req.label}</span>
+                                  ))}
+                                </div>
+                              ) : <span class="muted">—</span>}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {totalQuests > 0 && (
+        <section class="npc-section">
+          <h2 id="相关任务" class="anchored-heading">相关任务（{totalQuests}）<SectionAnchor id="相关任务" label="相关任务"/></h2>
+          {npc.issuedQuests.length > 0 && (
+            <div class="relation-group">
+              <h3 class="relation-group-title">
+                <span>发布任务</span>
+                <span class="craft-count">· {npc.issuedQuests.length} 个</span>
+              </h3>
+              <ul class="relation-rows">
+                {npc.issuedQuests.map(q => (
+                  <QuestRow
+                    questId={q.id}
+                    questName={q.name}
+                    level={q.level}
+                    sectionShort={q.sectionShort}
+                    genreName={q.genreName}
+                    roleLabel="发布"
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+          {npc.targetQuests.length > 0 && (
+            <div class="relation-group">
+              <h3 class="relation-group-title">
+                <span>交付目标</span>
+                <span class="craft-count">· {npc.targetQuests.length} 个</span>
+              </h3>
+              <ul class="relation-rows">
+                {npc.targetQuests.map(q => (
+                  <QuestRow
+                    questId={q.id}
+                    questName={q.name}
+                    level={q.level}
+                    sectionShort={q.sectionShort}
+                    genreName={q.genreName}
+                    roleLabel="交付"
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {npc.tripleTriad && (
+        <section class="npc-section">
+          <h2 id="九宫幻卡" class="anchored-heading">九宫幻卡对战<SectionAnchor id="九宫幻卡" label="九宫幻卡"/></h2>
+          <Fields rows={[
+            ['挑战费用', npc.tripleTriad.fee > 0 ? `${npc.tripleTriad.fee} 金币` : '免费'],
+            ['开放时间', npc.tripleTriad.timeWindow],
+            ['对战规则', [
+              ...npc.tripleTriad.rules,
+              ...(npc.tripleTriad.usesRegionalRules ? ['使用流行规则'] : []),
+            ].join(' · ') || '标准规则'],
+          ]}/>
+          {npc.tripleTriad.quests.length > 0 && (
+            <div class="npc-inline-tags">
+              {npc.tripleTriad.quests.map(q => (
+                <a href={detailUrl('quests', q.id)} class="relation-tag relation-tag-link">前置：{q.name}</a>
+              ))}
+            </div>
+          )}
+          <div class="npc-tt-decks">
+            {npc.tripleTriad.fixedCards.length > 0 && (
+              <div>
+                <h3 class="relation-group-title">固定卡组</h3>
+                <ul class="npc-tag-list">
+                  {npc.tripleTriad.fixedCards.map(([, cname]) => <li class="relation-badge">{cname}</li>)}
+                </ul>
+              </div>
+            )}
+            {npc.tripleTriad.variableCards.length > 0 && (
+              <div>
+                <h3 class="relation-group-title">随机卡组</h3>
+                <ul class="npc-tag-list">
+                  {npc.tripleTriad.variableCards.map(([, cname]) => <li class="relation-badge">{cname}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+          {npc.tripleTriad.rewards.length > 0 && (
+            <div class="npc-tt-rewards">
+              <h3 class="relation-group-title">可能掉落幻卡</h3>
+              <ul class="item-grid">
+                {npc.tripleTriad.rewards.map(item => (
+                  <li><ItemCard item={item} patch={item.version}/></li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {npc.satisfaction && (
+        <section class="npc-section">
+          <h2 id="老主顾" class="anchored-heading">老主顾交易<SectionAnchor id="老主顾" label="老主顾"/></h2>
+          <Fields rows={[
+            ['解锁等级', `Lv.${npc.satisfaction.level}`],
+            ['每周可交纳次数', `${npc.satisfaction.deliveriesPerWeek} 次`],
+          ]}/>
+          {npc.satisfaction.quest && (
+            <div class="npc-inline-tags">
+              <a href={detailUrl('quests', npc.satisfaction.quest.id)} class="relation-tag relation-tag-link">
+                解锁：{npc.satisfaction.quest.name}
+              </a>
+            </div>
+          )}
+        </section>
+      )}
+
+      {showAppearance && (
+        <section class="npc-section">
+          <h2 id="外观与穿搭" class="anchored-heading">外观与穿搭<SectionAnchor id="外观与穿搭" label="外观与穿搭"/></h2>
+          {npc.preview && hasPreview && <db-preview data-embedded data-spec={JSON.stringify(npc.preview)}></db-preview>}
+          {npc.equipment.length > 0 && (
+            <div class="table-scroll">
+              <table class="npc-equip-table">
+                <thead>
+                  <tr>
+                    <th scope="col">部位</th>
+                    <th scope="col">模型编号</th>
+                    <th scope="col">染色</th>
+                    {npc.isHumanoid && <th scope="col">玩家同款模型装备</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {npc.equipment.map(eq => (
+                    <tr>
+                      <td>{eq.label}</td>
+                      <td class="numeric">{eq.modelLabel}</td>
+                      <td>
+                        {eq.dyes.length > 0 ? (
+                          <span class="npc-dye-list">
+                            {eq.dyes.map(d => (
+                              <span class="npc-dye-chip">
+                                <i class="npc-dye-swatch" style={`background:${d.color}`}/>
+                                <span>{d.name}</span>
+                              </span>
+                            ))}
+                          </span>
+                        ) : <span class="muted">—</span>}
+                      </td>
+                      {npc.isHumanoid && (
+                        <td>
+                          {eq.matchedItems.length > 0 ? (
+                            <div class="shop-atoms">
+                              {eq.matchedItems.map(item => (
+                                <ItemInline item={item}/>
+                              ))}
+                            </div>
+                          ) : <span class="muted">NPC 专属 / 无匹配物品</span>}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {(npc.visor || npc.glasses.length > 0) && (
+            <div class="npc-inline-tags">
+              {npc.visor && <span class="relation-tag">头部面罩：开启</span>}
+              {npc.glasses.length > 0 && <span class="relation-tag">面部配饰：{npc.glasses.join(', ')}</span>}
+            </div>
+          )}
+        </section>
+      )}
+
+      {npc.sameNameTotal > 0 && (
+        <section class="npc-section">
+          <h2 id="同名-npc" class="anchored-heading">同名 NPC（其他 {npc.sameNameTotal} 条记录）<SectionAnchor id="同名-npc" label="同名 NPC"/></h2>
+          <p class="muted npc-same-note">游戏内同一角色或同名职业在不同任务/地区会对应多个独立的 ENpcResident 编号。</p>
+          <ul class="npc-same-list">
+            {npc.sameNameNpcs.map(other => {
+              const tags: string[] = [];
+              if (other.flags & 2) tags.push('商店');
+              if (other.flags & 4) tags.push('任务');
+              if (other.flags & 8) tags.push('幻卡');
+              if (other.flags & 16) tags.push('老主顾');
+              return (
+                <li>
+                  <a href={detailUrl('npcs', other.id)} class="relation-pill npc-same-pill">
+                    <strong class="numeric">#{other.id}</strong>
+                    {other.title && <span>《{other.title}》</span>}
+                    {other.place && <span class="muted">{other.place}</span>}
+                    {tags.length > 0 && <span class="relation-tag">{tags.join(' · ')}</span>}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          {npc.sameNameTotal > npc.sameNameNpcs.length && (
+            <p class="npc-sub-meta"><a href={sameNameUrl}>在 NPC 目录中查看全部 {npc.sameNameTotal + 1} 条同名记录 →</a></p>
+          )}
+        </section>
+      )}
+    </section>
+  </main>
+  <script>
+    import '../../client/detail-common.js';
+    import '../../client/catalog-return.js';
+  </script>
+</Site>}

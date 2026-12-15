@@ -20,12 +20,15 @@ use tokio::task::JoinSet;
 use crate::{
     btree,
     cas::{self, Manifest},
-    data::{ItemsDoc, PreviewSpec},
+    data::{ItemsDoc, NpcRecord, PreviewSpec},
     paths::{material_paths, normalize_game_ref},
     shpk,
     sqpack::{SharedSqPack, read_optional},
     ui::Ui,
 };
+
+const CHILD_RACE_CODES: &[u16] = &[104, 204, 504, 604, 804, 1304, 1404];
+const CHILD_SKIN_RACE_CODES: &[u16] = &[104, 804, 1304, 1404];
 
 const SHARED_TABLES: &[&str] = &[
     "chara/xls/weapontype/attach.wtd",
@@ -33,6 +36,8 @@ const SHARED_TABLES: &[&str] = &[
     "chara/base_material/stainingtemplate.stm",
     "chara/base_material/stainingtemplate_gud.stm",
     "chara/xls/charamake/human.cmp",
+    "chara/xls/bonedeformer/human.pbd",
+    "chara/xls/equipmentparameter/equipmentparameter.eqp",
     "bgcommon/nature/detail/texture/detail_d_array.tex",
     "bgcommon/nature/detail/texture/detail_n_array.tex",
 ];
@@ -139,6 +144,7 @@ pub async fn extract_vfs(
     sqpack: SharedSqPack,
     assets_dir: &Path,
     items: &ItemsDoc,
+    npcs: &[NpcRecord],
     game_version: String,
     jobs: usize,
     ui: &Ui,
@@ -146,7 +152,7 @@ pub async fn extract_vfs(
     crawl_and_commit(
         sqpack,
         assets_dir,
-        build_seed_work(items),
+        build_seed_work(items, npcs),
         game_version,
         jobs,
         ui,
@@ -315,7 +321,7 @@ fn build_action_work(manifests_dir: &Path) -> Result<Vec<Work>> {
     Ok(work)
 }
 
-fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
+fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
     let mut work = Vec::new();
     let mut imc_groups: HashMap<String, HashSet<ImcConsumer>> = HashMap::new();
     let mut est_groups: HashMap<String, HashSet<EstConsumer>> = HashMap::new();
@@ -485,6 +491,28 @@ fn build_seed_work(items: &ItemsDoc) -> Vec<Work> {
         }
     }
 
+    if !npcs.is_empty() {
+        for &rc in CHILD_RACE_CODES {
+            work.push(Work::Raw(format!(
+                "chara/human/c{rc:04}/skeleton/base/b0001/skl_c{rc:04}b0001.sklb"
+            )));
+            work.push(Work::Raw(format!(
+                "chara/xls/attachoffset/c{rc:04}.atch"
+            )));
+        }
+        work.push(Work::Raw(
+            "chara/human/c0104/animation/a0001/bt_common/resident/idle.pap".into(),
+        ));
+        for &rc in CHILD_SKIN_RACE_CODES {
+            work.push(Work::MtrlCandidates(vec![format!(
+                "chara/human/c{rc:04}/obj/body/b0001/material/v0001/mt_c{rc:04}b0001_a.mtrl"
+            )]));
+        }
+    }
+    for npc in npcs {
+        seed_npc(npc, &mut work, &mut add_imc, &mut add_est);
+    }
+
     if has_barding {
         // Ensure chocobo base body parts and skeleton are present alongside barding pieces.
         work.push(Work::Raw(
@@ -575,10 +603,18 @@ fn seed_equipment(
                     },
                 );
             }
+            for &race in CHILD_RACE_CODES {
+                add_est(table.to_owned(), EstConsumer { race, set: id });
+            }
         }
-        let models = (1u8..=18)
+        let mut models: Vec<String> = (1u16..=18)
             .map(|r| format!("chara/equipment/e{id:04}/model/c{r:02}01e{id:04}_{part}.mdl"))
             .collect();
+        models.extend(
+            CHILD_RACE_CODES
+                .iter()
+                .map(|rc| format!("chara/equipment/e{id:04}/model/c{rc:04}e{id:04}_{part}.mdl")),
+        );
         add_imc(
             format!("chara/equipment/e{id:04}/e{id:04}.imc"),
             ImcConsumer {
@@ -677,6 +713,167 @@ fn seed_chara(
                 )],
             },
         );
+    }
+}
+
+fn race_code_from_parts_with_age(race: u8, tribe: u8, gender: u8, age: u8) -> u16 {
+    let pair = match race {
+        1 => u16::from(tribe.clamp(1, 2)),
+        2 => 3,
+        4 => 4,
+        5 => 5,
+        3 => 6,
+        6 => 7,
+        7 => 8,
+        8 => 9,
+        _ => 1,
+    };
+    let adult = (pair * 2 - 1 + u16::from(gender.min(1))) * 100 + 1;
+    if age == 4 && CHILD_RACE_CODES.contains(&(adult + 3)) {
+        adult + 3
+    } else {
+        adult
+    }
+}
+
+fn seed_npc(
+    npc: &NpcRecord,
+    work: &mut Vec<Work>,
+    add_imc: &mut impl FnMut(String, ImcConsumer),
+    add_est: &mut impl FnMut(String, EstConsumer),
+) {
+    if npc.is_humanoid {
+        if let Some(cust) = npc.customize {
+            let race = cust[0];
+            let gender = cust[1];
+            let age = cust[2];
+            let tribe = cust[4];
+            if (1..=8).contains(&race) && gender <= 1 && (1..=16).contains(&tribe) {
+                let rc = race_code_from_parts_with_age(race, tribe, gender, age);
+                // ENpcBase.Face (cust[5]) is already the 1-based direct face file ID (e.g. f0003, f0201, c1601 f0005..f0008).
+                let head = u16::from(cust[5]);
+                if head > 0 {
+                    add_est(
+                        "chara/xls/charadb/faceskeletontemplate.est".to_owned(),
+                        EstConsumer { race: rc, set: head },
+                    );
+                    work.push(Work::Mdl {
+                        path: format!("chara/human/c{rc:04}/obj/face/f{head:04}/model/c{rc:04}f{head:04}_fac.mdl"),
+                        variant: Some(1),
+                    });
+                    work.push(Work::Raw(format!(
+                        "chara/human/c{rc:04}/skeleton/face/f{head:04}/skl_c{rc:04}f{head:04}.sklb"
+                    )));
+                    if (101..200).contains(&head) {
+                        let base_head = head - 100;
+                        add_est(
+                            "chara/xls/charadb/faceskeletontemplate.est".to_owned(),
+                            EstConsumer { race: rc, set: base_head },
+                        );
+                        work.push(Work::Mdl {
+                            path: format!("chara/human/c{rc:04}/obj/face/f{base_head:04}/model/c{rc:04}f{base_head:04}_fac.mdl"),
+                            variant: Some(1),
+                        });
+                        work.push(Work::Raw(format!(
+                            "chara/human/c{rc:04}/skeleton/face/f{base_head:04}/skl_c{rc:04}f{base_head:04}.sklb"
+                        )));
+                    }
+                    if race == 1 && tribe == 2 {
+                        let mid = if gender == 1 { 201u16 } else { 101u16 };
+                        add_est(
+                            "chara/xls/charadb/faceskeletontemplate.est".to_owned(),
+                            EstConsumer { race: mid, set: head },
+                        );
+                        work.push(Work::Mdl {
+                            path: format!("chara/human/c{mid:04}/obj/face/f{head:04}/model/c{mid:04}f{head:04}_fac.mdl"),
+                            variant: Some(1),
+                        });
+                        work.push(Work::Raw(format!(
+                            "chara/human/c{mid:04}/skeleton/face/f{head:04}/skl_c{mid:04}f{head:04}.sklb"
+                        )));
+                    }
+                }
+
+                let hair = u16::from(cust[6]);
+                if hair > 0 {
+                    add_est(
+                        "chara/xls/charadb/hairskeletontemplate.est".to_owned(),
+                        EstConsumer { race: rc, set: hair },
+                    );
+                    work.push(Work::Mdl {
+                        path: format!("chara/human/c{rc:04}/obj/hair/h{hair:04}/model/c{rc:04}h{hair:04}_hir.mdl"),
+                        variant: Some(1),
+                    });
+                    work.push(Work::Raw(format!(
+                        "chara/human/c{rc:04}/skeleton/hair/h{hair:04}/skl_c{rc:04}h{hair:04}.sklb"
+                    )));
+                    if (101..=200).contains(&hair) {
+                        for shared in [101u16, 201u16] {
+                            add_est(
+                                "chara/xls/charadb/hairskeletontemplate.est".to_owned(),
+                                EstConsumer { race: shared, set: hair },
+                            );
+                            work.push(Work::Mdl {
+                                path: format!("chara/human/c{shared:04}/obj/hair/h{hair:04}/model/c{shared:04}h{hair:04}_hir.mdl"),
+                                variant: Some(1),
+                            });
+                            work.push(Work::Raw(format!(
+                                "chara/human/c{shared:04}/skeleton/hair/h{hair:04}/skl_c{shared:04}h{hair:04}.sklb"
+                            )));
+                        }
+                    }
+                    if rc % 100 == 4 {
+                        for fallback in [104u16, rc - 3] {
+                            if fallback != rc {
+                                add_est(
+                                    "chara/xls/charadb/hairskeletontemplate.est".to_owned(),
+                                    EstConsumer { race: fallback, set: hair },
+                                );
+                                work.push(Work::Mdl {
+                                    path: format!("chara/human/c{fallback:04}/obj/hair/h{hair:04}/model/c{fallback:04}h{hair:04}_hir.mdl"),
+                                    variant: Some(1),
+                                });
+                                work.push(Work::Raw(format!(
+                                    "chara/human/c{fallback:04}/skeleton/hair/h{hair:04}/skl_c{fallback:04}h{hair:04}.sklb"
+                                )));
+                            }
+                        }
+                    }
+                }
+
+                let face_paint = cust[24] & 0x7f;
+                if face_paint > 0 {
+                    work.push(Work::Raw(format!(
+                        "chara/common/texture/decal_face/_decal_{face_paint}.tex"
+                    )));
+                }
+
+                if race == 4 || race == 6 {
+                    let tail = u16::from(cust[22]) + 1;
+                    work.push(Work::Mdl {
+                        path: format!("chara/human/c{rc:04}/obj/tail/t{tail:04}/model/c{rc:04}t{tail:04}_til.mdl"),
+                        variant: Some(1),
+                    });
+                } else if race == 8 {
+                    let ear = u16::from(cust[22]) + 1;
+                    work.push(Work::Mdl {
+                        path: format!("chara/human/c{rc:04}/obj/zear/z{ear:04}/model/c{rc:04}z{ear:04}_zer.mdl"),
+                        variant: Some(1),
+                    });
+                }
+            }
+        }
+        for eq in &npc.equipment {
+            seed_equipment(eq.slot, eq.model_raw, add_imc, add_est);
+        }
+        for &weapon in &npc.weapons {
+            seed_weapon(weapon, work, add_imc);
+        }
+    } else if let Some(mc) = npc.model_chara
+        && (mc[0] == 2 || mc[0] == 3)
+        && mc[1] > 0
+    {
+        seed_chara(mc, work, add_imc, Some("monster.pap"));
     }
 }
 
@@ -923,6 +1120,10 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
             state.store_asset(&path, bytes).await?;
             let (kind, prefix) = if path.ends_with("extra_met.est") {
                 ("met", 'm')
+            } else if path.ends_with("faceskeletontemplate.est") {
+                ("face", 'f')
+            } else if path.ends_with("hairskeletontemplate.est") {
+                ("hair", 'h')
             } else {
                 ("top", 't')
             };
@@ -973,7 +1174,7 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{ItemRecord, ItemsDoc, PreviewSpec};
+    use crate::data::{ItemRecord, ItemsDoc, NpcArmorPiece, NpcRecord, PreviewSpec};
 
     #[test]
     fn seed_work_publishes_companion_pap_and_equipment_est_consumers() {
@@ -1002,7 +1203,7 @@ mod tests {
                 },
             ],
         };
-        let work = build_seed_work(&items);
+        let work = build_seed_work(&items, &[]);
         assert!(work.contains(&Work::Raw(
             "chara/monster/m8324/animation/a0001/bt_common/resident/monster.pap".into()
         )));
@@ -1025,6 +1226,92 @@ mod tests {
             .expect("extra_met.est consumers");
         assert!(est.contains(&EstConsumer { race: 201, set: 395 }));
         assert!(est.contains(&EstConsumer { race: 1401, set: 395 }));
+    }
+
+    #[test]
+    fn seed_work_covers_humanoid_and_chara_npcs() {
+        let items = ItemsDoc { items: vec![] };
+        let mut cust = [0u8; 26];
+        cust[0] = 2; // Elezen
+        cust[1] = 1; // Female -> c0601
+        cust[2] = 1; // Adult
+        cust[4] = 4; // Duskwight
+        cust[5] = 3; // ENpcBase 1-based Face=3 -> f0003
+        cust[6] = 1; // hair h0001
+        cust[24] = 4; // facepaint 4
+
+        let mut alisaie = [0u8; 26];
+        alisaie[0] = 2; // Elezen
+        alisaie[1] = 1; // Female
+        alisaie[2] = 4; // Child -> c0604
+        alisaie[4] = 3;
+        alisaie[5] = 201; // f0201
+        alisaie[6] = 201; // h0201
+
+        let npcs = vec![
+            NpcRecord {
+                id: 1000100,
+                is_humanoid: true,
+                model_chara: Some([1, 0, 1, 1]),
+                customize: Some(cust),
+                equipment: vec![NpcArmorPiece {
+                    slot: 4,
+                    model_raw: 9066 | (1 << 16),
+                }],
+                weapons: vec![],
+            },
+            NpcRecord {
+                id: 1007684,
+                is_humanoid: true,
+                model_chara: Some([1, 0, 1, 1]),
+                customize: Some(alisaie),
+                equipment: vec![NpcArmorPiece {
+                    slot: 4,
+                    model_raw: 9059 | (1 << 16),
+                }],
+                weapons: vec![],
+            },
+            NpcRecord {
+                id: 1000063,
+                is_humanoid: false,
+                model_chara: Some([2, 1013, 1, 1]),
+                customize: None,
+                equipment: vec![],
+                weapons: vec![],
+            },
+        ];
+        let work = build_seed_work(&items, &npcs);
+        assert!(work.contains(&Work::Mdl {
+            path: "chara/human/c0601/obj/face/f0003/model/c0601f0003_fac.mdl".into(),
+            variant: Some(1),
+        }));
+        assert!(work.contains(&Work::Mdl {
+            path: "chara/human/c0604/obj/face/f0201/model/c0604f0201_fac.mdl".into(),
+            variant: Some(1),
+        }));
+        assert!(work.contains(&Work::Mdl {
+            path: "chara/human/c0604/obj/hair/h0201/model/c0604h0201_hir.mdl".into(),
+            variant: Some(1),
+        }));
+        assert!(work.contains(&Work::Raw(
+            "chara/human/c0604/skeleton/base/b0001/skl_c0604b0001.sklb".into()
+        )));
+        assert!(work.contains(&Work::Raw(
+            "chara/human/c0104/animation/a0001/bt_common/resident/idle.pap".into()
+        )));
+        assert!(work.contains(&Work::Raw(
+            "chara/common/texture/decal_face/_decal_4.tex".into()
+        )));
+        assert!(work.iter().any(|w| matches!(
+            w,
+            Work::Imc { path, consumers }
+                if path == "chara/equipment/e9059/e9059.imc"
+                && consumers.iter().any(|c| c.models.iter().any(|m| m.contains("c0604e9059_top.mdl")))
+        )));
+        assert!(work.iter().any(|w| matches!(
+            w,
+            Work::Imc { path, .. } if path == "chara/demihuman/d1013/obj/equipment/e0001/e0001.imc"
+        )));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 name = "db-documents"
 
 [dependencies]
-pele = { git = "https://github.com/AzurIce/notist-components", subdir = "pele" }
+pele = { git = "https://github.com/AzurIce/notist-components" }
 
 [site]
 title = "IceXIV DB · 技术文档"

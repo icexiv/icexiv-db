@@ -1,20 +1,23 @@
 ---
-import { items, quests } from '../lib/data';
+import { items, npcs, quests } from '../lib/data';
 import ChangelogDialog from './ChangelogDialog.astro';
 import { catalogUrl, siteRoot, siteUrl, type SiteSection } from '../lib/urls';
 interface Props { section?: SiteSection; path?: string }
 const { section, path = '' } = Astro.props;
 const isQuest = section === 'quests';
+const isNpc = section === 'npcs';
 const isDocs = path.startsWith('docs/');
 const sectionLabel = section === 'items'
   ? '物品图鉴'
   : isQuest
     ? '任务图鉴'
-    : section === 'updates'
-      ? '更新日志'
-      : isDocs
-        ? '技术文档'
-        : '';
+    : isNpc
+      ? 'NPC 图鉴'
+      : section === 'updates'
+        ? '更新日志'
+        : isDocs
+          ? '技术文档'
+          : '';
 const revision = __REVISION__;
 ---
 <a class="skip-link" href="#page-content">跳到正文</a>
@@ -43,18 +46,20 @@ const revision = __REVISION__;
         </>
       )}
     </div>
-    <form id="item-lookup" role="search" action={catalogUrl(isQuest ? 'quests' : 'items')}
+    <form id="item-lookup" role="search" action={catalogUrl(isQuest ? 'quests' : isNpc ? 'npcs' : 'items')}
       data-section={section || 'items'}
       data-assets={siteRoot}
       data-items-url={catalogUrl('items')}
       data-quests-url={catalogUrl('quests')}
+      data-npcs-url={catalogUrl('npcs')}
       data-items-index={siteUrl(`${items.assetPath}/index.json`)}
       data-quests-index={siteUrl(`${quests.assetPath}/index.json`)}
-      data-quests-graph={siteUrl(`${quests.assetPath}/graph.json`)}>
+      data-quests-graph={siteUrl(`${quests.assetPath}/graph.json`)}
+      data-npcs-index={npcs.assetPath ? siteUrl(`${npcs.assetPath}/index.json`) : ''}>
       <label class="lookup-entry">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
         <input type="search" id="lookup-query" name="q" autocomplete="off" aria-keyshortcuts="Control+k Meta+k"
-          aria-label="搜索全站物品、任务或副本" placeholder="搜索全站物品、任务或副本"/>
+          aria-label="搜索全站物品、任务、副本或 NPC" placeholder="搜索全站物品、任务、副本或 NPC"/>
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>
       <div id="lookup-results" aria-label="全站搜索建议" hidden></div>
@@ -94,6 +99,13 @@ const revision = __REVISION__;
         <path d="M10.4 6.6 7.1 10.4M13.6 6.6l3.3 3.8M7.1 13.6l3.3 3.8M16.9 13.6l-3.3 3.8"/>
       </svg>
       <span>任务</span>
+    </a>
+    <a href={catalogUrl('npcs')} aria-current={isNpc ? 'location' : undefined} title="NPC 图鉴">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="8" r="3.6"/>
+        <path d="M5 20a7 7 0 0 1 14 0"/>
+      </svg>
+      <span>NPC</span>
     </a>
   </nav>
 </aside>

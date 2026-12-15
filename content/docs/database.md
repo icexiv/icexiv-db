@@ -36,6 +36,7 @@ flowchart TB
 | 物品 | `items` | 全部国服有名物品的基础属性、装备字段、消耗品、肖像与 3D 预览配方 | [items](database/items.md) |
 | 制作与配方 | `recipes` | 生产配方主表（成品、生产职业、产量） | [recipes](database/recipes.md) |
 | 商店与兑换 | `shops` / `shop_npcs` / `shop_trades` | 全量 NPC 商店、交互点位坐标与原子兑换规则（金币/神典石/工票/军票/收藏品/回收/鉴定等） | [shops](database/shops.md) |
+| NPC | `npcs` / `npc_locations` | 全部有名交互 NPC（ENpc）的身份、种族体型、外观穿搭、气泡台词、九宫幻卡、老主顾与地图坐标 | [npcs](database/npcs.md) |
 | 地图 | `maps` | 游戏地图缩放参数、底图纹理标识与以太之光/都市传送网标注 | [maps](database/maps.md) |
 | 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、商店购买、NPC 兑换、任务奖励/交纳） | [item_relations](database/item_relations.md) |
 | 关联装备 | `gear_groups` / `gear_group_members` | 同套装、幻化套装成员、同模型装备分组 | [gear_groups](database/gear_groups.md) |
