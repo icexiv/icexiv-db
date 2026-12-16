@@ -11,6 +11,8 @@ if (!data) throw new Error(`Invalid NPC catalog page ${page}`);
 const path = `npcs/${page === 1 ? 'index' : `page/${page}`}.html`;
 const indexUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/index.json`) : '';
 const filtersUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/filters.json`) : '';
+const bootTabs = ['全部 NPC', '有坐标', '商店', '任务', '九宫幻卡', '老主顾'];
+const bootRows = Array.from({ length: 12 });
 ---
 <Site title="NPC 图鉴" section="npcs" {path} description="浏览最终幻想 XIV 国服交互 NPC，按地区、种族、商店、任务、九宫幻卡与老主顾检索。">
   {indexUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>}
@@ -28,27 +30,82 @@ const filtersUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/filters.json`) : 
     data-detail-base={siteUrl('npcs/')}
     data-catalog-url={catalogUrl('npcs')}
     data-page-size={npcs.pageSize}>
+    {indexUrl && (
+      <div class="catalog-boot-chrome" aria-hidden="true">
+        <div class="catalog-tabs-bar">
+          <div class="view-tabs">
+            {bootTabs.map((label, i) => (
+              <span class={i === 0 ? 'boot-tab is-active' : 'boot-tab'}>{label}</span>
+            ))}
+          </div>
+          <div class="catalog-tabs-actions">
+            <span class="boot-count">共 <strong>{npcs.count.toLocaleString('zh-CN')}</strong> 条</span>
+            <span class="catalog-filter-toggle" aria-expanded="true"><span>收起筛选</span></span>
+          </div>
+        </div>
+        <div class="filter-box npc-filter-box">
+          <div class="npc-filters npc-boot-filters">
+            <span class="boot-field"><span>名称 / 称号 / ID / 地点</span><span class="boot-control">输入 NPC 名称、称号、编号或地点…</span></span>
+            <span class="boot-field"><span>大区</span><span class="boot-control">全部大区</span></span>
+            <span class="boot-field"><span>种族</span><span class="boot-control">全部种族</span></span>
+          </div>
+        </div>
+        <div class="results-toolbar">
+          <span class="boot-sort">排序 <span class="boot-pill">编号（默认）</span></span>
+        </div>
+        <div class="npc-table-wrap">
+          <table class="npc-list-table npc-boot-table">
+            <thead>
+              <tr>
+                <th scope="col" class="col-id">编号</th>
+                <th scope="col" class="col-name">名称</th>
+                <th scope="col" class="col-title">称号</th>
+                <th scope="col" class="col-roles">功能</th>
+                <th scope="col" class="col-place">主要地点</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bootRows.map(() => (
+                <tr>
+                  <td class="col-id"><i class="npc-boot-bar" style="width:58px"></i></td>
+                  <td class="col-name"><i class="npc-boot-bar" style="width:110px"></i></td>
+                  <td class="col-title"><i class="npc-boot-bar" style="width:90px"></i></td>
+                  <td class="col-roles"><i class="npc-boot-bar" style="width:48px"></i></td>
+                  <td class="col-place"><i class="npc-boot-bar" style="width:100px"></i></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )}
     <div id="npc-catalog">
       <p id="npc-catalog-status">每页 {npcs.pageSize} 条 · {data.label}</p>
-      <div class="table-scroll">
-        <table>
+      <div class="npc-table-wrap">
+        <table class="npc-list-table">
           <thead>
             <tr>
-              <th scope="col">编号</th>
-              <th scope="col">名称</th>
-              <th scope="col">称号</th>
-              <th scope="col">功能</th>
-              <th scope="col">主要地点</th>
+              <th scope="col" class="col-id">编号</th>
+              <th scope="col" class="col-name">名称</th>
+              <th scope="col" class="col-title">称号</th>
+              <th scope="col" class="col-roles">功能</th>
+              <th scope="col" class="col-place">主要地点</th>
             </tr>
           </thead>
           <tbody>
             {data.items.map(([id, name, title, roles, place]) => (
               <tr>
-                <td>{id}</td>
-                <td><a href={detailUrl('npcs', id)}>{name}</a></td>
-                <td>{title}</td>
-                <td>{roles}</td>
-                <td>{place}</td>
+                <td class="col-id">{id}</td>
+                <td class="col-name">
+                  <a class="npc-name-link" href={detailUrl('npcs', id)}>{name}</a>
+                  <span class="npc-mobile-meta">
+                    {title && <span class="npc-mobile-title">《{title}》</span>}
+                    <span class="npc-mobile-id">#{id}</span>
+                  </span>
+                </td>
+                <td class="col-title">{title ? `《${title}》` : ''}</td>
+                <td class="col-roles">{roles}</td>
+                <td class="col-place">{place}</td>
               </tr>
             ))}
           </tbody>
@@ -56,9 +113,11 @@ const filtersUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/filters.json`) : 
       </div>
       <nav class="pagination" aria-label="静态 NPC 目录分页">
         {data.previous && <a href={siteUrl(data.previous)}>上一页</a>}
-        {data.pagination.map(([label, url]) => url
-          ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
-          : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
+        <span class="page-links">
+          {data.pagination.map(([label, url]) => url
+            ? <a aria-label={`第 ${label} 页`} href={siteUrl(url)}>{label}</a>
+            : label === '…' ? <span>{label}</span> : <strong aria-current="page">{label}</strong>)}
+        </span>
         {data.next && <a href={siteUrl(data.next)}>下一页</a>}
       </nav>
     </div>

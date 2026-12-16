@@ -626,6 +626,7 @@ button:focus-visible, select:focus-visible {
   pointer-events: none;
   transition: opacity 300ms;
 }
+.hint-touch { display: none; }
 .hint[data-faded] { opacity: 0; }
 
 /* Right Inspector */
@@ -1044,6 +1045,15 @@ button:disabled, select:disabled, input:disabled {
   background: var(--paper, #ffffff);
   border-bottom: 1px solid var(--line, #e5e5e5);
 }
+.dbg-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.dbg-tabs::-webkit-scrollbar {
+  display: none;
+}
 .dbg-count {
   display: inline-block;
   min-width: 18px;
@@ -1068,6 +1078,10 @@ button:disabled, select:disabled, input:disabled {
   flex-direction: column;
   gap: 10px;
   scrollbar-width: thin;
+}
+.dbg-view > *,
+.report-body > * {
+  flex-shrink: 0;
 }
 .shell:fullscreen .dbg-view {
   max-height: 36vh;
@@ -1142,6 +1156,7 @@ button:disabled, select:disabled, input:disabled {
   outline-offset: 1px;
 }
 .dbg-files-list {
+  flex: 0 0 auto;
   border: 1px solid var(--line, #e5e5e5);
   border-radius: 8px;
   background: var(--paper, #ffffff);
@@ -1314,6 +1329,7 @@ button:disabled, select:disabled, input:disabled {
   max-height: 16rem;
 }
 .dbg-log-list {
+  flex: 0 0 auto;
   border: 1px solid var(--line, #e5e5e5);
   border-radius: 8px;
   background: var(--paper, #ffffff);
@@ -1355,7 +1371,7 @@ button:disabled, select:disabled, input:disabled {
 }
 .report-dialog {
   width: min(33rem, 100%);
-  max-height: min(86vh, 44rem);
+  max-height: min(88dvh, 44rem);
   display: flex;
   flex-direction: column;
   border-radius: 12px;
@@ -1370,6 +1386,7 @@ button:disabled, select:disabled, input:disabled {
   border-color: var(--accent, #171717);
 }
 .report-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1399,6 +1416,8 @@ button:disabled, select:disabled, input:disabled {
   color: var(--ink, #0a0a0a);
 }
 .report-body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 14px;
   overflow-y: auto;
   display: flex;
@@ -1418,6 +1437,17 @@ button:disabled, select:disabled, input:disabled {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
+}
+.report-media-bar .hbtn,
+.report-foot-btns .hbtn {
+  border-color: var(--line, #e5e5e5);
+  background: var(--rail, #fafafa);
+  color: var(--ink, #0a0a0a);
+}
+.report-media-bar .hbtn:hover,
+.report-foot-btns .hbtn:hover {
+  border-color: #c8c8c8;
+  background: var(--selected, #f5f5f5);
 }
 .report-thumbs {
   display: flex;
@@ -1507,11 +1537,15 @@ button:disabled, select:disabled, input:disabled {
   outline-offset: 1px;
 }
 .report-foot {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line, #e5e5e5);
+  background: var(--paper, #ffffff);
 }
 .report-note {
   font-size: 11.5px;
@@ -1554,6 +1588,28 @@ button:disabled, select:disabled, input:disabled {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.report-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.report-result-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .65);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.report-result-btn:hover {
+  background: #ffffff;
+}
 
 @media (max-width: 720px) {
   .head {
@@ -1581,11 +1637,11 @@ button:disabled, select:disabled, input:disabled {
     justify-content: flex-end;
     gap: 2px;
   }
-  .hbtn:not(.icon) {
+  .head .hbtn:not(.icon) {
     width: 30px;
     padding: 0;
   }
-  .hbtn:not(.icon) span {
+  .head .hbtn:not(.icon) span {
     display: none;
   }
   .close-btn {
@@ -1607,8 +1663,33 @@ button:disabled, select:disabled, input:disabled {
   .dbg-grid { grid-template-columns: minmax(0, 1fr); }
   .dbg-file-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
   .dbg-scope, .dbg-sha { display: none; }
+  .report-backdrop { padding: 12px; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .hint { display: block; }
+  .hint-mouse { display: none; }
+  .hint-touch { display: inline; }
 }
 @media (max-width: 520px) {
+  .dbg-bar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .dbg-tabs button {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .dbg-view {
+    padding: 10px 8px;
+    max-height: min(60dvh, 24rem);
+  }
+  .dbg-kv {
+    grid-template-columns: 92px minmax(0, 1fr);
+  }
+  .dbg-search {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
   .cam-hud {
     left: 8px;
     bottom: 8px;
@@ -1757,7 +1838,7 @@ class IcexivPreviewShell extends HTMLElement {
               <button type="button" class="cam-reset" aria-label="复位视角" title="复位视角 (Home)">↺</button>
             </div>
             <div class="pose-hud" role="group" aria-label="姿态与武器状态" hidden></div>
-            <span class="hint">左键旋转 · 右键平移 · 滚轮缩放</span>
+            <span class="hint"><span class="hint-mouse">左键旋转 · 右键平移 · 滚轮缩放</span><span class="hint-touch">单指旋转 · 双指平移/缩放</span></span>
           </div>
           <aside class="inspector" aria-label="预览参数" hidden></aside>
         </div>
@@ -1794,6 +1875,7 @@ class IcexivPreviewShell extends HTMLElement {
               <button type="button" class="report-close" aria-label="关闭上报窗口">×</button>
             </div>
             <div class="report-body"></div>
+            <div class="report-foot"></div>
           </div>
         </div>
       </section>
@@ -1892,6 +1974,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const reportDialogEl = sr.querySelector('.report-dialog');
     const reportCloseBtn = sr.querySelector('.report-close');
     const reportBodyEl = sr.querySelector('.report-body');
+    const reportFootEl = sr.querySelector('.report-foot');
 
     titleEl.textContent = document.querySelector('#item-detail h1')?.textContent || '3D 预览';
     status.before(shell);
@@ -2564,8 +2647,6 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       resultEl.className = 'report-result';
       resultEl.hidden = true;
 
-      const foot = document.createElement('div');
-      foot.className = 'report-foot';
       const note = document.createElement('span');
       note.className = 'report-note';
       note.textContent = '将自动随附硬件环境与渲染日志，同步至 GitHub Issue。';
@@ -2610,8 +2691,14 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           const res = await submitIssueReport(submission, {signal});
           reportOutcome = {
             kind: 'ok',
+            mode: res.mode ?? 'github',
             issueNumber: res.issueNumber,
             issueUrl: res.issueUrl,
+            savedDir: res.savedDir,
+            markdownPath: res.markdownPath,
+            imageCount: res.imageCount ?? 0,
+            markdown: res.markdown ?? '',
+            prefillIssueUrl: res.prefillIssueUrl ?? '',
           };
           reportDescription = '';
           textarea.value = '';
@@ -2631,8 +2718,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       };
 
       footBtns.append(cancelBtn, submitBtn);
-      foot.append(note, footBtns);
-      reportBodyEl?.replaceChildren(summaryEl, catsWrap, textarea, mediaBar, thumbsEl, previewDetails, resultEl, foot);
+      reportBodyEl?.replaceChildren(summaryEl, catsWrap, textarea, mediaBar, thumbsEl, previewDetails, resultEl);
+      reportFootEl?.replaceChildren(note, footBtns);
       reportDom = {summaryEl, catBtns, textarea, captureBtn, addImgBtn, thumbsEl, resultEl, previewCode, previewDetails};
       renderReportThumbs();
       return reportDom;
@@ -2648,14 +2735,45 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       resultEl.hidden = false;
       resultEl.dataset.kind = reportOutcome.kind;
       if (reportOutcome.kind === 'ok') {
-        const num = reportOutcome.issueNumber ? `#${reportOutcome.issueNumber}` : 'Issue';
-        const link = reportOutcome.issueUrl
-          ? `<a href="${esc(reportOutcome.issueUrl)}" target="_blank" rel="noopener noreferrer">查看 GitHub ${esc(num)} ↗</a>`
-          : esc(num);
-        resultEl.innerHTML = `已成功上报至 GitHub！${link}`;
+        if (typeof import.meta.env !== 'undefined' && import.meta.env.DEV && reportOutcome.mode === 'local') {
+          const pathText = reportOutcome.savedDir || reportOutcome.markdownPath || '.reports/';
+          const imgHint = reportOutcome.imageCount > 0 ? `（含 ${reportOutcome.imageCount} 张附图）` : '';
+          resultEl.replaceChildren();
+          const line = document.createElement('div');
+          line.innerHTML = `本地开发上报已保存至 <code>${esc(pathText)}</code>${imgHint}`;
+          resultEl.append(line);
+          if (reportOutcome.markdown || reportOutcome.prefillIssueUrl) {
+            const act = document.createElement('div');
+            act.className = 'report-result-actions';
+            if (reportOutcome.markdown) {
+              const copyBtn = document.createElement('button');
+              copyBtn.type = 'button';
+              copyBtn.className = 'report-result-btn';
+              copyBtn.textContent = '复制 Markdown';
+              copyBtn.onclick = () => copyText(reportOutcome.markdown, copyBtn);
+              act.append(copyBtn);
+            }
+            if (reportOutcome.prefillIssueUrl) {
+              const prefill = document.createElement('a');
+              prefill.href = reportOutcome.prefillIssueUrl;
+              prefill.target = '_blank';
+              prefill.rel = 'noopener noreferrer';
+              prefill.textContent = '预填 GitHub Issue ↗';
+              act.append(prefill);
+            }
+            resultEl.append(act);
+          }
+        } else {
+          const num = reportOutcome.issueNumber ? `#${reportOutcome.issueNumber}` : 'Issue';
+          const link = reportOutcome.issueUrl
+            ? `<a href="${esc(reportOutcome.issueUrl)}" target="_blank" rel="noopener noreferrer">查看 GitHub ${esc(num)} ↗</a>`
+            : esc(num);
+          resultEl.innerHTML = `已成功上报至 GitHub！${link}`;
+        }
       } else {
         resultEl.textContent = reportOutcome.text;
       }
+      resultEl.scrollIntoView?.({block: 'nearest'});
     }
 
     async function syncReportPreview() {

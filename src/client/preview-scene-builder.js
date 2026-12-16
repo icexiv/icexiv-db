@@ -5,7 +5,10 @@ import {
   isBowTag,
   isMonkGloveSub,
   isScenePropSubTag,
+  parseSklbParentSkeletons,
+  readPapRecordNames,
   resolveActorPose,
+  resolveCharaPltRedirect,
   resolveWeaponAttachment,
   resolveWeaponMotion,
   resolveWeaponStyle,
@@ -71,32 +74,104 @@ export function charaModelPath(mc) {
     : `chara/monster/m${ms}/obj/body/b${bs}/model/m${ms}b${bs}.mdl`;
 }
 
-const mountPapCache = new WeakMap();
-export async function resolveMountAnimation(source, mc, {signal, kind = 'mount'} = {}) {
+function charaAnimCandidates(kind, isDemihuman) {
+  if (kind === 'mount') return ['mount.pap'];
+  if (kind === 'companion') return ['monster.pap'];
+  if (kind === 'ornament') return ['ornament.pap'];
+  if (kind === 'npc') {
+    return isDemihuman ? ['idle.pap', 'demihuman.pap'] : ['monster.pap', 'mount.pap'];
+  }
+  return ['mount.pap'];
+}
+
+function charaPapPath(mcKind, modelId, bodyId, style, papName) {
+  const isDemihuman = mcKind === 2;
+  const charaKind = isDemihuman ? 'demihuman' : 'monster';
+  const id = (isDemihuman ? 'd' : 'm') + String(modelId).padStart(4, '0');
+  return `chara/${charaKind}/${id}/animation/a${String(bodyId || 1).padStart(4, '0')}/${style}/resident/${papName}`;
+}
+
+function charaSklbPath(mcKind, modelId) {
+  const isDemihuman = mcKind === 2;
+  const charaKind = isDemihuman ? 'demihuman' : 'monster';
+  const id = (isDemihuman ? 'd' : 'm') + String(modelId).padStart(4, '0');
+  return `chara/${charaKind}/${id}/skeleton/base/b0001/skl_${id}b0001.sklb`;
+}
+
+async function isPlayablePap(source, papPath, signal) {
+  if (!(await source.exists(papPath, {signal}))) return false;
+  if (!source.read) return true;
+  const names = await readPapRecordNames(source, papPath, {signal});
+  return Boolean(names && names.size > 0);
+}
+
+const charaPapCache = new WeakMap();
+export async function resolveCharaAnimation(source, mc, {signal, kind = 'mount'} = {}) {
   if (!source?.exists || !Array.isArray(mc)) return null;
   const [t, m, b] = mc;
-  const charaKind = t === 2 ? 'demihuman' : 'monster';
-  const id = (t === 2 ? 'd' : 'm') + String(m).padStart(4, '0');
+  if (!m) return null;
+  const isDemihuman = t === 2;
+  const charaKind = isDemihuman ? 'demihuman' : 'monster';
+  const id = (isDemihuman ? 'd' : 'm') + String(m).padStart(4, '0');
   const key = `${charaKind}/${id}/${b}/${kind}`;
-  let perSource = mountPapCache.get(source);
+  let perSource = charaPapCache.get(source);
   if (!perSource) {
     perSource = new Map();
-    mountPapCache.set(source, perSource);
+    charaPapCache.set(source, perSource);
   }
   if (perSource.has(key)) return perSource.get(key);
+
   const bodies = [...new Set([b || 1, 1])];
-  const papName = kind === 'companion' ? 'monster.pap' : 'mount.pap';
-  for (const body of bodies) {
-    const pap = `chara/${charaKind}/${id}/animation/a${String(body).padStart(4, '0')}/bt_common/resident/${papName}`;
-    if (await source.exists(pap, {signal})) {
-      const anim = {pap, record: 'auto'};
-      perSource.set(key, anim);
-      return anim;
+  const candidates = charaAnimCandidates(kind, isDemihuman);
+
+  const accept = pap => {
+    const anim = {pap, record: 'auto'};
+    perSource.set(key, anim);
+    return anim;
+  };
+
+  // 1. Direct resident PAP candidates on the model itself.
+  for (const papName of candidates) {
+    for (const body of bodies) {
+      const pap = charaPapPath(t, m, body, 'bt_common', papName);
+      if (await isPlayablePap(source, pap, signal)) return accept(pap);
     }
   }
+
+  // 2. Parent skeleton fallback from the model's .sklb header (e.g. m0494->m0405, d1032->d1029).
+  if (source.read) {
+    const sklbPath = charaSklbPath(t, m);
+    if (await source.exists(sklbPath, {signal})) {
+      try {
+        const sklbBytes = await source.read(sklbPath, {signal});
+        for (const parent of parseSklbParentSkeletons(sklbBytes)) {
+          if (parent.kind === t && parent.id === m) continue;
+          for (const papName of candidates) {
+            const pap = charaPapPath(parent.kind, parent.id, 1, 'bt_common', papName);
+            if (await isPlayablePap(source, pap, signal)) return accept(pap);
+          }
+        }
+      } catch {}
+    }
+
+    // 3. paploadtable.plt redirect fallback (handles style redirects such as d1087 -> bt_swd_emp).
+    for (const papName of candidates) {
+      const stem = papName.replace(/\.pap$/i, '');
+      const rel = `resident/${stem}`;
+      for (const body of bodies) {
+        const redir = await resolveCharaPltRedirect(source, t, m, 'bt_common', rel, body, {signal});
+        if (!redir) continue;
+        const pap = charaPapPath(redir.kind, redir.id, redir.aid, redir.style, papName);
+        if (await isPlayablePap(source, pap, signal)) return accept(pap);
+      }
+    }
+  }
+
   perSource.set(key, null);
   return null;
 }
+
+export const resolveMountAnimation = resolveCharaAnimation;
 
 export function subPartLabels(spec) {
   if (spec.kind === 'weapon' && spec.modelSub) return ['主件', '副件'];
@@ -197,6 +272,12 @@ export async function loadEmoteProgram(source, spec, {signal} = {}) {
   return meta;
 }
 
+function isValidNpcWeapon(weapon) {
+  if (!weapon?.modelMain) return false;
+  const {w} = unpackWeaponModel(weapon.modelMain);
+  return w > 0 && w !== 65535;
+}
+
 export function describeCapabilities(spec, {actors = {}, mountMeta = null, stains = {}} = {}) {
   if (spec.kind === 'npc') {
     const humanoid = spec.npcKind === 'humanoid';
@@ -209,7 +290,7 @@ export function describeCapabilities(spec, {actors = {}, mountMeta = null, stain
       subLabels: null,
       dyeChannels: 0,
       customizeKind: null,
-      hasWeapons: humanoid && Boolean(spec.mainHand || spec.offHand),
+      hasWeapons: humanoid && (isValidNpcWeapon(spec.mainHand) || isValidNpcWeapon(spec.offHand)),
     };
   }
   const canUseActor = usesActor(spec.kind);
@@ -373,7 +454,7 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
         isDemihuman: t === 2,
       },
     };
-    const animation = await resolveMountAnimation(source, mc, {signal, kind: 'companion'});
+    const animation = await resolveCharaAnimation(source, mc, {signal, kind: 'npc'});
     if (animation) entity.asset = {...entity.asset, animation};
     return {scene: {entities: [entity]}, recommendedPreset: 'full'};
   }
@@ -516,7 +597,7 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
   if (showWeapons && (spec.mainHand || spec.offHand)) {
     const clade = baseActor.sklb.split('/')[2];
     const attachWeapon = async (weapon, id, label, slotIndex) => {
-      if (!weapon?.modelMain) return;
+      if (!isValidNpcWeapon(weapon)) return;
       const mdl = weaponMdlPath(weapon.modelMain);
       if (source?.exists && !(await source.exists(mdl, {signal}))) {
         const {w} = unpackWeaponModel(weapon.modelMain);
@@ -615,10 +696,10 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
 
     const entity = buildStandaloneEntity(spec, stainIds, subIndex);
     if (!entity) throw Error(`不支持的预览类型：${spec.kind}`);
-    if (spec.kind === 'mount' || spec.kind === 'companion') {
+    if (spec.kind === 'mount' || spec.kind === 'companion' || spec.kind === 'ornament') {
       const forms = spec.forms ?? [{target: spec.target, modelChara: spec.modelChara}];
       const mc = forms[subIndex]?.modelChara ?? spec.modelChara;
-      const animation = await resolveMountAnimation(source, mc, {signal, kind: spec.kind});
+      const animation = await resolveCharaAnimation(source, mc, {signal, kind: spec.kind});
       if (animation) entity.asset = {...entity.asset, animation};
     }
     return {scene: {entities: [entity]}, recommendedPreset: 'full'};
@@ -839,7 +920,7 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
     const mountEntity = buildStandaloneEntity(spec, stainIds, subIndex);
     const forms = spec.forms ?? [{target: spec.target, modelChara: spec.modelChara}];
     const mc = forms[subIndex]?.modelChara ?? spec.modelChara;
-    const animation = await resolveMountAnimation(source, mc, {signal});
+    const animation = await resolveCharaAnimation(source, mc, {signal, kind: 'mount'});
     if (animation) mountEntity.asset = {...mountEntity.asset, animation};
     const baseScene = {entities: [mountEntity]};
     return {

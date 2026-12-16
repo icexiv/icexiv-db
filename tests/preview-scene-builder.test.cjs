@@ -588,3 +588,188 @@ test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bo
   assert.equal(crpWork.scene.entities[0].asset.record, 'cblm_id0_m_2lp');
   assert.equal(crpWork.scene.attachments[1].anchor, 'n_root');
 });
+
+test('non-human NPC and ornament previews resolve idle/demihuman/monster/mount/ornament PAPs with SKLB parent & PLT fallbacks and filter w65535', async () => {
+  const {buildPreviewScene, describeCapabilities} = await import('../src/client/preview-scene-builder.js');
+
+  const buildPap = names => {
+    const infoOffset = 26;
+    const buf = new ArrayBuffer(Math.max(32, infoOffset + names.length * 40));
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    bytes.set([0x70, 0x61, 0x70, 0x20], 0);
+    view.setUint16(8, names.length, true);
+    view.setUint32(14, infoOffset, true);
+    names.forEach((n, i) => bytes.set(new TextEncoder().encode(n), infoOffset + i * 40));
+    return bytes;
+  };
+
+  const buildSklb1300 = (id, kind, parentId, parentKind) => {
+    const buf = new ArrayBuffer(48);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    bytes.fill(0xff);
+    bytes.set([0x62, 0x6c, 0x6b, 0x73, 0x30, 0x30, 0x33, 0x31], 0); // blks0031
+    view.setUint16(20, id, true);
+    view.setUint16(22, kind, true);
+    if (parentId != null) {
+      view.setUint16(24, parentId, true);
+      view.setUint16(26, parentKind, true);
+    }
+    return bytes;
+  };
+
+  // Minimal PLT redirecting d1087 (kind=2, id=1087) bt_common/resident/idle -> d1087 bt_swd_emp
+  const buildPltD1087 = () => {
+    const entryCount = 1;
+    const skelCount = 1;
+    const skelStart = 16 + entryCount * 12;
+    const redirStart = skelStart + skelCount * 0xa8;
+    const styleOff = redirStart + 4 * 8;
+    const styles = new TextEncoder().encode('bt_common\0bt_swd_emp\0');
+    const papOff = styleOff + styles.length;
+    const paps = new TextEncoder().encode('resident/idle\0');
+    const bytes = new Uint8Array(papOff + paps.length);
+    const view = new DataView(bytes.buffer);
+    view.setUint16(0, entryCount, true);
+    view.setUint16(2, skelCount, true);
+    view.setUint32(8, styleOff, true);
+    view.setUint32(12, papOff, true);
+    view.setUint32(16 + 4, 0, true);
+    view.setUint32(16 + 8, 0, true);
+    view.setUint32(skelStart, ((2 << 16) | 1087) >>> 0, true);
+    view.setUint16(skelStart + 4, 1, true);
+    view.setUint16(skelStart + 6, 0, true);
+    view.setUint32(skelStart + 8, 1, true);
+    view.setUint32(redirStart, ((2 << 16) | 1087) >>> 0, true);
+    view.setUint16(redirStart + 4, 1, true);
+    view.setUint16(redirStart + 6, 10, true); // "bt_swd_emp"
+    bytes.set(styles, styleOff);
+    bytes.set(paps, papOff);
+    return bytes;
+  };
+
+  const files = new Map([
+    // Demihuman d1013 (邮差莫古力): idle.pap preferred over demihuman.pap
+    ['chara/demihuman/d1013/obj/equipment/e0001/model/d1013e0001_top.mdl', new Uint8Array([1])],
+    ['chara/demihuman/d1013/animation/a0001/bt_common/resident/idle.pap', buildPap(['cbnm_id0'])],
+    ['chara/demihuman/d1013/animation/a0001/bt_common/resident/demihuman.pap', buildPap(['cbnm_trn_l_lp'])],
+    // Demihuman d1025: 0-record idle.pap stub skipped -> falls back to demihuman.pap
+    ['chara/demihuman/d1025/obj/equipment/e0001/model/d1025e0001_top.mdl', new Uint8Array([1])],
+    ['chara/demihuman/d1025/animation/a0001/bt_common/resident/idle.pap', buildPap([])],
+    ['chara/demihuman/d1025/animation/a0001/bt_common/resident/demihuman.pap', buildPap(['cbbm_id0'])],
+    // Monster m0575: 0-record monster.pap stub skipped -> falls back to mount.pap
+    ['chara/monster/m0575/obj/body/b0001/model/m0575b0001.mdl', new Uint8Array([1])],
+    ['chara/monster/m0575/animation/a0001/bt_common/resident/monster.pap', buildPap([])],
+    ['chara/monster/m0575/animation/a0001/bt_common/resident/mount.pap', buildPap(['cbnm_id0'])],
+    // Monster m0494: SKLB parent -> m0405 monster.pap
+    ['chara/monster/m0494/obj/body/b0002/model/m0494b0002.mdl', new Uint8Array([1])],
+    ['chara/monster/m0494/skeleton/base/b0001/skl_m0494b0001.sklb', buildSklb1300(494, 1, 405, 1)],
+    ['chara/monster/m0405/animation/a0001/bt_common/resident/monster.pap', buildPap(['cbnm_id0'])],
+    // Demihuman d1087: PLT redirect -> bt_swd_emp/resident/idle.pap
+    ['chara/demihuman/d1087/obj/equipment/e0001/model/d1087e0001_top.mdl', new Uint8Array([1])],
+    ['chara/demihuman/d1087/skeleton/base/b0001/skl_d1087b0001.sklb', buildSklb1300(1087, 2, null, null)],
+    ['chara/xls/animation/paploadtable.plt', buildPltD1087()],
+    ['chara/demihuman/d1087/animation/a0001/bt_swd_emp/resident/idle.pap', buildPap(['cbbm_id0'])],
+    // Ornament m6007: ornament.pap
+    ['chara/monster/m6007/animation/a0001/bt_common/resident/ornament.pap', buildPap(['cblm_id0'])],
+  ]);
+
+  const source = {
+    exists: async p => files.has(p),
+    read: async p => {
+      if (!files.has(p)) throw new DOMException(p, 'NotFoundError');
+      return files.get(p);
+    },
+  };
+
+  const moogle = await buildPreviewScene(
+    {kind: 'npc', npcKind: 'chara', npcId: 1000063, name: '邮差莫古力', modelChara: [2, 1013, 1, 1]},
+    {mode: 'standalone'},
+    {source},
+  );
+  assert.deepEqual(moogle.scene.entities[0].asset.animation, {
+    pap: 'chara/demihuman/d1013/animation/a0001/bt_common/resident/idle.pap',
+    record: 'auto',
+  });
+
+  const d1025 = await buildPreviewScene(
+    {kind: 'npc', npcKind: 'chara', npcId: 1011955, name: '泽菲兰', modelChara: [2, 1025, 1, 1]},
+    {mode: 'standalone'},
+    {source},
+  );
+  assert.deepEqual(d1025.scene.entities[0].asset.animation, {
+    pap: 'chara/demihuman/d1025/animation/a0001/bt_common/resident/demihuman.pap',
+    record: 'auto',
+  });
+
+  const m0575 = await buildPreviewScene(
+    {kind: 'npc', npcKind: 'chara', npcId: 1045543, name: '自動人形', modelChara: [3, 575, 1, 1]},
+    {mode: 'standalone'},
+    {source},
+  );
+  assert.deepEqual(m0575.scene.entities[0].asset.animation, {
+    pap: 'chara/monster/m0575/animation/a0001/bt_common/resident/mount.pap',
+    record: 'auto',
+  });
+
+  const namazu = await buildPreviewScene(
+    {kind: 'npc', npcKind: 'chara', npcId: 1021491, name: '软弱的鲶鱼精', modelChara: [3, 494, 2, 1]},
+    {mode: 'standalone'},
+    {source},
+  );
+  assert.deepEqual(namazu.scene.entities[0].asset.animation, {
+    pap: 'chara/monster/m0405/animation/a0001/bt_common/resident/monster.pap',
+    record: 'auto',
+  });
+
+  const d1087 = await buildPreviewScene(
+    {kind: 'npc', npcKind: 'chara', npcId: 1030000, name: '加特勒', modelChara: [2, 1087, 1, 1]},
+    {mode: 'standalone'},
+    {source},
+  );
+  assert.deepEqual(d1087.scene.entities[0].asset.animation, {
+    pap: 'chara/demihuman/d1087/animation/a0001/bt_swd_emp/resident/idle.pap',
+    record: 'auto',
+  });
+
+  const ornament = await buildPreviewScene(
+    {kind: 'ornament', itemId: 30001, target: 1, modelChara: [3, 6007, 1, 1]},
+    {mode: 'standalone', subIndex: 0},
+    {source},
+  );
+  assert.deepEqual(ornament.scene.entities[0].asset.animation, {
+    pap: 'chara/monster/m6007/animation/a0001/bt_common/resident/ornament.pap',
+    record: 'auto',
+  });
+
+  // Humanoid NPC with w65535 sentinel weapon should NOT report missing w65535 or claim hasWeapons
+  const baseCust = [2, 1, 1, 50, 3, 3, 105, 0, 82, 53, 43, 0, 1, 0, 0, 0, 0, 0, 0, 0, 39, 25, 0, 50, 0, 0];
+  const actors = {
+    '2-1': {sklb: 'chara/human/c0601/skeleton/base/b0001/skl_c0601b0001.sklb', customize: baseCust, equipment: []},
+  };
+  const sentinelNpc = {
+    kind: 'npc',
+    npcKind: 'humanoid',
+    npcId: 1000125,
+    name: '哨兵测试 NPC',
+    customize: baseCust,
+    scale: 1,
+    bodyType: 1,
+    equipment: [],
+    mainHand: {modelMain: String(65535 | (1 << 16)), stainIds: [0, 0]},
+  };
+  assert.equal(describeCapabilities(sentinelNpc, {actors}).hasWeapons, false);
+  const sentinelBuilt = await buildPreviewScene(
+    sentinelNpc,
+    {mode: 'actor', extraOn: true},
+    {
+      actors,
+      source: {
+        exists: async p => p === 'chara/human/c0601/obj/face/f0003/model/c0601f0003_fac.mdl'
+          || p === 'chara/human/c0601/obj/hair/h0105/model/c0601h0105_hir.mdl',
+      },
+    },
+  );
+  assert.equal(sentinelBuilt.notice, undefined);
+});

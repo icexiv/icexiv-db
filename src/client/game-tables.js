@@ -196,7 +196,76 @@ export function parsePapLoadTable(bytes) {
     return {clade: `c${pad4(tsid)}`, style: tstyle || style, redirected: true};
   }
 
-  return {entryCount, skelCount, resolve};
+  function resolveChara(mcKind, modelId, style, animRelPath, aid = 1) {
+    const skelId = Number(modelId);
+    if (!Number.isFinite(skelId) || skelId <= 0) return null;
+    const rel = String(animRelPath ?? '').replace(/\.pap$/i, '');
+    let idx = entryIndex.get(`${style}\0${rel}`);
+    if (idx === undefined) {
+      const slash = rel.indexOf('/');
+      if (slash > 0) idx = entryIndex.get(`${style}\0${rel.slice(0, slash)}/*`);
+    }
+    if (idx === undefined) return null;
+
+    const pltKind = mcKind === 2 ? 2 : 1;
+    const skelKey = `${((pltKind << 16) | (skelId & 0xffff)) >>> 0}:${aid}`;
+    const rec = skels.get(skelKey);
+    if (!rec) return null;
+
+    const blk = idx >>> 2;
+    const sub = idx & 3;
+    const w32 = blk >>> 5;
+    const bit32 = blk & 31;
+    if (w32 >= rec.bitmap.length || ((rec.bitmap[w32] >>> bit32) & 1) === 0) return null;
+
+    let rank = 0;
+    for (let w = 0; w < w32; w++) rank += popcnt32(rec.bitmap[w]);
+    if (bit32 > 0) rank += popcnt32(rec.bitmap[w32] & (0xffffffff >>> (32 - bit32)));
+    const slot = ((rec.baseBlk + rank) << 2) + sub;
+    const roff = redirStart + slot * 8;
+    if (roff + 8 > bytes.byteLength) return null;
+    const tkey = view.getUint32(roff, true);
+    const taid = view.getUint16(roff + 4, true) || aid;
+    const tsoff = view.getUint16(roff + 6, true);
+    const tkind = tkey >>> 16;
+    const tsid = tkey & 0xffff;
+    const targetKind = tkind === 2 ? 2 : tkind === 1 ? 3 : 0;
+    if (!targetKind || !tsid) return null;
+    const tstyle = readCString(bytes, styleStringsOffset + tsoff);
+    return {kind: targetKind, id: tsid, aid: taid || 1, style: tstyle || style};
+  }
+
+  return {entryCount, skelCount, resolve, resolveChara};
+}
+
+export function parseSklbParentSkeletons(bytes) {
+  if (!bytes || bytes.byteLength < 8) return [];
+  if (bytes[0] !== 0x62 || bytes[1] !== 0x6c || bytes[2] !== 0x6b || bytes[3] !== 0x73) {
+    return [];
+  }
+  const ver = String.fromCharCode(bytes[4], bytes[5], bytes[6], bytes[7]);
+  let parentsOffset = -1;
+  if (ver === '0031' && bytes.byteLength >= 40) parentsOffset = 24;
+  else if (ver === '0021' && bytes.byteLength >= 32) parentsOffset = 16;
+  else return [];
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const parents = [];
+  const seen = new Set();
+  for (let i = 0; i < 4; i++) {
+    const off = parentsOffset + i * 4;
+    const id = view.getUint16(off, true);
+    const skelType = view.getUint16(off + 2, true);
+    if (id === 0 || id === 0xffff || skelType === 0xffff) continue;
+    const kind = skelType === 1 ? 3 : skelType === 2 ? 2 : 0;
+    if (!kind) continue;
+    const key = `${kind}:${id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      parents.push({kind, id});
+    }
+  }
+  return parents;
 }
 
 export function parsePapRecordNames(bytes) {
@@ -292,6 +361,12 @@ async function loadPapLoadTable(source, signal) {
     pltCache.set(source, promise);
   }
   return promise;
+}
+
+export async function resolveCharaPltRedirect(source, mcKind, modelId, style, animRelPath, aid = 1, {signal} = {}) {
+  const plt = await loadPapLoadTable(source, signal);
+  if (!plt) return null;
+  return plt.resolveChara(mcKind, modelId, style, animRelPath, aid);
 }
 
 export async function readPapRecordNames(source, papPath, {signal} = {}) {

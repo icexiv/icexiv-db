@@ -3,6 +3,7 @@ import { defineConfig } from 'astro/config';
 import { execFileSync } from 'node:child_process';
 import { cpSync, createReadStream, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { devReportMiddleware } from './scripts/dev-report.mjs';
 import { watchSiteInputs } from './scripts/watch-site.mjs';
 
 const targets = new Set(['local', 'domestic']);
@@ -58,6 +59,7 @@ export default defineConfig({
   },
   integrations: [
     watchSiteInputs(),
+    devReportMiddleware(),
     {
       name: 'self-contained-ssr-build',
       hooks: {

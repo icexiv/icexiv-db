@@ -24,6 +24,8 @@ bun run dev
 
 使用本地游戏资产 CDN 时，另开 `just serve-cdn` 并以 `GAME_ASSETS_SOURCE=local bun run dev` 启动。
 
+`bun run dev` 内置仅在开发服务器生效的 `/_report/renderer` 中间件（不会打包进生产构建）：若本机已启动 `just issue-reporter --dry-run`（或配置 `DEV_REPORT_UPSTREAM`）会自动转发；否则默认将上报诊断 JSON、Markdown 与附图保存到 `.reports/<id>/`（已 gitignore），并在弹窗提供一键复制 Markdown 与预填 GitHub Issue 链接。需要直连 GitHub 创建 Issue 时可显式设置 `DEV_REPORT_MODE=github`（自动读取 `GITHUB_TOKEN` 或 `gh auth token`）。
+
 ## 目录结构
 
 | 路径 | 说明 |

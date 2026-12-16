@@ -162,6 +162,12 @@ struct EstConsumer {
 enum Work {
     Raw(String),
     Embedded { path: String, bytes: Vec<u8> },
+    CharaAnim {
+        kind: u32,
+        model: u32,
+        body: u32,
+        candidates: Vec<&'static str>,
+    },
     Sgb(String),
     Mdl {
         path: String,
@@ -184,6 +190,12 @@ impl Work {
         match self {
             Work::Raw(p) => format!("raw   {p}"),
             Work::Embedded { path, .. } => format!("json  {path}"),
+            Work::CharaAnim {
+                kind, model, body, ..
+            } => {
+                let pfx = if *kind == 2 { 'd' } else { 'm' };
+                format!("anim  {pfx}{model:04} a{:04}", (*body).max(1))
+            }
             Work::Sgb(p) => format!("sgb   {p}"),
             Work::Mdl { path, .. } => format!("mdl   {path}"),
             Work::MtrlCandidates(cands) => {
@@ -198,11 +210,176 @@ impl Work {
     }
 }
 
+struct PltTable {
+    bytes: Vec<u8>,
+    style_strings_offset: usize,
+    redir_start: usize,
+    entry_index: HashMap<(String, String), usize>,
+    skels: HashMap<(u32, u16), (u16, [u32; 40])>,
+}
+
+impl PltTable {
+    fn parse(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.len() < 16 {
+            return None;
+        }
+        let entry_count = u16::from_le_bytes([bytes[0], bytes[1]]) as usize;
+        let skel_count = u16::from_le_bytes([bytes[2], bytes[3]]) as usize;
+        let style_strings_offset =
+            u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize;
+        let pap_strings_offset =
+            u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) as usize;
+        let skel_start = 16usize.checked_add(entry_count.checked_mul(12)?)?;
+        let redir_start = skel_start.checked_add(skel_count.checked_mul(0xa8)?)?;
+        if bytes.len() < redir_start
+            || style_strings_offset > bytes.len()
+            || pap_strings_offset > bytes.len()
+        {
+            return None;
+        }
+
+        let read_cstr = |start: usize| -> String {
+            if start >= bytes.len() {
+                return String::new();
+            }
+            let end = bytes[start..]
+                .iter()
+                .position(|&b| b == 0)
+                .map(|p| start + p)
+                .unwrap_or(bytes.len());
+            String::from_utf8_lossy(&bytes[start..end]).into_owned()
+        };
+
+        let mut entry_index = HashMap::with_capacity(entry_count);
+        for i in 0..entry_count {
+            let off = 16 + i * 12;
+            let soff =
+                u32::from_le_bytes([bytes[off + 4], bytes[off + 5], bytes[off + 6], bytes[off + 7]])
+                    as usize;
+            let poff = u32::from_le_bytes([
+                bytes[off + 8],
+                bytes[off + 9],
+                bytes[off + 10],
+                bytes[off + 11],
+            ]) as usize;
+            let style = read_cstr(style_strings_offset.saturating_add(soff));
+            let pap = read_cstr(pap_strings_offset.saturating_add(poff));
+            entry_index.insert((style, pap), i);
+        }
+
+        let mut skels = HashMap::with_capacity(skel_count);
+        for idx in 0..skel_count {
+            let off = skel_start + idx * 0xa8;
+            let key = u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]]);
+            let aid = u16::from_le_bytes([bytes[off + 4], bytes[off + 5]]);
+            let base_blk = u16::from_le_bytes([bytes[off + 6], bytes[off + 7]]);
+            let mut bitmap = [0u32; 40];
+            for (w, slot) in bitmap.iter_mut().enumerate() {
+                let b_off = off + 8 + w * 4;
+                *slot = u32::from_le_bytes([
+                    bytes[b_off],
+                    bytes[b_off + 1],
+                    bytes[b_off + 2],
+                    bytes[b_off + 3],
+                ]);
+            }
+            skels.insert((key, aid), (base_blk, bitmap));
+        }
+
+        Some(Self {
+            bytes,
+            style_strings_offset,
+            redir_start,
+            entry_index,
+            skels,
+        })
+    }
+
+    fn resolve_chara(
+        &self,
+        mc_kind: u32,
+        model: u32,
+        style: &str,
+        rel_no_ext: &str,
+        aid: u16,
+    ) -> Option<(u32, u32, u16, String)> {
+        let plt_kind = if mc_kind == 2 { 2u32 } else { 1u32 };
+        let idx = self
+            .entry_index
+            .get(&(style.to_owned(), rel_no_ext.to_owned()))
+            .copied()
+            .or_else(|| {
+                let (dir, _) = rel_no_ext.split_once('/')?;
+                self.entry_index
+                    .get(&(style.to_owned(), format!("{dir}/*")))
+                    .copied()
+            })?;
+
+        let skel_key = (plt_kind << 16) | (model & 0xffff);
+        let (base_blk, bitmap) = self.skels.get(&(skel_key, aid))?;
+        let blk = idx >> 2;
+        let sub = idx & 3;
+        let w32 = blk >> 5;
+        let bit32 = blk & 31;
+        if w32 >= bitmap.len() || ((bitmap[w32] >> bit32) & 1) == 0 {
+            return None;
+        }
+        let mut rank = 0usize;
+        for word in &bitmap[..w32] {
+            rank += word.count_ones() as usize;
+        }
+        if bit32 > 0 {
+            rank += (bitmap[w32] & ((1u32 << bit32) - 1)).count_ones() as usize;
+        }
+        let slot = ((usize::from(*base_blk) + rank) << 2) + sub;
+        let roff = self.redir_start.checked_add(slot.checked_mul(8)?)?;
+        if roff + 8 > self.bytes.len() {
+            return None;
+        }
+        let tkey = u32::from_le_bytes([
+            self.bytes[roff],
+            self.bytes[roff + 1],
+            self.bytes[roff + 2],
+            self.bytes[roff + 3],
+        ]);
+        let taid = u16::from_le_bytes([self.bytes[roff + 4], self.bytes[roff + 5]]);
+        let tsoff = u16::from_le_bytes([self.bytes[roff + 6], self.bytes[roff + 7]]) as usize;
+        let tkind = tkey >> 16;
+        let tid = tkey & 0xffff;
+        let target_mc_kind = match tkind {
+            1 => 3,
+            2 => 2,
+            _ => return None,
+        };
+        if tid == 0 {
+            return None;
+        }
+        let start = self.style_strings_offset.saturating_add(tsoff);
+        let tstyle = if start < self.bytes.len() {
+            let end = self.bytes[start..]
+                .iter()
+                .position(|&b| b == 0)
+                .map(|p| start + p)
+                .unwrap_or(self.bytes.len());
+            String::from_utf8_lossy(&self.bytes[start..end]).into_owned()
+        } else {
+            String::new()
+        };
+        let resolved_style = if tstyle.is_empty() {
+            style.to_owned()
+        } else {
+            tstyle
+        };
+        Some((target_mc_kind, tid, taid.max(1), resolved_style))
+    }
+}
+
 struct CrawlState {
     sqpack: SharedSqPack,
     assets_dir: PathBuf,
     extracted: Mutex<BTreeMap<String, String>>,
     mdl_materials: Mutex<HashMap<String, Vec<String>>>,
+    plt_table: tokio::sync::OnceCell<Option<Arc<PltTable>>>,
     blobs_written: AtomicUsize,
 }
 
@@ -239,6 +416,18 @@ impl CrawlState {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(path)
+    }
+
+    async fn load_plt(&self) -> Result<Option<Arc<PltTable>>> {
+        let cell = self
+            .plt_table
+            .get_or_try_init(|| async {
+                let bytes = read_optional(&self.sqpack, "chara/xls/animation/paploadtable.plt")
+                    .await?;
+                Ok::<_, anyhow::Error>(bytes.and_then(PltTable::parse).map(Arc::new))
+            })
+            .await?;
+        Ok(cell.clone())
     }
 }
 
@@ -283,6 +472,7 @@ async fn crawl_and_commit(
         assets_dir: assets_dir.to_path_buf(),
         extracted: Mutex::new(BTreeMap::new()),
         mdl_materials: Mutex::new(HashMap::new()),
+        plt_table: tokio::sync::OnceCell::new(),
         blobs_written: AtomicUsize::new(0),
     });
 
@@ -512,7 +702,7 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
                     forms.iter().map(|f| f.model_chara).collect()
                 };
                 for mc in list {
-                    seed_chara(mc, &mut work, &mut add_imc, Some("mount.pap"));
+                    seed_chara(mc, &mut work, &mut add_imc, &["mount.pap"]);
                 }
             }
             PreviewSpec::Companion { model_chara, forms } => {
@@ -522,7 +712,7 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
                     forms.iter().map(|f| f.model_chara).collect()
                 };
                 for mc in list {
-                    seed_chara(mc, &mut work, &mut add_imc, Some("monster.pap"));
+                    seed_chara(mc, &mut work, &mut add_imc, &["monster.pap"]);
                 }
             }
             PreviewSpec::Ornament { model_chara, forms } => {
@@ -532,7 +722,7 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
                     forms.iter().map(|f| f.model_chara).collect()
                 };
                 for mc in list {
-                    seed_chara(mc, &mut work, &mut add_imc, None);
+                    seed_chara(mc, &mut work, &mut add_imc, &["ornament.pap"]);
                 }
             }
             PreviewSpec::Barding { parts } => {
@@ -853,7 +1043,7 @@ fn seed_weapon(raw: u64, work: &mut Vec<Work>, add_imc: &mut impl FnMut(String, 
     let w = (raw & 0xFFFF) as u16;
     let b = ((raw >> 16) & 0xFFFF) as u16;
     let variant = ((raw >> 32) & 0xFFFF) as u16;
-    if w == 0 {
+    if w == 0 || w == u16::MAX {
         return;
     }
     work.push(Work::Raw(format!(
@@ -881,21 +1071,22 @@ fn seed_chara(
     mc: [u32; 4],
     work: &mut Vec<Work>,
     add_imc: &mut impl FnMut(String, ImcConsumer),
-    animation_pap: Option<&str>,
+    animation_paps: &[&'static str],
 ) {
     let [kind, m, b, v] = mc;
     if m == 0 {
         return;
     }
     let variant = (v as u16).max(1);
+    if !animation_paps.is_empty() {
+        work.push(Work::CharaAnim {
+            kind,
+            model: m,
+            body: b,
+            candidates: animation_paps.to_vec(),
+        });
+    }
     if kind == 2 {
-        if let Some(pap) = animation_pap {
-            for body in [b.max(1), 1] {
-                work.push(Work::Raw(format!(
-                    "chara/demihuman/d{m:04}/animation/a{body:04}/bt_common/resident/{pap}"
-                )));
-            }
-        }
         work.push(Work::Raw(format!(
             "chara/demihuman/d{m:04}/skeleton/base/b0001/skl_d{m:04}b0001.sklb"
         )));
@@ -915,13 +1106,6 @@ fn seed_chara(
             );
         }
     } else {
-        if let Some(pap) = animation_pap {
-            for body in [b.max(1), 1] {
-                work.push(Work::Raw(format!(
-                    "chara/monster/m{m:04}/animation/a{body:04}/bt_common/resident/{pap}"
-                )));
-            }
-        }
         work.push(Work::Raw(format!(
             "chara/monster/m{m:04}/skeleton/base/b0001/skl_m{m:04}b0001.sklb"
         )));
@@ -1098,8 +1282,84 @@ fn seed_npc(
         && (mc[0] == 2 || mc[0] == 3)
         && mc[1] > 0
     {
-        seed_chara(mc, work, add_imc, Some("monster.pap"));
+        let candidates: &[&'static str] = if mc[0] == 2 {
+            &["idle.pap", "demihuman.pap"]
+        } else {
+            &["monster.pap", "mount.pap"]
+        };
+        seed_chara(mc, work, add_imc, candidates);
     }
+}
+
+fn pap_has_records(bytes: &[u8]) -> bool {
+    bytes.len() >= 26
+        && &bytes[..4] == b"pap "
+        && u16::from_le_bytes([bytes[8], bytes[9]]) > 0
+}
+
+fn parse_sklb_parent_skeletons(bytes: &[u8]) -> Vec<(u32, u32)> {
+    if bytes.len() < 8 || &bytes[..4] != b"blks" {
+        return Vec::new();
+    }
+    let parents_offset = match &bytes[4..8] {
+        b"0031" if bytes.len() >= 40 => 24,
+        b"0021" if bytes.len() >= 32 => 16,
+        _ => return Vec::new(),
+    };
+    let mut parents = Vec::new();
+    for i in 0..4 {
+        let off = parents_offset + i * 4;
+        let id = u16::from_le_bytes([bytes[off], bytes[off + 1]]);
+        let skel_type = u16::from_le_bytes([bytes[off + 2], bytes[off + 3]]);
+        if id == 0 || id == u16::MAX || skel_type == u16::MAX {
+            continue;
+        }
+        let mc_kind = match skel_type {
+            1 => 3,
+            2 => 2,
+            _ => continue,
+        };
+        let entry = (mc_kind, u32::from(id));
+        if !parents.contains(&entry) {
+            parents.push(entry);
+        }
+    }
+    parents
+}
+
+fn chara_anim_path(kind: u32, model: u32, aid: u32, style: &str, pap: &str) -> String {
+    let (cat, pfx) = if kind == 2 {
+        ("demihuman", 'd')
+    } else {
+        ("monster", 'm')
+    };
+    format!("chara/{cat}/{pfx}{model:04}/animation/a{aid:04}/{style}/resident/{pap}")
+}
+
+fn chara_sklb_path(kind: u32, model: u32) -> String {
+    let (cat, pfx) = if kind == 2 {
+        ("demihuman", 'd')
+    } else {
+        ("monster", 'm')
+    };
+    format!("chara/{cat}/{pfx}{model:04}/skeleton/base/b0001/skl_{pfx}{model:04}b0001.sklb")
+}
+
+async fn try_store_valid_pap(state: &CrawlState, path: &str) -> Result<bool> {
+    let path = normalize_game_ref(path);
+    if !path.contains('/') {
+        return Ok(false);
+    }
+    if state.already_stored(&path) {
+        return Ok(true);
+    }
+    if let Some(bytes) = read_optional(&state.sqpack, &path).await?
+        && pap_has_records(&bytes)
+    {
+        state.store_asset(&path, bytes).await?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 fn parse_est_table(bytes: &[u8]) -> Result<HashMap<u32, u16>> {
@@ -1158,6 +1418,67 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
             if !state.already_stored(&path) {
                 state.store_asset(&path, bytes).await?;
             }
+            Ok(Vec::new())
+        }
+
+        Work::CharaAnim {
+            kind,
+            model,
+            body,
+            candidates,
+        } => {
+            let primary_aid = body.max(1);
+            let bodies: Vec<u32> = if primary_aid == 1 {
+                vec![1]
+            } else {
+                vec![primary_aid, 1]
+            };
+
+            // 1. Direct resident PAP candidates on the model itself (skipping 0-record stubs).
+            for &pap in &candidates {
+                for &aid in &bodies {
+                    let path = chara_anim_path(kind, model, aid, "bt_common", pap);
+                    if try_store_valid_pap(&state, &path).await? {
+                        return Ok(Vec::new());
+                    }
+                }
+            }
+
+            // 2. Parent skeleton fallback from the model's .sklb header (e.g. m0494->m0405, d1032->d1029).
+            let sklb_path = chara_sklb_path(kind, model);
+            if let Some(sklb_bytes) = read_optional(&state.sqpack, &sklb_path).await? {
+                for (parent_kind, parent_model) in parse_sklb_parent_skeletons(&sklb_bytes) {
+                    if (parent_kind, parent_model) == (kind, model) {
+                        continue;
+                    }
+                    for &pap in &candidates {
+                        let path = chara_anim_path(parent_kind, parent_model, 1, "bt_common", pap);
+                        if try_store_valid_pap(&state, &path).await? {
+                            return Ok(Vec::new());
+                        }
+                    }
+                }
+            }
+
+            // 3. paploadtable.plt redirect fallback (handles style redirects such as d1087 -> bt_swd_emp).
+            if let Some(plt) = state.load_plt().await? {
+                for &pap in &candidates {
+                    let stem = pap.strip_suffix(".pap").unwrap_or(pap);
+                    let rel = format!("resident/{stem}");
+                    for &aid in &bodies {
+                        if let Some((t_kind, t_model, t_aid, t_style)) =
+                            plt.resolve_chara(kind, model, "bt_common", &rel, aid as u16)
+                        {
+                            let path =
+                                chara_anim_path(t_kind, t_model, u32::from(t_aid), &t_style, pap);
+                            if try_store_valid_pap(&state, &path).await? {
+                                return Ok(Vec::new());
+                            }
+                        }
+                    }
+                }
+            }
+
             Ok(Vec::new())
         }
 
@@ -1462,9 +1783,12 @@ mod tests {
             ],
         };
         let work = build_seed_work(&items, &[]);
-        assert!(work.contains(&Work::Raw(
-            "chara/monster/m8324/animation/a0001/bt_common/resident/monster.pap".into()
-        )));
+        assert!(work.contains(&Work::CharaAnim {
+            kind: 3,
+            model: 8324,
+            body: 1,
+            candidates: vec!["monster.pap"],
+        }));
         assert!(work.contains(&Work::Raw(
             "bgcommon/nature/detail/texture/detail_d_array.tex".into()
         )));
@@ -1570,6 +1894,173 @@ mod tests {
             w,
             Work::Imc { path, .. } if path == "chara/demihuman/d1013/obj/equipment/e0001/e0001.imc"
         )));
+        assert!(work.contains(&Work::CharaAnim {
+            kind: 2,
+            model: 1013,
+            body: 1,
+            candidates: vec!["idle.pap", "demihuman.pap"],
+        }));
+    }
+
+    #[test]
+    fn seed_work_covers_ornament_monster_npc_and_skips_w65535_sentinel() {
+        let items = ItemsDoc {
+            items: vec![ItemRecord {
+                id: 30001,
+                icon: None,
+                portrait: None,
+                orchestrion: None,
+                preview: Some(PreviewSpec::Ornament {
+                    model_chara: [3, 6007, 1, 1],
+                    forms: vec![],
+                }),
+            }],
+        };
+        let npcs = vec![
+            NpcRecord {
+                id: 1021491,
+                is_humanoid: false,
+                model_chara: Some([3, 494, 2, 1]),
+                customize: None,
+                equipment: vec![],
+                weapons: vec![],
+            },
+            NpcRecord {
+                id: 1000125,
+                is_humanoid: true,
+                model_chara: Some([1, 0, 1, 1]),
+                customize: None,
+                equipment: vec![],
+                weapons: vec![65535],
+            },
+        ];
+        let work = build_seed_work(&items, &npcs);
+        assert!(work.contains(&Work::CharaAnim {
+            kind: 3,
+            model: 6007,
+            body: 1,
+            candidates: vec!["ornament.pap"],
+        }));
+        assert!(work.contains(&Work::CharaAnim {
+            kind: 3,
+            model: 494,
+            body: 2,
+            candidates: vec!["monster.pap", "mount.pap"],
+        }));
+        assert!(!work.contains(&Work::Raw(
+            "chara/weapon/w65535/skeleton/base/b0001/skl_w65535b0001.sklb".into()
+        )));
+    }
+
+    #[test]
+    fn pap_has_records_rejects_zero_record_stubs_and_accepts_playable_paps() {
+        let mut stub = vec![0u8; 32];
+        stub[0..4].copy_from_slice(b"pap ");
+        stub[8..10].copy_from_slice(&0u16.to_le_bytes());
+        assert!(!pap_has_records(&stub));
+        assert!(!pap_has_records(b"pap "));
+        assert!(!pap_has_records(&vec![0u8; 32]));
+
+        let mut playable = vec![0u8; 66];
+        playable[0..4].copy_from_slice(b"pap ");
+        playable[8..10].copy_from_slice(&1u16.to_le_bytes());
+        assert!(pap_has_records(&playable));
+    }
+
+    #[test]
+    fn parse_sklb_parent_skeletons_handles_v1300_and_v1200_headers() {
+        // V1300: m0494 -> m0405 (parent_id=405, parent_type=1 -> mc_kind=3)
+        let mut v1300 = vec![0xffu8; 48];
+        v1300[0..4].copy_from_slice(b"blks");
+        v1300[4..8].copy_from_slice(b"0031");
+        v1300[20..22].copy_from_slice(&494u16.to_le_bytes());
+        v1300[22..24].copy_from_slice(&1u16.to_le_bytes());
+        v1300[24..26].copy_from_slice(&405u16.to_le_bytes());
+        v1300[26..28].copy_from_slice(&1u16.to_le_bytes());
+        assert_eq!(parse_sklb_parent_skeletons(&v1300), vec![(3, 405)]);
+
+        // V1300: d1032 -> d1029 (parent_id=1029, parent_type=2 -> mc_kind=2)
+        let mut demi = vec![0xffu8; 48];
+        demi[0..4].copy_from_slice(b"blks");
+        demi[4..8].copy_from_slice(b"0031");
+        demi[24..26].copy_from_slice(&1029u16.to_le_bytes());
+        demi[26..28].copy_from_slice(&2u16.to_le_bytes());
+        assert_eq!(parse_sklb_parent_skeletons(&demi), vec![(2, 1029)]);
+
+        // V1200: no parents (all 0xFFFF)
+        let mut v1200 = vec![0xffu8; 46];
+        v1200[0..4].copy_from_slice(b"blks");
+        v1200[4..8].copy_from_slice(b"0021");
+        assert!(parse_sklb_parent_skeletons(&v1200).is_empty());
+    }
+
+    #[test]
+    fn plt_table_resolves_chara_skeleton_and_style_redirects() {
+        // Build minimal PLT with 1 entry ("bt_common", "resident/idle") and 2 skeletons:
+        // - d1032 (kind=2, id=1032) -> d1029 (kind=2, id=1029, style="bt_common")
+        // - d1087 (kind=2, id=1087) -> d1087 (kind=2, id=1087, style="bt_swd_emp")
+        let entry_count = 1u16;
+        let skel_count = 2u16;
+        let skel_start = 16 + usize::from(entry_count) * 12;
+        let redir_start = skel_start + usize::from(skel_count) * 0xa8;
+        let redir_len = 8 * 8; // 2 blocks of 4 slots * 8 bytes
+        let style_strings_offset = redir_start + redir_len;
+        let styles_blob = b"bt_common\0bt_swd_emp\0";
+        let pap_strings_offset = style_strings_offset + styles_blob.len();
+        let paps_blob = b"resident/idle\0";
+
+        let mut bytes = vec![0u8; pap_strings_offset + paps_blob.len()];
+        bytes[0..2].copy_from_slice(&entry_count.to_le_bytes());
+        bytes[2..4].copy_from_slice(&skel_count.to_le_bytes());
+        bytes[8..12].copy_from_slice(&(style_strings_offset as u32).to_le_bytes());
+        bytes[12..16].copy_from_slice(&(pap_strings_offset as u32).to_le_bytes());
+        // Entry 0: soff=0 ("bt_common"), poff=0 ("resident/idle")
+        bytes[16 + 4..16 + 8].copy_from_slice(&0u32.to_le_bytes());
+        bytes[16 + 8..16 + 12].copy_from_slice(&0u32.to_le_bytes());
+
+        // Skel 0: d1032, aid=1, base_blk=0, bitmap bit 0 set
+        let s0 = skel_start;
+        bytes[s0..s0 + 4].copy_from_slice(&((2u32 << 16) | 1032).to_le_bytes());
+        bytes[s0 + 4..s0 + 6].copy_from_slice(&1u16.to_le_bytes());
+        bytes[s0 + 6..s0 + 8].copy_from_slice(&0u16.to_le_bytes());
+        bytes[s0 + 8..s0 + 12].copy_from_slice(&1u32.to_le_bytes());
+
+        // Skel 1: d1087, aid=1, base_blk=1, bitmap bit 0 set
+        let s1 = skel_start + 0xa8;
+        bytes[s1..s1 + 4].copy_from_slice(&((2u32 << 16) | 1087).to_le_bytes());
+        bytes[s1 + 4..s1 + 6].copy_from_slice(&1u16.to_le_bytes());
+        bytes[s1 + 6..s1 + 8].copy_from_slice(&1u16.to_le_bytes());
+        bytes[s1 + 8..s1 + 12].copy_from_slice(&1u32.to_le_bytes());
+
+        // Redir slot 0 (base_blk=0, sub=0) -> d1029, aid=1, soff=0 ("bt_common")
+        let r0 = redir_start;
+        bytes[r0..r0 + 4].copy_from_slice(&((2u32 << 16) | 1029).to_le_bytes());
+        bytes[r0 + 4..r0 + 6].copy_from_slice(&1u16.to_le_bytes());
+        bytes[r0 + 6..r0 + 8].copy_from_slice(&0u16.to_le_bytes());
+
+        // Redir slot 4 (base_blk=1, sub=0) -> d1087, aid=1, soff=10 ("bt_swd_emp")
+        let r1 = redir_start + 4 * 8;
+        bytes[r1..r1 + 4].copy_from_slice(&((2u32 << 16) | 1087).to_le_bytes());
+        bytes[r1 + 4..r1 + 6].copy_from_slice(&1u16.to_le_bytes());
+        bytes[r1 + 6..r1 + 8].copy_from_slice(&10u16.to_le_bytes());
+
+        bytes[style_strings_offset..style_strings_offset + styles_blob.len()]
+            .copy_from_slice(styles_blob);
+        bytes[pap_strings_offset..pap_strings_offset + paps_blob.len()].copy_from_slice(paps_blob);
+
+        let plt = PltTable::parse(bytes).expect("valid PLT");
+        assert_eq!(
+            plt.resolve_chara(2, 1032, "bt_common", "resident/idle", 1),
+            Some((2, 1029, 1, "bt_common".to_owned()))
+        );
+        assert_eq!(
+            plt.resolve_chara(2, 1087, "bt_common", "resident/idle", 1),
+            Some((2, 1087, 1, "bt_swd_emp".to_owned()))
+        );
+        assert_eq!(
+            plt.resolve_chara(2, 1013, "bt_common", "resident/idle", 1),
+            None
+        );
     }
 
     #[test]

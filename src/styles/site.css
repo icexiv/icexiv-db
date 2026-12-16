@@ -183,10 +183,12 @@ html.js .workspace:has(#catalog-page, #npc-catalog-page) > main,
 .workspace:has(#catalog-page .search-form) > main {margin:0}
 html.js .workspace:has(#catalog-page, #npc-catalog-page) > footer,
 .workspace:has(#catalog-page .search-form) > footer {padding-inline:clamp(16px,2vw,24px)}
-/* Zero-flash boot shell for 物品图鉴: shown immediately on Frame 1 under html.js until catalog.js reveals .search-form */
+/* Zero-flash boot shell for 物品图鉴 & NPC 图鉴 */
 .catalog-boot-chrome {display:none}
 html.js #catalog-page:not(:has(.search-form:not([hidden]))) .catalog-boot-chrome {display:block}
 html.js #catalog-page:not(:has(.search-form:not([hidden]))) #catalog {display:none}
+html.js #npc-catalog-page:not(:has(#npc-catalog .catalog-tabs-bar)) .catalog-boot-chrome {display:block}
+html.js #npc-catalog-page:not(:has(#npc-catalog .catalog-tabs-bar)) #npc-catalog {display:none}
 .catalog-boot-chrome .boot-tab {
   flex:none;padding:11px 0;border-bottom:2px solid transparent;color:var(--dim);font-size:.86rem;white-space:nowrap;
 }
@@ -462,14 +464,14 @@ td .item-icon {margin-right:8px}
 #catalog-page .gear-band button {font-size:.78rem;line-height:1.35;padding:3px 9px;border-radius:6px}
 #catalog-page .gear-band input[type=number] {height:30px;font-size:.8rem;padding:0 6px}
 
-#catalog-page .results-toolbar {
+:is(#catalog-page, #npc-catalog-page) .results-toolbar {
   margin:0;padding:8px clamp(16px,2vw,24px);gap:8px;
   border-bottom:1px solid var(--line);background:var(--paper);
 }
 #catalog-page .results-toolbar > button,
-#catalog-page .results-toolbar select {height:28px;padding:0 9px;font-size:.78rem}
+:is(#catalog-page, #npc-catalog-page) .results-toolbar select {height:28px;padding:0 9px;font-size:.78rem}
 #catalog-page .results-toolbar > label {display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:.76rem}
-#catalog-page .catalog-empty-notice {
+:is(#catalog-page, #npc-catalog-page) .catalog-empty-notice {
   margin:0;padding:42px clamp(16px,2vw,24px);text-align:center;color:var(--dim);font-size:.88rem;
 }
 #catalog-page .item-grid {padding:12px clamp(16px,2vw,24px) 16px}
