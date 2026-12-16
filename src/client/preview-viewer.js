@@ -11,6 +11,7 @@ import {
   buildPreviewScene,
   describeCapabilities,
   loadEmoteProgram,
+  preferWearerTransport,
   usesActor,
 } from './preview-scene-builder.js';
 import {
@@ -3088,7 +3089,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         stainIds: [0, 0],
         colorIdx: null,
         extraOn: spec.kind === 'npc',
-        weaponStance: 'drawn',
+        weaponStance: spec.kind === 'npc' ? 'stowed' : 'drawn',
         poseId: spec.kind === 'weapon' ? 'battle_idle' : 'idle',
         standaloneExpanded: true,
       };
@@ -4392,7 +4393,9 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           debugCtx.pendingScene = scene;
           debugCtx.error = null;
           if (!hasRenderedOnce) setLoading('engine');
-          const result = await vp.loadScene(scene, {source, signal: sig});
+          const controls = await vp.loadScene(scene, {source, signal: sig});
+          sig.throwIfAborted();
+          const result = await preferWearerTransport(vp, controls);
           sig.throwIfAborted();
           const tLoaded = performance.now();
           debugCtx.pendingScene = null;

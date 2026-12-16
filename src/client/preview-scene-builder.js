@@ -431,6 +431,60 @@ async function anyExists(source, paths, signal) {
   return false;
 }
 
+async function resolveWeaponPose(source, clade, {drawn, styleInfo, hasSceneSub = false, poseId, signal}) {
+  const poses = drawn ? (styleInfo ? candidateDrawnPoses(styleInfo, {hasSceneSub}) : []) : STOWED_POSES;
+  const wanted = poses.find(p => p.id === poseId) ?? poses[0];
+  const resolve = poseDef => resolveActorPose(source, clade, {
+    style: drawn ? styleInfo.style : 'bt_common',
+    fallbackStyle: drawn ? styleInfo.baseStyle : null,
+    poseDef,
+    includeIntro: false,
+    signal,
+  });
+  let pose = wanted ? await resolve(wanted) : null;
+  if (!pose && wanted !== poses[0]) pose = await resolve(poses[0]);
+  return pose;
+}
+
+function weaponPoseOptions(drawn, pose) {
+  return {
+    drawn,
+    atchState: drawn ? (pose?.atchState ?? 0) : 1,
+    preferredWeaponRecords: drawn ? (pose?.weaponRecords ?? ['cbbw_id0']) : ['cbnw_id0'],
+  };
+}
+
+async function mountWeaponPart(
+  {source, signal, clade, entities, attachments, drawn, preferredWeaponRecords, atchState, itemId, stainIds},
+  {id, modelRaw, slotIndex, partState = atchState},
+) {
+  const [att, motionInfo] = await Promise.all([
+    resolveWeaponAttachment(source, clade, modelRaw, {slotIndex, state: partState, signal}),
+    resolveWeaponMotion(source, modelRaw, {preferredRecords: preferredWeaponRecords, signal}),
+  ]);
+  const isBow = isBowTag(att.tag);
+  if (att.hidden) {
+    return {id, modelRaw, slotIndex, tag: att.tag, isBow, motionInfo, hidden: true};
+  }
+  const motion = motionInfo?.record
+    ? {clip: {pap: motionInfo.pap, record: motionInfo.record}, clock: 'scene'}
+    : undefined;
+  const weaponEntity = buildStandaloneEntity(
+    {kind: 'weapon', itemId, modelMain: modelRaw},
+    stainIds,
+    0,
+    {
+      id,
+      resident: drawn,
+      motion,
+      hiddenAttributes: (!drawn && isBow) ? ['atr_arrow'] : undefined,
+    },
+  );
+  entities.push(weaponEntity);
+  attachments.push({parent: 'wearer', child: id, anchor: att.anchor, offset: att.offset});
+  return {id, modelRaw, slotIndex, tag: att.tag, isBow, motionInfo, hidden: false};
+}
+
 async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
   const transform = scaleMatrix(spec.scale);
 
@@ -593,9 +647,23 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
     }
   }
 
-  const showWeapons = state.extraOn !== false;
-  if (showWeapons && (spec.mainHand || spec.offHand)) {
+  let poseContext;
+  if (state.extraOn !== false && (isValidNpcWeapon(spec.mainHand) || isValidNpcWeapon(spec.offHand))) {
     const clade = baseActor.sklb.split('/')[2];
+    const drawn = state.weaponStance === 'drawn';
+    const hasMain = isValidNpcWeapon(spec.mainHand);
+    const styleInfo = await resolveWeaponStyle(source, {
+      modelMain: hasMain ? spec.mainHand.modelMain : spec.offHand.modelMain,
+      modelSub: hasMain && isValidNpcWeapon(spec.offHand) ? spec.offHand.modelMain : undefined,
+      slot: hasMain ? 1 : 2,
+    }, {signal});
+    // Keep the NPC's original idle clip, including the c0104 child skeleton.
+    const pose = drawn || (state.poseId && state.poseId !== 'idle')
+      ? await resolveWeaponPose(source, clade, {drawn, styleInfo, poseId: state.poseId, signal})
+      : null;
+    if (pose) Object.assign(entities[0].asset, {pap: pose.pap, poseSklb: pose.poseSklb, record: pose.record});
+    const options = weaponPoseOptions(drawn, pose);
+    const weapons = [];
     const attachWeapon = async (weapon, id, label, slotIndex) => {
       if (!isValidNpcWeapon(weapon)) return;
       const mdl = weaponMdlPath(weapon.modelMain);
@@ -605,30 +673,23 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
         return;
       }
       try {
-        const att = await resolveWeaponAttachment(source, clade, weapon.modelMain, {slotIndex, state: 1, signal});
-        if (att.hidden) return;
-        const stainIds = weapon.stainIds ?? [0, 0];
-        const hasDye = Boolean(stainIds[0] || stainIds[1]);
-        const hiddenAttributes = isBowTag(att.tag) ? ['atr_arrow'] : undefined;
-        entities.push({
-          id,
-          asset: {
-            kind: 'weapon',
-            model: mdl,
-            itemId: 0,
-            modelMain: weapon.modelMain,
-            resident: false,
-            ...(hasDye ? {stainIds} : {}),
-            ...(hiddenAttributes ? {hiddenAttributes} : {}),
-          },
-        });
-        attachments.push({parent: 'wearer', child: id, anchor: att.anchor, offset: att.offset});
+        weapons.push(await mountWeaponPart({
+          source, signal, clade, entities, attachments, stainIds: weapon.stainIds, ...options,
+        }, {id, modelRaw: weapon.modelMain, slotIndex}));
       } catch {
         // Ignore weapons without an ATCH binding for this skeleton.
       }
     };
     await attachWeapon(spec.mainHand, 'weapon:main', '主手', 0);
     await attachWeapon(spec.offHand, 'weapon:off', '副手', 1);
+    if (weapons.length) {
+      poseContext = {
+        kind: 'weapon-actor', clade, styleInfo, weapons, residentLoaded: drawn,
+        activeStance: drawn ? 'drawn' : 'stowed',
+        activePoseId: pose?.id ?? (drawn ? 'battle_idle' : 'idle'),
+        activeAtchState: options.atchState,
+      };
+    }
   }
 
   if (missingParts.length > 0) {
@@ -642,8 +703,16 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
       ...(attachments.length > 0 ? {attachments} : {}),
     },
     recommendedPreset: 'full',
+    ...(poseContext ? {poseContext} : {}),
     ...(notice ? {notice} : {}),
   };
+}
+
+// The SDK may select a one-frame weapon clip before the actor's idle clip.
+export async function preferWearerTransport(viewport, controls) {
+  if (!controls.animations?.wearer || controls.transport === 'wearer') return controls;
+  await viewport.setTransportEntity('wearer');
+  return viewport.sceneControls;
 }
 
 export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = null, actionMeta = null, source, sdk, signal} = {}) {
@@ -778,44 +847,7 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
     const hasSceneSub = Boolean(spec.modelSub && !monkGlove && isScenePropSubTag(rawSubTag));
     const hasPairedCombatSub = Boolean(spec.modelSub && !monkGlove && !hasSceneSub);
 
-    let resolvedPose = null;
-    if (drawn && styleInfo) {
-      const drawnDefs = candidateDrawnPoses(styleInfo, {hasSceneSub});
-      const wanted = drawnDefs.find(p => p.id === state.poseId) ?? drawnDefs[0];
-      resolvedPose = await resolveActorPose(source, clade, {
-        style: styleInfo.style,
-        fallbackStyle: styleInfo.baseStyle,
-        poseDef: wanted,
-        includeIntro: false,
-        signal,
-      });
-      if (!resolvedPose && wanted.id !== 'battle_idle') {
-        resolvedPose = await resolveActorPose(source, clade, {
-          style: styleInfo.style,
-          fallbackStyle: styleInfo.baseStyle,
-          poseDef: drawnDefs[0],
-          includeIntro: false,
-          signal,
-        });
-      }
-    } else if (!drawn) {
-      const wanted = STOWED_POSES.find(p => p.id === state.poseId) ?? STOWED_POSES[0];
-      resolvedPose = await resolveActorPose(source, clade, {
-        style: 'bt_common',
-        poseDef: wanted,
-        includeIntro: false,
-        signal,
-      });
-      if (!resolvedPose && wanted.id !== 'idle') {
-        resolvedPose = await resolveActorPose(source, clade, {
-          style: 'bt_common',
-          poseDef: STOWED_POSES[0],
-          includeIntro: false,
-          signal,
-        });
-      }
-    }
-
+    const resolvedPose = await resolveWeaponPose(source, clade, {drawn, styleInfo, hasSceneSub, poseId: state.poseId, signal});
     const actorAsset = {
       kind: 'actor',
       ...baseActor,
@@ -826,42 +858,15 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
       } : {}),
     };
 
-    const atchState = drawn ? (resolvedPose?.atchState ?? 0) : 1;
-    const preferredWeaponRecords = drawn
-      ? (resolvedPose?.weaponRecords ?? ['cbbw_id0'])
-      : ['cbnw_id0'];
-
+    const options = weaponPoseOptions(drawn, resolvedPose);
+    const {atchState} = options;
     const entities = [{id: 'wearer', asset: actorAsset}];
     const attachments = [];
     const mountedWeapons = [];
 
-    const mountWeaponPart = async ({id, modelRaw, slotIndex, partState = atchState}) => {
-      const [att, motionInfo] = await Promise.all([
-        resolveWeaponAttachment(source, clade, modelRaw, {slotIndex, state: partState, signal}),
-        resolveWeaponMotion(source, modelRaw, {preferredRecords: preferredWeaponRecords, signal}),
-      ]);
-      const isBow = isBowTag(att.tag);
-      if (att.hidden) {
-        return {id, modelRaw, slotIndex, tag: att.tag, isBow, motionInfo, hidden: true};
-      }
-      const motion = motionInfo?.record
-        ? {clip: {pap: motionInfo.pap, record: motionInfo.record}, clock: 'scene'}
-        : undefined;
-      const weaponEntity = buildStandaloneEntity(
-        {...spec, modelMain: modelRaw, modelSub: undefined},
-        stainIds,
-        0,
-        {
-          id,
-          resident: drawn,
-          motion,
-          hiddenAttributes: (!drawn && isBow) ? ['atr_arrow'] : undefined,
-        },
-      );
-      entities.push(weaponEntity);
-      attachments.push({parent: 'wearer', child: id, anchor: att.anchor, offset: att.offset});
-      return {id, modelRaw, slotIndex, tag: att.tag, isBow, motionInfo, hidden: false};
-    };
+    const mountPart = part => mountWeaponPart({
+      source, signal, clade, entities, attachments, itemId: spec.itemId, stainIds, ...options,
+    }, part);
 
     const showingSceneSub = Boolean(hasSceneSub && drawn && resolvedPose?.showSceneSub);
 
@@ -869,18 +874,18 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
       const glovePiece = equipmentPiece({slot: 5, modelMain: spec.modelSub}, stainIds);
       entities.push({id: 'gear:glv', asset: {kind: 'equipment', ...glovePiece}});
       attachments.push({kind: 'wear', parent: 'wearer', child: 'gear:glv'});
-      const mainInfo = await mountWeaponPart({id: 'item', modelRaw: spec.modelMain, slotIndex: 0});
-      const subInfo = await mountWeaponPart({id: 'item:sub', modelRaw: spec.modelMain, slotIndex: 1});
+      const mainInfo = await mountPart({id: 'item', modelRaw: spec.modelMain, slotIndex: 0});
+      const subInfo = await mountPart({id: 'item:sub', modelRaw: spec.modelMain, slotIndex: 1});
       mountedWeapons.push(mainInfo, subInfo);
     } else {
-      const mainInfo = await mountWeaponPart({
+      const mainInfo = await mountPart({
         id: 'item',
         modelRaw: spec.modelMain,
         slotIndex: isOffhandOnly ? 1 : 0,
       });
       mountedWeapons.push(mainInfo);
       if (hasPairedCombatSub || showingSceneSub) {
-        const subInfo = await mountWeaponPart({
+        const subInfo = await mountPart({
           id: 'item:sub',
           modelRaw: spec.modelSub,
           slotIndex: 1,

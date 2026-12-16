@@ -357,8 +357,7 @@ test('NPC preview builds humanoid actor (adult & BodyType 4 child) with 1-based 
   assert.equal(charaBuilt.scene.entities[0].transform[0], 1.2);
 });
 
-test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bows, offhands, and scene props', async () => {
-  const {buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
+function weaponFixtures() {
 
   const buildWtd = entries => {
     const buf = new ArrayBuffer(4 + entries.length * 8);
@@ -432,11 +431,11 @@ test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bo
   };
 
   const attachWtd = buildWtd([
-    [601, '2bw'], [675, 'qvr'], [1601, 'clg'], [2201, '2kt'], [2251, 'ksh'],
+    [601, '2bw'], [675, 'qvr'], [1601, 'clg'], [1704, '2bk'], [2201, '2kt'], [2251, 'ksh'],
     [2701, '2ff'], [3001, 'bld'], [3051, 'bll'], [5001, 'saw'], [5061, 'csr'], [5081, 'tbl'],
   ]);
   const motionWtd = buildWtd([
-    [601, '2bw'], [675, 'emp'], [1601, 'clw'], [2201, '2kt'], [2251, 'emp'],
+    [601, '2bw'], [675, 'emp'], [1601, 'clw'], [1704, '2bk'], [2201, '2kt'], [2251, 'emp'],
     [2701, '2ff'], [3001, 'bld'], [3051, 'bld'], [5001, 'wod'], [5061, 'emp'], [8041, 'bld'],
   ]);
   const c1401Atch = buildAtch([
@@ -444,6 +443,7 @@ test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bo
     {tag: '2bw', mirrorBit: false, states: [{bone: 'n_buki_l', scale: 0.85}, {bone: 'j_buki_sebo_r', scale: 0.75}]},
     {tag: 'qvr', mirrorBit: true, states: [{bone: 'j_buki_sebo_r', scale: 0.85}, {bone: 'j_buki_sebo_r', scale: 0.85}]},
     {tag: 'clg', mirrorBit: false, states: [{bone: 'j_te_r', scale: 0.85}, {bone: 'j_te_r', scale: 0.85}]},
+    {tag: '2bk', mirrorBit: false, states: [{bone: 'n_buki_l', scale: 1}, {bone: 'j_kosi', scale: 1}]},
     {tag: '2kt', mirrorBit: false, states: [{bone: 'n_buki_r', scale: 0.85}, {bone: 'j_buki_kosi_l', scale: 0.75}]},
     {tag: 'ksh', mirrorBit: true, states: [{bone: 'j_buki_kosi_l', scale: 0.75}, {bone: 'j_buki_kosi_l', scale: 0.75}]},
     {tag: 'bld', mirrorBit: false, states: [{bone: 'n_buki_r', scale: 0.85}, {bone: 'j_buki_sebo_l', scale: 0.75}, null, null, null, {bone: 'n_buki_r', scale: 0.85}]},
@@ -467,6 +467,9 @@ test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bo
     ['chara/human/c0101/animation/a0001/bt_bld_bld/resident/idle.pap', buildPap(['cbbm_id0'])],
     ['chara/human/c0101/animation/a0001/bt_bld_bld/resident/style1.pap', buildPap(['cbbm_id0_style1'])],
     ['chara/human/c0101/animation/a0001/bt_wod_emp/resident/craft.pap', buildPap(['cblm_id0_m_2lp', 'cblm_id0_s_2lp'])],
+    ['chara/human/c0101/animation/a0001/bt_2bk_emp/resident/idle.pap', buildPap(['cbbm_id0'])],
+    ['chara/weapon/w1704/skeleton/base/b0001/skl_w1704b0001.sklb', new Uint8Array([1])],
+    ['chara/weapon/w1704/animation/a0001/wp_common/resident/weapon.pap', buildPap(['cbnw_id0', 'cbbw_id0'])],
     ['chara/weapon/w2701/skeleton/base/b0001/skl_w2701b0001.sklb', new Uint8Array([1])],
     ['chara/weapon/w2701/animation/a0001/wp_common/resident/weapon.pap', buildPap(['cbnw_id0', 'cbbw_id0', 'cbbw_activ', 'cbbw_deact'])],
     // Legacy bow w0601 has weapon.pap without *id0* records -> must gracefully omit motion
@@ -482,6 +485,59 @@ test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bo
     },
   };
   const actors = {'6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb', customize: new Array(26).fill(0), equipment: []}};
+
+  return {actors, source, files};
+}
+
+test('NPC weapons follow stance and keep static parts without weapon.pap', async () => {
+  const {buildPreviewScene, weaponMdlPath} = await import('../src/client/preview-scene-builder.js');
+  const {actors, source, files} = weaponFixtures();
+  const spec = {
+    kind: 'npc', npcKind: 'humanoid', customize: [6, 1, 1, 50, 1, ...new Array(21).fill(0)],
+    mainHand: {modelMain: '4295034536', stainIds: [3, 0]},
+    offHand: {modelMain: '2251'},
+  };
+  for (const hand of [spec.mainHand, spec.offHand]) files.set(weaponMdlPath(hand.modelMain), new Uint8Array());
+  const stowed = await buildPreviewScene(spec, {mode: 'actor'}, {actors, source});
+  const [, book, sheath] = stowed.scene.entities;
+  assert.equal(stowed.poseContext.activeStance, 'stowed');
+  assert.equal(stowed.scene.attachments[0].anchor, 'j_kosi');
+  assert.equal(book.motion.clip.record, 'cbnw_id0');
+  assert.equal(book.motion.clock, 'scene');
+  assert.deepEqual(book.asset.stainIds, [3, 0]);
+  assert.equal(sheath.id, 'weapon:off');
+  assert.equal(sheath.motion, undefined);
+  const drawn = await buildPreviewScene(spec, {mode: 'actor', weaponStance: 'drawn'}, {actors, source});
+  assert.equal(drawn.scene.entities[0].asset.record, 'cbbm_id0');
+  assert.equal(drawn.scene.attachments[0].anchor, 'n_buki_l');
+  assert.equal(drawn.scene.entities[1].motion.clip.record, 'cbbw_id0');
+  assert.equal(drawn.scene.entities[1].asset.resident, true);
+
+  const staticOnly = await buildPreviewScene({...spec, mainHand: undefined}, {mode: 'actor'}, {actors, source});
+  assert.equal(staticOnly.scene.entities[1].id, 'weapon:off');
+  assert.equal(staticOnly.scene.entities[1].motion, undefined);
+});
+
+test('NPC and try-on playback prefer wearer over a one-frame weapon clip', async () => {
+  const {preferWearerTransport} = await import('../src/client/preview-scene-builder.js');
+  for (const id of ['weapon:main', 'item']) {
+    const animations = {[id]: {duration: 1 / 30}, wearer: {duration: 6}};
+    const controls = {transport: id, animations};
+    const viewport = {
+      async setTransportEntity(transport) {
+        this.sceneControls = {transport, animations, playback: animations[transport]};
+      },
+    };
+    const result = await preferWearerTransport(viewport, controls);
+    assert.equal(result.transport, 'wearer');
+    assert.equal(result.playback.duration, 6);
+    assert.equal(await preferWearerTransport({}, result), result);
+  }
+});
+
+test('weapon try-on builds drawn/stowed stances, paired weapons, Monk gloves, bows, offhands, and scene props', async () => {
+  const {buildPreviewScene} = await import('../src/client/preview-scene-builder.js');
+  const {actors, source} = weaponFixtures();
 
   // 1. SGE #48190 defaults to drawn battle_idle on n_throw with cbbw_id0 & resident:true
   const sgeDrawn = await buildPreviewScene(

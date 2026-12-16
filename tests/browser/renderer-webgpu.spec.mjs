@@ -14,6 +14,7 @@ const WEBGPU_CASES = [
   { route: 'items/6003.html', id: 6003, label: '宠物（companion）', minNonBgRatio: 0.02 },
   { route: 'items/10074.html', id: 10074, label: '迷你阿尔菲诺（宠物）', minNonBgRatio: 0.02 },
   { route: 'npcs/1000100.html', id: 1000100, label: '缪恩（NPC 成人人形）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
+  { route: 'npcs/1003054.html', id: 1003054, label: '阿莉塞（腰挂书本）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
   { route: 'npcs/1007684.html', id: 1007684, label: '阿莉塞（NPC BodyType 4 少年骨骼）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
   { route: 'npcs/1000063.html', id: 1000063, label: '邮差莫古力（NPC 亚人 d1013）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
 ];
@@ -87,6 +88,8 @@ test.describe('real WebGPU rendering gate', () => {
         if (msg.type() === 'error') consoleErrors.push(msg.text());
       });
 
+      // The production reverse proxy serves this script outside the SSR bundle.
+      await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
       const reads = new Set();
       await page.route('https://cdn.icexiv.top/assets/**', async route => {
         const rawPath = new URL(route.request().url()).pathname;
@@ -140,6 +143,35 @@ test.describe('real WebGPU rendering gate', () => {
       await expect(shell.locator('.load-pill')).toBeHidden();
       if (!item.allowNotice) await expect(shell.locator('.notice')).toBeHidden();
       await expect(shell.locator('.gpu-error-banner')).toBeHidden();
+
+      if (item.id === 1003054 || item.id === 1007684) {
+        const viewport = shell.locator('icexiv-viewport');
+        const playback = () => viewport.evaluate(vp => ({
+          transport: vp.sceneControls.transport,
+          record: vp.sceneControls.animations['weapon:main']?.record,
+          duration: vp.duration,
+        }));
+        const idle = { transport: 'wearer', record: 'cbnw_id0', duration: 6 };
+        expect(await playback()).toEqual(idle);
+        if (item.id === 1003054) {
+          await viewport.evaluate(vp => vp.pause());
+          const slider = shell.getByRole('slider', { name: '时间进度' });
+          await slider.scrollIntoViewIfNeeded();
+          const box = await slider.boundingBox();
+          await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+          await page.mouse.up();
+          expect(await viewport.evaluate(vp => vp.currentTime)).toBeCloseTo(3, 1);
+          await viewport.evaluate(vp => vp.play());
+          await expect.poll(() => viewport.evaluate(vp => vp.currentTime)).toBeGreaterThan(3.1);
+          await shell.locator('[data-stance=drawn]').click();
+          await expect.poll(playback, { timeout: 15000 }).toMatchObject({ transport: 'wearer', record: 'cbbw_id0' });
+          expect((await playback()).duration).toBeGreaterThan(1);
+          await shell.locator('[data-stance=stowed]').click();
+          await expect.poll(playback).toEqual(idle);
+        }
+      }
 
       const diag = await page.evaluate(async () => {
         const vp = document.querySelector('icexiv-preview-shell')?.shadowRoot?.querySelector('icexiv-viewport');
