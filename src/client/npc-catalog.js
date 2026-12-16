@@ -182,9 +182,11 @@ if (page && root && page.dataset.indexUrl) {
       render({ push: true });
     });
 
-    const resetBtn = el('button', '重置筛选', 'npc-reset-btn');
+    const resetBtn = el('button', '重置筛选', 'npc-reset-btn is-hidden');
     resetBtn.type = 'button';
-    resetBtn.hidden = true;
+    resetBtn.disabled = true;
+    resetBtn.tabIndex = -1;
+    resetBtn.setAttribute('aria-hidden', 'true');
     resetBtn.addEventListener('click', () => {
       state.query = '';
       state.tab = 'all';
@@ -231,7 +233,11 @@ if (page && root && page.dataset.indexUrl) {
       const activeFilters = (state.query ? 1 : 0) + (state.region ? 1 : 0) + (state.race ? 1 : 0) + (state.located ? 1 : 0);
       filterBadge.hidden = activeFilters === 0;
       filterBadge.textContent = activeFilters > 0 ? String(activeFilters) : '';
-      resetBtn.hidden = activeFilters === 0 && state.tab === 'all';
+      const hasAnyFilter = activeFilters > 0 || state.tab !== 'all';
+      resetBtn.classList.toggle('is-hidden', !hasAnyFilter);
+      resetBtn.disabled = !hasAnyFilter;
+      resetBtn.tabIndex = hasAnyFilter ? 0 : -1;
+      resetBtn.setAttribute('aria-hidden', String(!hasAnyFilter));
     }
     filterToggle.addEventListener('click', () => {
       filtersOpen = !filtersOpen;

@@ -1055,7 +1055,10 @@ function start() {
       filterBadge.textContent = String(activeControlCount);
     }
     const anyFilter = activeControlCount > 0 || state.activeSections.size !== sections.length;
-    resetBtn.hidden = !anyFilter;
+    resetBtn.classList.toggle('is-hidden', !anyFilter);
+    resetBtn.disabled = !anyFilter;
+    resetBtn.tabIndex = anyFilter ? 0 : -1;
+    resetBtn.setAttribute('aria-hidden', String(!anyFilter));
 
     filteredNodes = [];
     filteredIds = new Set();

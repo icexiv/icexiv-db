@@ -236,7 +236,7 @@ button:disabled {opacity:.45;cursor:default}
 button:hover:not(:disabled),select:hover,input:hover {border-color:var(--accent)}
 .view-tabs button {flex:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:9px 0;color:var(--dim);font-size:.9rem}
 .view-tabs [aria-pressed=true] {color:var(--accent);border-color:currentColor;font-weight:600}
-.filter-switch {position:relative;display:flex;align-items:center;gap:8px;font-size:.85rem;padding:4px 8px}
+.filter-switch {position:relative;display:flex;align-items:center;gap:8px;font-size:.85rem;font-weight:400;padding:4px 8px}
 .gear-section .fashion-switch {position:absolute;right:12px;top:6px}
 .filters .filter-switch {min-height:40px}
 .filter-switch::before {content:"";flex:none;width:28px;height:16px;border-radius:12px;background:#a3a3a3}

@@ -9,10 +9,6 @@
   gap: 8px 12px;
   padding: 8px clamp(16px, 2vw, 24px) 9px;
 }
-.npc-filters:has(.npc-reset-btn[hidden]),
-.npc-boot-filters {
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
-}
 .npc-filter-field {
   display: grid;
   gap: 3px;
@@ -36,6 +32,9 @@
   white-space: nowrap;
 }
 .npc-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 34px;
   padding: 0 8px;
   border: 0;
@@ -51,8 +50,9 @@
   background: var(--selected);
   border-color: transparent;
 }
-.npc-reset-btn[hidden] {
-  display: none;
+.npc-reset-btn.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Results toolbar (sort + top compact pager, aligned with .qw-table-toolbar) */
@@ -418,7 +418,6 @@
 
 @media (max-width: 768px) {
   .npc-filters,
-  .npc-filters:has(.npc-reset-btn[hidden]),
   .npc-boot-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px 8px;

@@ -101,10 +101,6 @@ html.js .quest-workspace-page #qw-shell { display:flex !important; }
   align-items:end; gap:8px 12px;
   padding:8px clamp(16px,2vw,24px) 9px;
 }
-.qw-filters-grid:has(.qw-reset-btn[hidden]) {
-  grid-template-columns:minmax(210px,2fr) repeat(2,minmax(140px,1fr)) auto;
-}
-.qw-field-actions:has(.qw-reset-btn[hidden]) { display:none; }
 .qw-field { display:grid; min-width:0; gap:3px; }
 .qw-field > span { font-size:.74rem; color:var(--dim); line-height:1.2; }
 .qw-field select {
@@ -166,7 +162,7 @@ html.js .quest-workspace-page #qw-shell { display:flex !important; }
   color:var(--accent); font-size:.8rem; font-weight:500; white-space:nowrap; cursor:pointer;
 }
 .qw-reset-btn:hover { background:var(--selected); border-color:transparent; }
-.qw-reset-btn[hidden] { display:none; }
+.qw-reset-btn.is-hidden { visibility:hidden; pointer-events:none; }
 
 /* Compact Expansion Chip Strip */
 .qw-exp-band {
@@ -714,9 +710,7 @@ html.js .quest-workspace-page #qw-shell { display:flex !important; }
   .qw-shell[data-mode="atlas"] .qw-stage:has(.qw-inspector:not([hidden]):not(.is-expanded)) .qw-bottom-dock {
     left:calc(50% - 170px);
   }
-  .qw-filters-grid,
-  .qw-filters-grid:has(.qw-reset-btn[hidden]) { grid-template-columns:minmax(160px,1.5fr) repeat(2,minmax(110px,1fr)) auto auto; gap:8px 10px; }
-  .qw-filters-grid:has(.qw-reset-btn[hidden]) { grid-template-columns:minmax(160px,1.5fr) repeat(2,minmax(110px,1fr)) auto; }
+  .qw-filters-grid { grid-template-columns:minmax(160px,1.5fr) repeat(2,minmax(110px,1fr)) auto auto; gap:8px 10px; }
 }
 @media(max-width:64rem) {
   .qw-tabs-bar { gap:10px; }
@@ -739,8 +733,7 @@ html.js .quest-workspace-page #qw-shell { display:flex !important; }
   }
   .qw-legend-overlay.is-collapsed { border-radius:999px; }
   .qw-legend-overlay.is-collapsed .qw-legend-head { padding:5px 8px 5px 10px; gap:6px; }
-  .qw-filters-grid,
-  .qw-filters-grid:has(.qw-reset-btn[hidden]) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .qw-filters-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .qw-field-search { grid-column:1/-1; }
   .qw-field-actions { justify-content:flex-end; }
 }
@@ -764,8 +757,7 @@ html.js .quest-workspace-page #qw-shell { display:flex !important; }
   .qw-tabs-actions .qw-layout-switch button { height:24px; padding:0 7px; gap:3px; font-size:.74rem; }
   .qw-tabs-actions .qw-layout-switch svg { width:13px; height:13px; }
 
-  .qw-filters-grid,
-  .qw-filters-grid:has(.qw-reset-btn[hidden]) {
+  .qw-filters-grid {
     grid-template-columns:repeat(2,minmax(0,1fr));
     padding:8px 12px; gap:6px 8px;
   }

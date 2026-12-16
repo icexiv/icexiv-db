@@ -760,6 +760,113 @@ test('NPC catalog, detail sections, map dialog, cross-links and redirects work c
   await expect(page.locator('#not-found')).toBeVisible();
 });
 
+test('toggling NPC located switch and Quest filter reset causes zero layout shift on desktop and mobile', async ({ page }) => {
+  test.skip(!HAS_NPCS_TABLE, 'npcs table not present in current SQLite fixture');
+
+  const readNpcFilterRects = () => page.evaluate(() => {
+    const controls = {
+      query: document.querySelector('#npc-catalog .npc-filter-query input'),
+      region: document.querySelectorAll('#npc-catalog .npc-filters select')[0],
+      race: document.querySelectorAll('#npc-catalog .npc-filters select')[1],
+      locatedSwitch: document.querySelector('#npc-catalog .npc-located-switch'),
+    };
+    const out = {};
+    for (const [name, el] of Object.entries(controls)) {
+      const r = el.getBoundingClientRect();
+      out[name] = { x: r.x, y: r.y, width: r.width, height: r.height };
+    }
+    return out;
+  });
+
+  const expectZeroShift = (before, after, context) => {
+    for (const [name, b] of Object.entries(before)) {
+      const a = after[name];
+      for (const prop of ['x', 'y', 'width', 'height']) {
+        expect(Math.abs(a[prop] - b[prop]), `${context}: ${name}.${prop} shifted (${b[prop]} -> ${a[prop]})`).toBe(0);
+      }
+    }
+  };
+
+  // 1. Desktop (1280x800): NPC filter bar stays pixel-locked when toggling 仅显示有坐标
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('npcs/index.html');
+  await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
+  const locatedSwitch = page.locator('#npc-catalog .npc-located-switch');
+  const resetBtn = page.locator('#npc-catalog .npc-reset-btn');
+  await expect(resetBtn).toBeHidden();
+  await expect(resetBtn).toBeDisabled();
+  await expect(resetBtn).toHaveAttribute('tabindex', '-1');
+  await expect(resetBtn).toHaveAttribute('aria-hidden', 'true');
+
+  const desktopBefore = await readNpcFilterRects();
+  await locatedSwitch.click();
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(resetBtn).toBeVisible();
+  await expect(resetBtn).toBeEnabled();
+  await expect(resetBtn).toHaveAttribute('tabindex', '0');
+  await expect(resetBtn).toHaveAttribute('aria-hidden', 'false');
+  const desktopAfterOn = await readNpcFilterRects();
+  expectZeroShift(desktopBefore, desktopAfterOn, 'desktop /npcs/ off->on');
+
+  await locatedSwitch.click();
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(resetBtn).toBeHidden();
+  const desktopAfterOff = await readNpcFilterRects();
+  expectZeroShift(desktopBefore, desktopAfterOff, 'desktop /npcs/ on->off');
+
+  // 2. Mobile (390x844): NPC filter bar stays pixel-locked when toggling 仅显示有坐标
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('npcs/index.html');
+  await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
+  await page.locator('#npc-catalog .catalog-filter-toggle').click();
+  await expect(page.locator('#npc-catalog .filter-box')).toBeVisible();
+  await expect(resetBtn).toBeHidden();
+
+  const mobileBefore = await readNpcFilterRects();
+  await locatedSwitch.click();
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(resetBtn).toBeVisible();
+  const mobileAfterOn = await readNpcFilterRects();
+  expectZeroShift(mobileBefore, mobileAfterOn, 'mobile /npcs/ off->on');
+
+  await locatedSwitch.click();
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(resetBtn).toBeHidden();
+  const mobileAfterOff = await readNpcFilterRects();
+  expectZeroShift(mobileBefore, mobileAfterOff, 'mobile /npcs/ on->off');
+
+  // 3. Desktop (1280x800): Quest filter bar stays pixel-locked when reset button appears
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('quests/index.html');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  const readQuestFilterRects = () => page.evaluate(() => {
+    const controls = {
+      search: document.querySelector('#qw-search'),
+      cat: document.querySelector('#qw-cat'),
+      place: document.querySelector('#qw-place'),
+      lvlMin: document.querySelector('#qw-lvl-min'),
+      lvlMax: document.querySelector('#qw-lvl-max'),
+    };
+    const out = {};
+    for (const [name, el] of Object.entries(controls)) {
+      const r = el.getBoundingClientRect();
+      out[name] = { x: r.x, y: r.y, width: r.width, height: r.height };
+    }
+    return out;
+  });
+  const qwReset = page.locator('#qw-reset-filters');
+  await expect(qwReset).toBeHidden();
+  const qwBefore = await readQuestFilterRects();
+  await page.locator('#qw-solo-only').click();
+  await expect(qwReset).toBeVisible();
+  const qwAfterOn = await readQuestFilterRects();
+  expectZeroShift(qwBefore, qwAfterOn, 'desktop /quests/ off->on');
+  await qwReset.click();
+  await expect(qwReset).toBeHidden();
+  const qwAfterOff = await readQuestFilterRects();
+  expectZeroShift(qwBefore, qwAfterOff, 'desktop /quests/ on->off');
+});
+
 test('renderer v0.2 discovers and applies render settings before opening a scene', async ({ page, baseURL }) => {
   await page.goto('/');
   const result = await page.evaluate(async url => {
