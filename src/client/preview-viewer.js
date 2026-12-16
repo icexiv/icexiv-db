@@ -38,7 +38,7 @@ import {
 
 import {formatPreviewLoading} from './preview-loading.js';
 
-export const RENDERER_RELEASE = 'v0.3.1';
+export const RENDERER_RELEASE = 'v0.3.2';
 
 export const BACKGROUND_PRESETS = [
   {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
