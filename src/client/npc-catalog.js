@@ -9,9 +9,10 @@ if (page && root && page.dataset.indexUrl) {
   const detailBase = new URL(page.dataset.detailBase || 'npcs/', location.href);
   const pageSize = Math.max(1, Number(page.dataset.pageSize || 100));
 
+  const FLAG_HAS_LOCATION = 1;
+
   const TABS = [
     ['all', '全部 NPC', 0],
-    ['located', '有坐标', 1],
     ['shop', '商店', 2],
     ['quest', '任务', 4],
     ['tt', '九宫幻卡', 8],
@@ -28,9 +29,12 @@ if (page && root && page.dataset.indexUrl) {
     const params = new URLSearchParams(location.search);
     const rawTab = params.get('tab');
     const rawSort = params.get('sort');
+    const legacyLocated = rawTab === 'located';
+    const rawLocated = params.get('located');
     return {
       query: (params.get('q') || '').trim(),
       tab: TABS.some(([k]) => k === rawTab) ? rawTab : 'all',
+      located: legacyLocated || rawLocated === '1' || rawLocated === 'true',
       region: params.get('region') || '',
       race: params.get('race') || '',
       sort: SORTS.some(([k]) => k === rawSort) ? rawSort : 'id',
@@ -38,6 +42,7 @@ if (page && root && page.dataset.indexUrl) {
     };
   }
 
+  const initialLegacyLocated = new URLSearchParams(location.search).get('tab') === 'located';
   let state = readStateFromUrl();
 
   function el(tag, text, className) {
@@ -58,9 +63,10 @@ if (page && root && page.dataset.indexUrl) {
 
   function buildUrl() {
     const next = new URL(location.href);
-    for (const key of ['q', 'tab', 'region', 'race', 'sort', 'page']) next.searchParams.delete(key);
+    for (const key of ['q', 'tab', 'located', 'region', 'race', 'sort', 'page']) next.searchParams.delete(key);
     if (state.query) next.searchParams.set('q', state.query);
     if (state.tab !== 'all') next.searchParams.set('tab', state.tab);
+    if (state.located) next.searchParams.set('located', '1');
     if (state.region) next.searchParams.set('region', state.region);
     if (state.race) next.searchParams.set('race', state.race);
     if (state.sort !== 'id') next.searchParams.set('sort', state.sort);
@@ -116,7 +122,7 @@ if (page && root && page.dataset.indexUrl) {
     statusCount.id = 'npc-catalog-status';
 
     const mobileMq = window.matchMedia('(max-width: 768px)');
-    let filtersOpen = !mobileMq.matches || Boolean(state.query || state.region || state.race);
+    let filtersOpen = !mobileMq.matches || Boolean(state.query || state.region || state.race || state.located);
     const filterToggle = el('button', null, 'catalog-filter-toggle');
     filterToggle.type = 'button';
     filterToggle.title = '收起或展开筛选面板';
@@ -164,12 +170,25 @@ if (page && root && page.dataset.indexUrl) {
     raceSelect.value = state.race;
     raceField.append(raceSelect);
 
+    const locatedSwitch = el('button', '仅显示有坐标', 'filter-switch npc-located-switch');
+    locatedSwitch.type = 'button';
+    locatedSwitch.setAttribute('role', 'switch');
+    locatedSwitch.setAttribute('aria-checked', String(state.located));
+    locatedSwitch.title = '仅显示在地图上有已知坐标的 NPC';
+    locatedSwitch.addEventListener('click', () => {
+      state.located = !state.located;
+      state.page = 1;
+      locatedSwitch.setAttribute('aria-checked', String(state.located));
+      render({ push: true });
+    });
+
     const resetBtn = el('button', '重置筛选', 'npc-reset-btn');
     resetBtn.type = 'button';
     resetBtn.hidden = true;
     resetBtn.addEventListener('click', () => {
       state.query = '';
       state.tab = 'all';
+      state.located = false;
       state.region = '';
       state.race = '';
       state.page = 1;
@@ -177,7 +196,7 @@ if (page && root && page.dataset.indexUrl) {
       render({ push: true });
     });
 
-    filterRow.append(qField, regionField, raceField, resetBtn);
+    filterRow.append(qField, regionField, raceField, locatedSwitch, resetBtn);
     filterBox.append(filterRow);
 
     // Results toolbar (sort + top compact pager)
@@ -201,6 +220,7 @@ if (page && root && page.dataset.indexUrl) {
       qInput.value = state.query;
       regionSelect.value = state.region;
       raceSelect.value = state.race;
+      locatedSwitch.setAttribute('aria-checked', String(state.located));
       sortSelect.value = state.sort;
     }
 
@@ -208,7 +228,7 @@ if (page && root && page.dataset.indexUrl) {
       filterBox.hidden = !filtersOpen;
       filterToggle.setAttribute('aria-expanded', String(filtersOpen));
       filterToggleText.textContent = filtersOpen ? '收起筛选' : '筛选';
-      const activeFilters = (state.query ? 1 : 0) + (state.region ? 1 : 0) + (state.race ? 1 : 0);
+      const activeFilters = (state.query ? 1 : 0) + (state.region ? 1 : 0) + (state.race ? 1 : 0) + (state.located ? 1 : 0);
       filterBadge.hidden = activeFilters === 0;
       filterBadge.textContent = activeFilters > 0 ? String(activeFilters) : '';
       resetBtn.hidden = activeFilters === 0 && state.tab === 'all';
@@ -367,6 +387,7 @@ if (page && root && page.dataset.indexUrl) {
       for (const row of rows) {
         const [id, name, title, flags, race, placeId, regionId] = row;
         if (tabBit && !(flags & tabBit)) continue;
+        if (state.located && !(flags & FLAG_HAS_LOCATION)) continue;
         if (regionNum && regionId !== regionNum) continue;
         if (raceNum && race !== raceNum) continue;
         if (q) {
@@ -399,6 +420,7 @@ if (page && root && page.dataset.indexUrl) {
       if (state.page > totalPages) state.page = totalPages;
 
       if (!skipUrl) syncUrl(!push);
+      locatedSwitch.setAttribute('aria-checked', String(state.located));
       syncFilterToggle();
       for (const [key, btn] of tabButtons) {
         btn.setAttribute('aria-pressed', String(state.tab === key));
@@ -459,12 +481,12 @@ if (page && root && page.dataset.indexUrl) {
 
     window.addEventListener('popstate', () => {
       state = readStateFromUrl();
-      if (state.query || state.region || state.race) filtersOpen = true;
+      if (state.query || state.region || state.race || state.located) filtersOpen = true;
       syncControlValues();
       render({ skipUrl: true });
     });
 
-    render({ skipUrl: true });
+    render({ skipUrl: !initialLegacyLocated });
   }).catch(() => {
     // Keep SSR fallback table intact on network error.
   });

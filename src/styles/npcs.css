@@ -4,14 +4,14 @@
 
 .npc-filters {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto auto;
   align-items: end;
   gap: 8px 12px;
   padding: 8px clamp(16px, 2vw, 24px) 9px;
 }
 .npc-filters:has(.npc-reset-btn[hidden]),
 .npc-boot-filters {
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
 }
 .npc-filter-field {
   display: grid;
@@ -27,6 +27,13 @@
   height: 34px;
   padding: 0 10px;
   font-size: .82rem;
+}
+.npc-filters .filter-switch {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: .8rem;
+  white-space: nowrap;
 }
 .npc-reset-btn {
   height: 34px;
@@ -420,10 +427,16 @@
   .npc-filter-query {
     grid-column: 1 / -1;
   }
+  .npc-filters .filter-switch {
+    justify-self: start;
+    min-height: 30px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: .78rem;
+  }
   .npc-reset-btn {
-    grid-column: 1 / -1;
     justify-self: end;
-    height: 28px;
+    height: 30px;
     padding: 0 6px;
   }
   .npc-filter-field :is(input, select) {

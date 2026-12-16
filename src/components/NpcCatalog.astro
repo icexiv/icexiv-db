@@ -11,7 +11,7 @@ if (!data) throw new Error(`Invalid NPC catalog page ${page}`);
 const path = `npcs/${page === 1 ? 'index' : `page/${page}`}.html`;
 const indexUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/index.json`) : '';
 const filtersUrl = npcs.assetPath ? siteUrl(`${npcs.assetPath}/filters.json`) : '';
-const bootTabs = ['全部 NPC', '有坐标', '商店', '任务', '九宫幻卡', '老主顾'];
+const bootTabs = ['全部 NPC', '商店', '任务', '九宫幻卡', '老主顾'];
 const bootRows = Array.from({ length: 12 });
 ---
 <Site title="NPC 图鉴" section="npcs" {path} description="浏览最终幻想 XIV 国服交互 NPC，按地区、种族、商店、任务、九宫幻卡与老主顾检索。">
@@ -48,6 +48,7 @@ const bootRows = Array.from({ length: 12 });
             <span class="boot-field"><span>名称 / 称号 / ID / 地点</span><span class="boot-control">输入 NPC 名称、称号、编号或地点…</span></span>
             <span class="boot-field"><span>大区</span><span class="boot-control">全部大区</span></span>
             <span class="boot-field"><span>种族</span><span class="boot-control">全部种族</span></span>
+            <span class="boot-switch">仅显示有坐标</span>
           </div>
         </div>
         <div class="results-toolbar">

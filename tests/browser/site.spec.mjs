@@ -661,6 +661,56 @@ test('NPC catalog, detail sections, map dialog, cross-links and redirects work c
 
   await page.goto('npcs/index.html');
   await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
+
+  // Role tabs exclude 有坐标; located filter lives orthogonally in the filter bar
+  const npcTabs = page.locator('#npc-catalog .npc-tab-btn');
+  await expect(npcTabs).toHaveText(['全部 NPC', '商店', '任务', '九宫幻卡', '老主顾']);
+  const locatedSwitch = page.locator('#npc-catalog .npc-located-switch');
+  const resetBtn = page.locator('#npc-catalog .npc-reset-btn');
+  const filterBadge = page.locator('#npc-catalog .catalog-filter-badge');
+  await expect(locatedSwitch).toHaveText('仅显示有坐标');
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(resetBtn).toBeHidden();
+  await expect(filterBadge).toBeHidden();
+
+  // Combine 商店 tab with 仅显示有坐标 orthogonal switch (1,043 -> 423)
+  await page.locator('#npc-catalog .npc-tab-btn', { hasText: '商店' }).click();
+  await expect(page.locator('#npc-catalog-status')).toContainText('1,043');
+  await expect(resetBtn).toBeVisible();
+  await locatedSwitch.click();
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#npc-catalog-status')).toContainText('423');
+  await expect(filterBadge).toHaveText('1');
+  expect(new URL(page.url()).searchParams.get('tab')).toBe('shop');
+  expect(new URL(page.url()).searchParams.get('located')).toBe('1');
+
+  // Reset clears tab and located filter together
+  await resetBtn.click();
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#npc-catalog .npc-tab-btn', { hasText: '全部 NPC' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(resetBtn).toBeHidden();
+  await expect(filterBadge).toBeHidden();
+  expect(new URL(page.url()).searchParams.get('tab')).toBeNull();
+  expect(new URL(page.url()).searchParams.get('located')).toBeNull();
+
+  // Legacy ?tab=located link maps cleanly to tab='all' + located=true and supports history navigation
+  await page.goto('npcs/index.html?tab=located');
+  await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
+  await expect(page.locator('#npc-catalog .npc-tab-btn', { hasText: '全部 NPC' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#npc-catalog-status')).toContainText('21,122');
+  await expect(filterBadge).toHaveText('1');
+  await expect(resetBtn).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('tab')).toBeNull();
+  expect(new URL(page.url()).searchParams.get('located')).toBe('1');
+  await page.locator('#npc-catalog .npc-tab-btn', { hasText: '商店' }).click();
+  await expect(page.locator('#npc-catalog-status')).toContainText('423');
+  await page.goBack();
+  await expect(page.locator('#npc-catalog .npc-tab-btn', { hasText: '全部 NPC' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#npc-catalog-status')).toContainText('21,122');
+
+  await resetBtn.click();
   await page.locator('#npc-catalog .npc-tab-btn', { hasText: '九宫幻卡' }).click();
   await page.locator('#npc-catalog .npc-filter-query input').fill('缪恩');
   const hit = page.locator('#npc-catalog .npc-list-table a[href$="/1000100.html"]').first();
@@ -1044,6 +1094,9 @@ test.describe('mobile layout and quest atlas touch gestures', () => {
         await assertNoMobileOverflow(page);
         await page.locator('#npc-catalog .catalog-filter-toggle').click();
         await expect(page.locator('#npc-catalog .filter-box')).toBeVisible();
+        await assertNoMobileOverflow(page);
+        await page.locator('#npc-catalog .npc-located-switch').click();
+        await expect(page.locator('#npc-catalog .npc-reset-btn')).toBeVisible();
         await assertNoMobileOverflow(page);
       }
 
