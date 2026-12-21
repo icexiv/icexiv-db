@@ -47,3 +47,5 @@ bun run dev
 源站维护 Caddy、访问日志和服务配置。[反代示例](ops/db.caddy) 假设 Caddy 直接接收客户端连接，将 `GET /_analytics/tracker.js` 和 `POST /_analytics/events` 原路径转发到本机 Analytics，保留 Host 和 Origin，覆盖 X-Real-IP。其他采集路径返回 404。上线前先切换源站反代，避免移除静态脚本后采集中断。
 
 [发布工作流](.github/workflows/documentation.yml) 运行 `python3 scripts/check_site.py dist/domestic --domestic` 后仅打包 `dist/domestic/`。检查覆盖脚本属性、数量和静态目录。源站单独安装的 [部署脚本](ops/deploy-db-site.sh) 在切换前也会拒绝含 `client/_analytics` 的包。站点发布不会安装该脚本或改写 Caddy。
+
+部署成功后，源站还在 `/srv/db.icexiv.top/data/<schema_version>/icexiv.sqlite` 为本机服务保留每个兼容版本的最新只读快照。初始化、核验和退役步骤见[快照运维说明](ops/snapshots.md)。
