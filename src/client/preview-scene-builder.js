@@ -510,7 +510,11 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
     };
     const animation = await resolveCharaAnimation(source, mc, {signal, kind: 'npc'});
     if (animation) entity.asset = {...entity.asset, animation};
-    return {scene: {entities: [entity]}, recommendedPreset: 'full'};
+    // The delivery moogle's idle animation lifts it above its bind-pose bounds.
+    const fullCamera = t === 2 && m === 1013 && animation?.pap.endsWith('/idle.pap')
+      ? {pan: [0, 1.5], zoom: 0.6}
+      : undefined;
+    return {scene: {entities: [entity]}, recommendedPreset: 'full', fullCamera};
   }
 
   const rawCustomize = spec.customize;

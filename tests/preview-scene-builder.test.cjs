@@ -352,6 +352,7 @@ test('NPC preview builds humanoid actor (adult & BodyType 4 child) with 1-based 
     exists: async p => p === 'chara/demihuman/d1013/obj/equipment/e0001/model/d1013e0001_top.mdl',
   };
   const charaBuilt = await buildPreviewScene(charaSpec, {mode: 'standalone'}, {source: charaSource});
+  assert.equal(charaBuilt.fullCamera, undefined);
   assert.equal(charaBuilt.scene.entities[0].asset.kind, 'chara');
   assert.equal(charaBuilt.scene.entities[0].asset.isDemihuman, true);
   assert.equal(charaBuilt.scene.entities[0].transform[0], 1.2);
@@ -744,6 +745,7 @@ test('non-human NPC and ornament previews resolve idle/demihuman/monster/mount/o
     {mode: 'standalone'},
     {source},
   );
+  assert.deepEqual(moogle.fullCamera, {pan: [0, 1.5], zoom: 0.6});
   assert.deepEqual(moogle.scene.entities[0].asset.animation, {
     pap: 'chara/demihuman/d1013/animation/a0001/bt_common/resident/idle.pap',
     record: 'auto',

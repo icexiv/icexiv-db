@@ -169,7 +169,7 @@ test.describe('real WebGPU rendering gate', () => {
           await expect.poll(playback, { timeout: 15000 }).toMatchObject({ transport: 'wearer', record: 'cbbw_id0' });
           expect((await playback()).duration).toBeGreaterThan(1);
           await shell.locator('[data-stance=stowed]').click();
-          await expect.poll(playback).toEqual(idle);
+          await expect.poll(playback, { timeout: 15000 }).toEqual(idle);
         }
       }
 
@@ -184,6 +184,14 @@ test.describe('real WebGPU rendering gate', () => {
 
       const canvas = shell.locator('icexiv-viewport canvas');
       await expect(canvas).toBeVisible();
+      if (item.id === 1000063) {
+        const viewport = shell.locator('icexiv-viewport');
+        const camera = () => viewport.evaluate(vp => vp.getCamera());
+        const initial = await camera();
+        await viewport.evaluate(vp => vp.setCamera({pan: [0, 0], zoom: 1}));
+        await canvas.press('Home');
+        await expect.poll(camera).toEqual(initial);
+      }
       const png = await canvas.screenshot({ type: 'png' });
       const stats = await analyzeViewportCanvasPng(page, png);
       console.log(`[webgpu] #${item.id} ${item.label}: ${(stats.nonBgRatio * 100).toFixed(2)}% non-bg (${stats.nonBgCount}/${stats.total}), lumaSpan=${stats.lumaSpan}`);

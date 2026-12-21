@@ -1,6 +1,6 @@
 # IceXIV DB
 
-最终幻想 XIV 国服资料库（[db.icexiv.top](https://db.icexiv.top)），提供物品图鉴、制作配方、NPC 商店与地图点位、任务星图与剧情剧本，以及基于 [`@icexiv/renderer` v0.3.3](https://github.com/icexiv/icexiv-renderer/releases/tag/v0.3.3) 的浏览器端 WebGPU 3D 模型预览。
+最终幻想 XIV 国服资料库（[db.icexiv.top](https://db.icexiv.top)），提供物品图鉴、制作配方、NPC 商店与地图点位、任务星图与剧情剧本，以及基于 [`@icexiv/renderer` v0.4.0](https://github.com/icexiv/icexiv-renderer/releases/tag/v0.4.0) 的浏览器端 WebGPU 3D 模型预览。
 
 ## 架构概览
 

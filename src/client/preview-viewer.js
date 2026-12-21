@@ -39,7 +39,7 @@ import {
 
 import {formatPreviewLoading} from './preview-loading.js';
 
-export const RENDERER_RELEASE = 'v0.3.3';
+export const RENDERER_RELEASE = 'v0.4.0';
 
 export const BACKGROUND_PRESETS = [
   {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
@@ -3115,6 +3115,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       let poseReq;
       let hasRenderedOnce = false;
       let currentPreset = 'full';
+      let fullCamera;
       let lastSceneControls = null;
       let currentPoseCtx = null;
       let availablePoses = [];
@@ -3570,14 +3571,25 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         b.onclick = () => {
           currentPreset = b.dataset.preset;
           syncCameraHud();
-          vp.setCameraPreset?.(currentPreset);
+          applyCameraPreset(currentPreset);
         };
+      }
+      async function applyCameraPreset(preset) {
+        await vp.setCameraPreset?.(preset);
+        if (preset === 'full' && fullCamera) await vp.setCamera?.(fullCamera);
       }
       camReset.onclick = () => {
         currentPreset = 'full';
         syncCameraHud();
-        vp.resetCamera?.();
+        applyCameraPreset(currentPreset);
       };
+
+      vp.addEventListener('keydown', event => {
+        if (!fullCamera || event.key !== 'Home') return;
+        event.preventDefault();
+        event.stopPropagation();
+        camReset.click();
+      }, {capture: true, signal});
 
       // Mode switch (Single vs Try-On / Mount)
       if (caps.hasTryOn) {
@@ -3839,11 +3851,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       camSecResetBtn.className = 'sec-reset';
       camSecResetBtn.textContent = '复位视角';
       camSecResetBtn.title = '复位全部相机旋转、缩放与平移 (Home)';
-      camSecResetBtn.onclick = () => {
-        currentPreset = 'full';
-        syncCameraHud();
-        vp.resetCamera?.();
-      };
+      camSecResetBtn.onclick = camReset.onclick;
       camHead.append(camTitle, camSecResetBtn);
       camSec.append(camHead);
 
@@ -4383,7 +4391,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
         try {
           const tCommit0 = performance.now();
-          const {scene, recommendedPreset, notice, poseContext} = await buildPreviewScene(spec, state, {
+          const {scene, recommendedPreset, fullCamera: sceneCamera, notice, poseContext} = await buildPreviewScene(spec, state, {
             actors, mountMeta, actionMeta, source, sdk, signal: sig,
           });
           const tBuild = performance.now();
@@ -4405,10 +4413,11 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           if (currentPoseCtx?.activePoseId) state.poseId = currentPoseCtx.activePoseId;
           debugCtx.timings.sceneLoadMs = tLoaded - tBuild;
           debugCtx.timings.commitTotalMs = tLoaded - tCommit0;
+          fullCamera = sceneCamera;
           if (applyPreset && recommendedPreset) {
             currentPreset = recommendedPreset;
             syncCameraHud();
-            await vp.setCameraPreset?.(recommendedPreset);
+            await applyCameraPreset(recommendedPreset);
           }
           hasRenderedOnce = true;
           syncSpaceSceneUi();
