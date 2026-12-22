@@ -185,6 +185,10 @@ export default class GameRelationPanel extends HTMLElement {
           wrap.append(details);
         }
         li.append(wrap);
+      } else if (entry.shopName) {
+        const wrap = mods.element('div', null, 'shop-npcs');
+        wrap.append(mods.element('span', entry.shopName, 'shop-npc-name'));
+        li.append(wrap);
       }
       return li;
     };
@@ -334,6 +338,85 @@ export default class GameRelationPanel extends HTMLElement {
       return li;
     };
 
+    const renderAchievementRow = entry => {
+      const li = mods.element('li', null, 'relation-row achievement-row');
+      const main = mods.element('div', null, 'relation-main achievement-main');
+      const head = mods.element('div', null, 'achievement-head');
+      head.append(mods.element('span', entry.name ?? '', 'achievement-name'));
+      if (entry.categoryLabel) head.append(mods.element('span', entry.categoryLabel, 'relation-sub'));
+      main.append(head);
+      if (entry.description) main.append(mods.element('p', entry.description, 'achievement-desc'));
+
+      const meta = mods.element('div', null, 'relation-meta');
+      if (entry.points > 0) meta.append(mods.element('span', `${entry.points} 成就点`, 'relation-badge'));
+      if (entry.titleName) meta.append(mods.element('span', `称号：${entry.titleName}`, 'relation-tag'));
+      li.append(main, meta);
+      return li;
+    };
+
+    const renderTripleTriadRow = entry => {
+      const li = mods.element('li', null, 'relation-row tt-source-row');
+      const main = mods.element('div', null, 'relation-main tt-source-main');
+      if (entry.item) {
+        main.append(renderShopAtom({item: entry.item, qtyLabel: ''}, 20));
+      } else if (entry.npc) {
+        const wrap = mods.element('span', null, 'tt-npc-wrap');
+        const link = mods.element('a', entry.npc.name ?? '', 'shop-npc-link');
+        link.href = npcHref(entry.npc.id);
+        wrap.append(link);
+        const loc = [entry.npc.place, entry.npc.coord].filter(Boolean).join(' ');
+        if (loc) {
+          if (entry.npc.mapId && typeof entry.npc.mapX === 'number' && typeof entry.npc.mapY === 'number') {
+            wrap.append(makeMapCoordBtn(entry.npc, loc));
+          } else {
+            wrap.append(mods.element('span', loc, 'shop-npc-loc'));
+          }
+        }
+        main.append(wrap);
+      } else if (entry.href) {
+        const link = mods.element('a', entry.title ?? '');
+        link.href = new URL(entry.href, assetRoot).href;
+        main.append(link);
+      } else {
+        main.append(mods.element('span', entry.title ?? '', 'tt-source-title'));
+      }
+      if (entry.sub) main.append(mods.element('span', entry.sub, 'relation-sub'));
+
+      const meta = mods.element('div', null, 'relation-meta');
+      meta.append(mods.element('span', entry.roleLabel ?? '', 'relation-badge'));
+      for (const tag of entry.tags ?? []) {
+        meta.append(mods.element('span', tag, 'relation-tag'));
+      }
+      if (entry.unlockQuest) {
+        const qLink = mods.element('a', `解锁：${entry.unlockQuest.name}`, 'relation-tag relation-tag-link');
+        qLink.href = questHref(entry.unlockQuest.id);
+        meta.append(qLink);
+      }
+      li.append(main, meta);
+      return li;
+    };
+
+    const renderMirageSourceRow = entry => {
+      const li = mods.element('li', null, 'recipe-mat-item');
+      const link = mods.element('a', null, 'recipe-mat-link');
+      link.href = itemHref(entry.item.id);
+      link.append(makeIcon(entry.item.icon, 24, 'shop-item-icon'), mods.element('span', entry.item.name ?? '', 'recipe-mat-name'));
+      if (entry.item.kind) link.append(mods.element('span', entry.item.kind, 'relation-sub'));
+      li.append(link);
+      return li;
+    };
+
+    const renderMirageUseRow = entry => {
+      const li = mods.element('li', null, 'relation-row');
+      const main = mods.element('div', null, 'relation-main');
+      main.append(renderShopAtom({item: entry.outfit, qtyLabel: ''}, 24, 'shop-item-link shop-item-link-lg'));
+      const meta = mods.element('div', null, 'relation-meta');
+      meta.append(mods.element('span', '幻化柜打包', 'relation-badge'));
+      if (entry.partCount > 0) meta.append(mods.element('span', `共 ${entry.partCount} 件部件`, 'relation-tag'));
+      li.append(main, meta);
+      return li;
+    };
+
     const renderEntry = entry => {
       if (direction === 'use' && kind === 'recipe_book') return renderRecipeBookRow(entry);
       if (direction === 'use' && kind === 'recipe') return renderRecipeUseRow(entry);
@@ -341,6 +424,11 @@ export default class GameRelationPanel extends HTMLElement {
         return direction === 'source' ? renderShopSourceRow(entry) : renderShopUseRow(entry);
       }
       if (kind === 'quest') return renderQuestRow(entry);
+      if (direction === 'source' && kind === 'achievement') return renderAchievementRow(entry);
+      if (direction === 'source' && kind === 'triple_triad') return renderTripleTriadRow(entry);
+      if (kind === 'mirage_outfit') {
+        return direction === 'source' ? renderMirageSourceRow(entry) : renderMirageUseRow(entry);
+      }
       return renderGenericRow(entry);
     };
 

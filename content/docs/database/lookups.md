@@ -39,7 +39,10 @@ CREATE TABLE lookups (
 | `places` | `PlaceName.csv` | `"格里达尼亚新街"` | 地名字符串（任务与商店 NPC 共用） |
 | `npcs` | `ENpcResident.csv` | `"缪恩"` | NPC 名称字符串（任务与商店 NPC 共用） |
 | `eobjs` | `EObjName.csv` | `"熔炉"` | 商店交互物件名称字符串 |
-| `achievements` | `Achievement.csv` | `"胜利的荣光1"` | 被商店解锁条件引用的成就名称字符串 |
+| `achievements` | `Achievement.csv` | `"胜利的荣光1"` | 被商店解锁条件引用的成就名称字符串（与 [`achievements`](achievements.md) 实体表兼容共存） |
+| `achievement_categories` | `AchievementCategory.csv` | `{"name": "迷宫探险", "kind": 1}` | 成就细分类名称与所属大类 ID |
+| `achievement_kinds` | `AchievementKind.csv` | `"战斗"` | 成就大类名称字符串 |
+| `titles` | `Title.csv` | `{"m": "永无止境", "f": "永无止境"}` | 被成就引用的称号名称（男女词形） |
 | `expansions` | `ExVersion.csv` | `"重生之境"` | 资料片名称字符串 |
 | `beast_tribes` | `BeastTribe.csv` | `"蜥蜴人族：灰党"` | 友好部族名称字符串（`BeastTribe.Name`） |
 | `festivals` | `Festival.csv` | `"红莲节"` | 季节活动名称字符串 |

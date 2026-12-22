@@ -1067,11 +1067,14 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
         item_rewards: list[dict] = []
         turn_ins: list[dict] = []
 
+        def _is_valid_item(iid: int) -> bool:
+            return iid > 0 and (not item_names or str(iid) in item_names)
+
         raw_items = _array(row, columns, "item_reward")
         raw_counts = _array(row, columns, "item_count_reward")
         if reward_type in DIRECT_ITEM_REWARD_TYPES:
             for iid, cnt in zip(raw_items, raw_counts):
-                if iid > 0:
+                if _is_valid_item(iid):
                     item_rewards.append({
                         "role": "fixed",
                         "itemId": iid,
@@ -1093,22 +1096,24 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
                         meta_base["exchange"] = True
                     meta = meta_base or None
                     for iid, cnt in sub["rewards"]:
-                        item_rewards.append({
-                            "role": "class_job",
-                            "itemId": iid,
-                            "qty": cnt,
-                            "hq": False,
-                            "meta": meta,
-                        })
+                        if _is_valid_item(iid):
+                            item_rewards.append({
+                                "role": "class_job",
+                                "itemId": iid,
+                                "qty": cnt,
+                                "hq": False,
+                                "meta": meta,
+                            })
                     req_meta = {"classJobCategory": sub["classJobCategory"]} if sub["classJobCategory"] else None
                     for iid, cnt in sub["required"]:
-                        turn_ins.append({
-                            "role": "class_job_required",
-                            "itemId": iid,
-                            "qty": cnt,
-                            "hq": False,
-                            "meta": req_meta,
-                        })
+                        if _is_valid_item(iid):
+                            turn_ins.append({
+                                "role": "class_job_required",
+                                "itemId": iid,
+                                "qty": cnt,
+                                "hq": False,
+                                "meta": req_meta,
+                            })
         elif reward_type == BEAST_RANK_REWARD_TYPE:
             seen_refs = set()
             for ref_id in raw_items:
@@ -1116,7 +1121,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
                     continue
                 seen_refs.add(ref_id)
                 bonus = beast_rank_bonuses.get(ref_id)
-                if not bonus:
+                if not bonus or not _is_valid_item(bonus["itemId"]):
                     continue
                 quantities = bonus["quantities"]
                 pos_qtys = [q for q in quantities if q > 0]
@@ -1137,7 +1142,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
             _array(row, columns, "catalyst_item"),
             _array(row, columns, "catalyst_count"),
         ):
-            if iid > 0 and cnt > 0:
+            if _is_valid_item(iid) and cnt > 0:
                 item_rewards.append({
                     "role": "catalyst",
                     "itemId": iid,
@@ -1151,7 +1156,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
             _array(row, columns, "optional_item_count_reward"),
             _bool_array(row, columns, "optional_item_hq_reward"),
         ):
-            if iid > 0:
+            if _is_valid_item(iid):
                 item_rewards.append({
                     "role": "optional",
                     "itemId": iid,
@@ -1162,6 +1167,8 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
 
         if supply_ref > 0:
             for sup in class_job_supplies.get(supply_ref, []):
+                if not _is_valid_item(sup["itemId"]):
+                    continue
                 meta_s: dict = {}
                 if sup["classJobCategory"]:
                     meta_s["classJobCategory"] = sup["classJobCategory"]
@@ -1285,9 +1292,25 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
         if cur_reward > 0 and cur_count > 0:
             rewards["currency"] = cur_reward
             rewards["currencyCount"] = cur_count
+            if _is_valid_item(cur_reward):
+                item_rewards.append({
+                    "role": "currency",
+                    "itemId": cur_reward,
+                    "qty": cur_count,
+                    "hq": False,
+                    "meta": None,
+                })
         if tome_item > 0 and tome_count > 0:
             rewards["tomestone"] = tome_item
             rewards["tomestoneCount"] = tome_count
+            if _is_valid_item(tome_item):
+                item_rewards.append({
+                    "role": "tomestone",
+                    "itemId": tome_item,
+                    "qty": tome_count,
+                    "hq": False,
+                    "meta": None,
+                })
 
         if emote_id > 0:
             used_emotes.add(str(emote_id))

@@ -5,15 +5,19 @@ import QuestRow from './QuestRow.astro';
 import RelationPager from './RelationPager.astro';
 import SectionAnchor from './SectionAnchor.astro';
 import type {
+  AchievementRelationEntry,
   BookRecipeEntry,
   GenericRelationEntry,
   IngredientRecipe,
+  MirageOutfitPartEntry,
+  MirageOutfitUseEntry,
   QuestRelationEntry,
   RelationDirection,
   RelationGroup,
   ShopNpcInfo,
   ShopSourceEntry,
   ShopUseEntry,
+  TripleTriadRelationEntry,
   UseProductEntry,
 } from '../lib/item-relations';
 import { iconUrl } from '../lib/media';
@@ -271,7 +275,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                         ))}
                       </div>
                     </div>
-                    {entry.npcs.length > 0 && (
+                    {entry.npcs.length > 0 ? (
                       <div class="shop-npcs">
                         <ul class="shop-npc-list">
                           {headNpcs.map(npc => {
@@ -362,6 +366,10 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                             </ul>
                           </details>
                         )}
+                      </div>
+                    ) : entry.shopName && (
+                      <div class="shop-npcs">
+                        <span class="shop-npc-name">{entry.shopName}</span>
                       </div>
                     )}
                   </li>
@@ -478,6 +486,139 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                   qtyLabel={entry.qtyLabel}
                   tags={entry.tags}
                 />
+              ))}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'achievement' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="achievement"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as AchievementRelationEntry[]).map(entry => (
+                <li class="relation-row achievement-row">
+                  <div class="relation-main achievement-main">
+                    <div class="achievement-head">
+                      <span class="achievement-name">{entry.name}</span>
+                      {entry.categoryLabel && <span class="relation-sub">{entry.categoryLabel}</span>}
+                    </div>
+                    {entry.description && <p class="achievement-desc">{entry.description}</p>}
+                  </div>
+                  <div class="relation-meta">
+                    {entry.points > 0 && <span class="relation-badge">{entry.points} 成就点</span>}
+                    {entry.titleName && <span class="relation-tag">称号：{entry.titleName}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'triple_triad' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="triple_triad"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as TripleTriadRelationEntry[]).map(entry => {
+                const npcLoc = entry.npc ? [entry.npc.place, entry.npc.coord].filter(Boolean).join(' ') : '';
+                return (
+                  <li class="relation-row tt-source-row">
+                    <div class="relation-main tt-source-main">
+                      {entry.item ? (
+                        <ItemInline item={entry.item} iconSize={20}/>
+                      ) : entry.npc ? (
+                        <span class="tt-npc-wrap">
+                          <a href={detailUrl('npcs', entry.npc.id)} class="shop-npc-link">{entry.npc.name}</a>
+                          {npcLoc && (entry.npc.mapId && entry.npc.mapX !== undefined && entry.npc.mapY !== undefined ? (
+                            <MapCoordButton
+                              mapId={entry.npc.mapId}
+                              x={entry.npc.mapX}
+                              y={entry.npc.mapY}
+                              text={npcLoc}
+                              place={entry.npc.place}
+                              label={entry.npc.name}
+                              class="shop-npc-loc"
+                            />
+                          ) : (
+                            <span class="shop-npc-loc">{npcLoc}</span>
+                          ))}
+                        </span>
+                      ) : entry.href ? (
+                        <a href={entry.href}>{entry.title}</a>
+                      ) : (
+                        <span class="tt-source-title">{entry.title}</span>
+                      )}
+                      {entry.sub && <span class="relation-sub">{entry.sub}</span>}
+                    </div>
+                    <div class="relation-meta">
+                      <span class="relation-badge">{entry.roleLabel}</span>
+                      {entry.tags.map(tag => <span class="relation-tag">{tag}</span>)}
+                      {entry.unlockQuest && (
+                        <a href={detailUrl('quests', entry.unlockQuest.id)} class="relation-tag relation-tag-link">
+                          解锁：{entry.unlockQuest.name}
+                        </a>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'mirage_outfit' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="mirage_outfit"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <div class="mirage-outfit-box">
+              <p class="mirage-outfit-note">在旅馆幻化柜中将以下 {group.total} 件部件打包为套装：</p>
+              <ul class="item-grid recipe-materials mirage-parts-grid" data-relation-list>
+                {(group.entries as MirageOutfitPartEntry[]).map(({ item: part }) => (
+                  <li class="recipe-mat-item">
+                    <a href={detailUrl('items', part.id)} class="recipe-mat-link">
+                      <img src={iconUrl(part.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                      <span class="recipe-mat-name">{part.name}</span>
+                      {part.kind && <span class="relation-sub">{part.kind}</span>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'use' && group.kind === 'mirage_outfit' ? (
+          <db-relation-panel
+            data-direction="use"
+            data-kind="mirage_outfit"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as MirageOutfitUseEntry[]).map(entry => (
+                <li class="relation-row">
+                  <div class="relation-main">
+                    <ItemInline item={entry.outfit} iconSize={24} large/>
+                  </div>
+                  <div class="relation-meta">
+                    <span class="relation-badge">幻化柜打包</span>
+                    {entry.partCount > 0 && <span class="relation-tag">共 {entry.partCount} 件部件</span>}
+                  </div>
+                </li>
               ))}
             </ul>
             <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>

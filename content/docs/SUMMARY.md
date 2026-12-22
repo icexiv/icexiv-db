@@ -18,6 +18,7 @@
   - [npcs](database/npcs.md)
   - [maps](database/maps.md)
   - [item_relations](database/item_relations.md)
+  - [achievements](database/achievements.md)
   - [gear_groups](database/gear_groups.md)
   - [quests](database/quests.md)
   - [quest_dialogues](database/quest_dialogues.md)

@@ -56,7 +56,7 @@ CREATE INDEX idx_npc_locations_place ON npc_locations(place_id, npc_id);
 | `customize_json` | `TEXT` | 是 | `ENpcBase` 26 列捏脸参数 | 仅人形且 `race > 0` 时写入 26 字节整数数组 |
 | `equip_json` | `TEXT` | 是 | `ENpcBase` + `NpcEquip` | 按 `ENpcBase` 非零槽优先覆盖 `NpcEquip` 合并后的非空穿戴槽、7.0 双通道染料、`visor` 与 `glasses` |
 | `balloon` | `TEXT` | 否 | `Balloon.Dialogue` | 路过时头顶常驻气泡台词 |
-| `triple_triad_json` | `TEXT` | 是 | `TripleTriad` + `Card` / `Rule` | 九宫幻卡对战配置：`id`、`fee`、`rules`、`usesRegionalRules`、`startTime`/`endTime`、`quests`、`fixedCards`、`variableCards`、`rewards`（物品 ID） |
+| `triple_triad_json` | `TEXT` | 是 | `TripleTriad` + `Card` / `Rule` | 九宫幻卡对战配置（支持直挂与经 `TopicSelect` / `PreHandler` / `CustomTalk` 间接挂载）：`id`、`fee`、`rules`、`usesRegionalRules`、`startTime`/`endTime`、`quests`、`fixedCards`、`variableCards`、`rewards`（物品 ID，并同步投影到 [`item_relations`](item_relations.md) `kind = 'triple_triad', role = 'npc_duel'`） |
 | `satisfaction_json` | `TEXT` | 是 | `SatisfactionNpc.csv` | 老主顾配置：`id`、`level`、`deliveriesPerWeek`、`questRequired` |
 | `flags` | `INTEGER` | 否 | 派生位掩码 | `1` 有坐标、`2` 有商店、`4` 关联任务、`8` 九宫幻卡、`16` 老主顾、`32` 人形骨架 |
 

@@ -3,15 +3,19 @@ import { formatConsumableDetail, type ConsumableBuff } from './consumables';
 import {
   createRelationRegistry,
   formatQuestItemMeta,
+  type AchievementRelationEntry,
   type BookRecipeEntry,
   type IngredientRecipe,
   type ItemRef,
+  type MirageOutfitPartEntry,
+  type MirageOutfitUseEntry,
   type QuestRelationEntry,
   type RelationDirection,
   type RelationGroup,
   type RelationPage,
   type ShopSourceEntry,
   type ShopUseEntry,
+  type TripleTriadRelationEntry,
   type UseProductEntry,
 } from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
@@ -29,9 +33,12 @@ import { openReadonlySqlite, resolveDataFile, resolveDbPath, type SqliteDatabase
 import type { Section } from './urls';
 
 export type {
+  AchievementRelationEntry,
   BookRecipeEntry,
   IngredientRecipe,
   ItemRef,
+  MirageOutfitPartEntry,
+  MirageOutfitUseEntry,
   NpcDetail,
   NpcEquipSlot,
   NpcQuestRef,
@@ -45,6 +52,7 @@ export type {
   RelationPage,
   ShopSourceEntry,
   ShopUseEntry,
+  TripleTriadRelationEntry,
   UseProductEntry,
 };
 
@@ -288,6 +296,7 @@ const hasShopMapIds = hasShops
   && db.prepare('PRAGMA table_info(shop_npcs)').all<{ name: string }>().some(r => r.name === 'map_id');
 const hasMaps = existingTables.has('maps');
 const hasNpcs = existingTables.has('npcs') && existingTables.has('npc_locations');
+const hasAchievements = existingTables.has('achievements');
 const hasQuestLinks = existingTables.has('quest_links');
 const hasQuestDialogues = existingTables.has('quest_dialogues');
 const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
@@ -383,6 +392,9 @@ const relationRegistry = createRelationRegistry({
   hasItemRelations,
   hasShops,
   hasShopMapIds,
+  hasAchievements,
+  hasDuties: hasQuestDuties,
+  hasNpcs,
   sectionShort: SECTION_SHORT,
   lookup,
   toItemRef,
@@ -1021,6 +1033,9 @@ export function questDetail(questId: number): Quest | null {
       };
       if (r.direction === 'use') {
         turnIns.push(entry);
+      } else if (r.role === 'currency' || r.role === 'tomestone') {
+        // Already rendered in the dedicated rewards.currencies section from rewards_json.
+        continue;
       } else if (r.role === 'optional') {
         optional.push(entry);
       } else if (r.role === 'class_job') {

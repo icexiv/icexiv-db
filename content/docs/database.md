@@ -38,7 +38,8 @@ flowchart TB
 | 商店与兑换 | `shops` / `shop_npcs` / `shop_trades` | 全量 NPC 商店、交互点位坐标与原子兑换规则（金币/神典石/工票/军票/收藏品/回收/鉴定等） | [shops](database/shops.md) |
 | NPC | `npcs` / `npc_locations` | 全部有名交互 NPC（ENpc）的身份、种族体型、外观穿搭、气泡台词、九宫幻卡、老主顾与地图坐标 | [npcs](database/npcs.md) |
 | 地图 | `maps` | 游戏地图缩放参数、底图纹理标识与以太之光/都市传送网标注 | [maps](database/maps.md) |
-| 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、商店购买、NPC 兑换、任务奖励/交纳） | [item_relations](database/item_relations.md) |
+| 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、商店购买、NPC 兑换、任务奖励/货币/神典石/交纳、成就奖励、九宫幻卡、幻化套装打包） | [item_relations](database/item_relations.md) |
+| 成就 | `achievements` | 全量有名成就基础元数据（名称、描述、点数、分类、大类与称号引用） | [achievements](database/achievements.md) |
 | 关联装备 | `gear_groups` / `gear_group_members` | 同套装、幻化套装成员、同模型装备分组 | [gear_groups](database/gear_groups.md) |
 | 任务 | `quests` | 国服任务主表（完成目标与每步坐标、接取条件、昔日重现、非物品/解锁奖励、流程文本与剧情排序） | [quests](database/quests.md) |
 | 任务 | `quest_dialogues` | 按任务主键分表存储的 NPC 对话、系统提示与选项剧本 | [quest_dialogues](database/quest_dialogues.md) |

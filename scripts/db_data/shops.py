@@ -16,6 +16,67 @@ HWD_INSPECT_SHOP_ID = 0x7F000002
 ANIMA_SAND_NPC_ID = 1017108  # 乌兰 (田园郡)
 HWD_INSPECT_NPC_ID = 1031693  # 弗洛帕桑 (天穹街)
 
+# Active script-opened SpecialShop / GilShop entries that are opened by server Lua scripts or UI
+# rather than static ENpcBase.ENpcData chains. Intentionally excludes test (1769474) and retired
+# Astronomy tomestone shops (1770437 / 1770438 / 1770446).
+# Each entry: (shop_ids, fallback_shop_name, npc_ids, tab_name).
+_SCRIPT_OPENED_SHOP_SPECS: tuple[tuple[tuple[int, ...] | range, str, tuple[int, ...], str], ...] = (
+    # 魂武流光水晶兑换 (辛冬妮 · 摩杜纳)
+    ((1769635,), "交易流光水晶", (1016289,), "交易流光水晶"),
+    # 牙狼联动狼印战绩 (黑衣法师 · 狼狱停船场)
+    ((1769743, 1769744), "牙狼联动装备", (1018655,), "牙狼联动装备"),
+    # 优雷卡兵武升级 15 职业 (盖罗尔特 · 常风/恒冰/涌火/丰水之地)
+    (range(1769820, 1769835), "优雷卡武器升级", (1025047, 1025945, 1026494, 1027118), "优雷卡武器升级"),
+    # 优雷卡元素防具与地脉安定器 (调查队的工匠 / 调查队的研究员)
+    ((1769928,), "元素防具", (1026496,), "元素防具"),
+    ((1769934,), "元素防具+1", (1027123,), "元素防具+1"),
+    ((1769935,), "元素防具+2", (1027123,), "元素防具+2"),
+    ((1769937,), "地脉安定器", (1027124,), "地脉安定器"),
+    # 5.0 暗影之逆焰双色宝石商人 (8 张地图广域交易商，5.0 时期尚无 FateShop 表)
+    ((1769957,), "双色宝石交易", (1027998,), "双色宝石交易"),  # 水晶都
+    ((1769958,), "双色宝石交易", (1027538,), "双色宝石交易"),  # 游末邦
+    ((1769959,), "双色宝石交易", (1027385,), "双色宝石交易"),  # 雷克兰德
+    ((1769960,), "双色宝石交易", (1027497,), "双色宝石交易"),  # 珂露西亚岛
+    ((1769961,), "双色宝石交易", (1027892,), "双色宝石交易"),  # 安穆·艾兰
+    ((1769962,), "双色宝石交易", (1027665,), "双色宝石交易"),  # 伊尔美格
+    ((1769963,), "双色宝石交易", (1027709,), "双色宝石交易"),  # 拉凯提卡大森林
+    ((1769964,), "双色宝石交易", (1027766,), "双色宝石交易"),  # 黑风海
+    # 幻巧叶宗长 (宗长 · 田园郡)
+    ((1770282,), "幻巧叶兑换", (1033921,), "幻巧叶兑换"),
+    # 无人岛系列商店 (贸易小员 · 无名岛)
+    (
+        (1770601, 1770602, 1770603, 1770604, 1770643, 1770659, 1770660, 1770662, 1770709, 1770723, 1770734),
+        "无人岛贸易兑换",
+        (1043463,),
+        "无人岛贸易兑换",
+    ),
+    # PvP 表彰水晶兑换改良型地狱犬武器 (表彰水晶交易员 · 狼狱停船场)
+    ((1770684,), "表彰水晶兑换", (1043099,), "表彰水晶兑换"),
+    # 宇宙探索工具复制品 (研明威 · 憧憬湾/法恩娜/俄匊斯/奥克塞西亚)
+    ((1770975,), "宇宙工具复制品", (1052583, 1052629, 1052647, 1056821), "宇宙工具复制品"),
+    # 15 个住宅区房产证书 UI 商店
+    ((262434, 262435, 262436), "海雾村房产证书", (), ""),
+    ((262437, 262438, 262439), "薰衣草苗圃房产证书", (), ""),
+    ((262440, 262441, 262442), "高脚孤丘房产证书", (), ""),
+    ((262668, 262669, 262670), "白银乡房产证书", (), ""),
+    ((263046, 263047, 263048), "穹顶皓天房产证书", (), ""),
+    # 永结同心典礼商店 (典礼商人 · 黑衣森林东部林区)
+    ((262486,), "永结同心典礼商店", (1009762,), "永结同心典礼商店"),
+    # 多玛町人地重建商店 (杂用商人 · 多玛飞地)
+    ((262919,), "多玛町人地重建", (1025763,), "多玛町人地重建"),
+)
+
+SCRIPT_OPENED_SHOPS: dict[int, tuple[str, tuple[int, ...], str]] = {
+    sid: (shop_name, npc_ids, tab_name)
+    for shop_ids, shop_name, npc_ids, tab_name in _SCRIPT_OPENED_SHOP_SPECS
+    for sid in shop_ids
+}
+
+_EXCLUDED_UNLINKED_SHOPS = frozenset((1769474, 1770437, 1770438, 1770446))
+_RAW_SHOP_NAME_OVERRIDES = {
+    "コメンデーションクリスタルの取引": "表彰水晶兑换",
+}
+
 # Standard FFXIV currency item IDs.
 GIL_ITEM_ID = 1
 GC_SEAL_ITEMS = {
@@ -173,15 +234,8 @@ def _load_actor_locations(csv_dir: Path) -> dict[int, list[tuple[int, int, float
     return by_actor
 
 
-def _build_actor_shop_links(
-    csv_dir: Path,
-) -> tuple[dict[int, list[tuple[str, int, str, int]]], bool]:
-    """Traverse ENpcBase / EObj / FateShop -> TopicSelect / PreHandler / CustomTalk / InclusionShop -> Shop IDs.
-
-    Returns ``(shop_id -> [(actor_type, actor_id, tab_name, unlock_quest)], has_actor_tables)``.
-    """
-    has_actor_tables = (csv_dir / "ENpcBase.csv").is_file()
-    # Directed edges: handler_id -> list of (child_id, tab_name, unlock_quest)
+def load_handler_edges(csv_dir: Path) -> dict[int, list[tuple[int, str, int]]]:
+    """Load directed EventHandler edges across TopicSelect, PreHandler, CustomTalk, InclusionShop, ArrayEventHandler."""
     edges: dict[int, list[tuple[int, str, int]]] = defaultdict(list)
 
     # TopicSelect -> Shop0..9
@@ -238,6 +292,18 @@ def _build_actor_shop_links(
             if cid > 0:
                 edges[pid].append((cid, "", 0))
 
+    # ArrayEventHandler -> Data0..15
+    h, aeh_data = _read_table(csv_dir / "ArrayEventHandler.csv")
+    if h:
+        for r in aeh_data:
+            pid = _row_int(r, 0)
+            if pid <= 0:
+                continue
+            for ci in range(1, len(r)):
+                cid = _row_int(r, ci)
+                if cid >= 262144:
+                    edges[pid].append((cid, "", 0))
+
     # InclusionShop -> Category -> InclusionShopSeries -> SpecialShop
     series_to_ss: dict[int, list[int]] = defaultdict(list)
     _, iss_data = _read_table(csv_dir / "InclusionShopSeries.csv")
@@ -274,6 +340,20 @@ def _build_actor_shop_links(
                 cname, ser = info
                 for ss in series_to_ss.get(ser, ()):
                     edges[pid].append((ss, cname, 0))
+
+    return edges
+
+
+def _build_actor_shop_links(
+    csv_dir: Path,
+) -> tuple[dict[int, list[tuple[str, int, str, int]]], dict[int, str], bool]:
+    """Traverse ENpcBase / EObj / FateShop / ArrayEventHandler / WKSTreasure -> Shop IDs.
+
+    Returns ``(shop_id -> [(actor_type, actor_id, tab_name, unlock_quest)], fallback_shop_names, has_actor_tables)``.
+    """
+    has_actor_tables = (csv_dir / "ENpcBase.csv").is_file()
+    edges = load_handler_edges(csv_dir)
+    fallback_names: dict[int, str] = {}
 
     # FateShop: key is ENpc ID -> SpecialShop0..2
     fate_npcs: dict[int, list[int]] = defaultdict(list)
@@ -334,7 +414,37 @@ def _build_actor_shop_links(
             if eid > 0 and val >= 262144:
                 traverse("eobj", eid, [val])
 
-    return shop_links, has_actor_tables
+    # ArrayEventHandler direct GilShop targets (e.g. BNpc FATE reward merchants 262404..262407).
+    _, aeh_data = _read_table(csv_dir / "ArrayEventHandler.csv")
+    for r in aeh_data:
+        for ci in range(1, len(r)):
+            cid = _row_int(r, ci)
+            if 262144 <= cid < 327680 and cid not in _EXCLUDED_UNLINKED_SHOPS:
+                shop_links.setdefault(cid, [])
+                fallback_names.setdefault(cid, "危命任务临时商人")
+
+    # WKSTreasure -> Cosmic Exploration drone SpecialShop targets (1771006, 1771038).
+    h, wks_data = _read_table(csv_dir / "WKSTreasure.csv")
+    if h:
+        ss_i = find_col(h, "Unknown0", default=3)
+        for r in wks_data:
+            ss = _row_int(r, ss_i)
+            if ss >= 262144 and ss not in _EXCLUDED_UNLINKED_SHOPS:
+                shop_links.setdefault(ss, [])
+                fallback_names.setdefault(ss, "宇宙探索无人机补给")
+
+    # Declarative active script-opened shops (attached to canonical NPCs when present).
+    for sid, (shop_name, npc_ids, tab_name) in SCRIPT_OPENED_SHOPS.items():
+        shop_links.setdefault(sid, [])
+        if shop_name:
+            fallback_names.setdefault(sid, shop_name)
+        for npc_id in npc_ids:
+            entry = ("npc", npc_id, tab_name, 0)
+            if entry not in shop_seen[sid]:
+                shop_seen[sid].add(entry)
+                shop_links[sid].append(entry)
+
+    return shop_links, fallback_names, has_actor_tables
 
 
 def build_shops(
@@ -357,7 +467,7 @@ def build_shops(
     tomestone_map = _load_tomestone_map(csv_dir)
     scrip_map = _load_scrip_map(raw_items)
     actor_locs = _load_actor_locations(csv_dir)
-    shop_links, has_actor_tables = _build_actor_shop_links(csv_dir)
+    shop_links, fallback_shop_names, has_actor_tables = _build_actor_shop_links(csv_dir)
 
     # Load name lookups for NPCs, EObjs, Places, Achievements (filtered to referenced IDs at end).
     npc_names: dict[int, str] = {}
@@ -394,10 +504,11 @@ def build_shops(
 
     def ensure_shop(shop_id: int, kind: str, name: str, unlock_quest: int = 0, meta: dict | None = None) -> None:
         if shop_id not in shops_by_id:
+            clean_name = _RAW_SHOP_NAME_OVERRIDES.get(name, name) or fallback_shop_names.get(shop_id, "")
             shops_by_id[shop_id] = {
                 "id": shop_id,
                 "kind": kind,
-                "name": name,
+                "name": clean_name,
                 "unlockQuest": unlock_quest,
                 "meta": meta,
             }

@@ -49,6 +49,37 @@ const HAS_V2_RELATIONS = hasTable('item_relations');
 const HAS_SHOP_TABLES = hasTable('shop_trades');
 const HAS_MAPS_TABLE = hasTable('maps');
 const HAS_NPCS_TABLE = hasTable('npcs');
+const HAS_ACHIEVEMENTS_TABLE = hasTable('achievements');
+
+function readNpcFilterCounts() {
+  if (!HAS_NPCS_TABLE) return { shop: 0, shopLocated: 0, located: 0 };
+  const dbPath = fileURLToPath(new URL('../../cdn/data/icexiv.sqlite', import.meta.url));
+  const query = `
+    SELECT
+      SUM(CASE WHEN (flags & 2) != 0 THEN 1 ELSE 0 END) AS shop,
+      SUM(CASE WHEN (flags & 3) = 3 THEN 1 ELSE 0 END) AS shopLocated,
+      SUM(CASE WHEN (flags & 1) != 0 THEN 1 ELSE 0 END) AS located
+    FROM npcs
+  `;
+  if (typeof globalThis.Bun !== 'undefined') {
+    const { Database } = req('bun:sqlite');
+    const db = new Database(dbPath, { readonly: true });
+    try {
+      return db.prepare(query).get();
+    } finally {
+      db.close();
+    }
+  }
+  const { DatabaseSync } = req('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db.prepare(query).get();
+  } finally {
+    db.close();
+  }
+}
+
+const NPC_COUNTS = readNpcFilterCounts();
 test.beforeEach(async ({ page }) => {
   await page.route('https://**/*', route => route.abort());
 });
@@ -673,13 +704,16 @@ test('NPC catalog, detail sections, map dialog, cross-links and redirects work c
   await expect(resetBtn).toBeHidden();
   await expect(filterBadge).toBeHidden();
 
-  // Combine 商店 tab with 仅显示有坐标 orthogonal switch (1,043 -> 423)
+  // Combine 商店 tab with 仅显示有坐标 orthogonal switch
+  const shopCountText = Number(NPC_COUNTS.shop).toLocaleString('en-US');
+  const shopLocatedText = Number(NPC_COUNTS.shopLocated).toLocaleString('en-US');
+  const locatedText = Number(NPC_COUNTS.located).toLocaleString('en-US');
   await page.locator('#npc-catalog .npc-tab-btn', { hasText: '商店' }).click();
-  await expect(page.locator('#npc-catalog-status')).toContainText('1,043');
+  await expect(page.locator('#npc-catalog-status')).toContainText(shopCountText);
   await expect(resetBtn).toBeVisible();
   await locatedSwitch.click();
   await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('#npc-catalog-status')).toContainText('423');
+  await expect(page.locator('#npc-catalog-status')).toContainText(shopLocatedText);
   await expect(filterBadge).toHaveText('1');
   expect(new URL(page.url()).searchParams.get('tab')).toBe('shop');
   expect(new URL(page.url()).searchParams.get('located')).toBe('1');
@@ -698,17 +732,17 @@ test('NPC catalog, detail sections, map dialog, cross-links and redirects work c
   await expect(page.locator('#npc-catalog .npc-list-table tbody tr').first()).toBeVisible();
   await expect(page.locator('#npc-catalog .npc-tab-btn', { hasText: '全部 NPC' })).toHaveAttribute('aria-pressed', 'true');
   await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('#npc-catalog-status')).toContainText('21,122');
+  await expect(page.locator('#npc-catalog-status')).toContainText(locatedText);
   await expect(filterBadge).toHaveText('1');
   await expect(resetBtn).toBeVisible();
   expect(new URL(page.url()).searchParams.get('tab')).toBeNull();
   expect(new URL(page.url()).searchParams.get('located')).toBe('1');
   await page.locator('#npc-catalog .npc-tab-btn', { hasText: '商店' }).click();
-  await expect(page.locator('#npc-catalog-status')).toContainText('423');
+  await expect(page.locator('#npc-catalog-status')).toContainText(shopLocatedText);
   await page.goBack();
   await expect(page.locator('#npc-catalog .npc-tab-btn', { hasText: '全部 NPC' })).toHaveAttribute('aria-pressed', 'true');
   await expect(locatedSwitch).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('#npc-catalog-status')).toContainText('21,122');
+  await expect(page.locator('#npc-catalog-status')).toContainText(locatedText);
 
   await resetBtn.click();
   await page.locator('#npc-catalog .npc-tab-btn', { hasText: '九宫幻卡' }).click();
@@ -1418,5 +1452,53 @@ test('国内页面每次加载只向同源请求一次统计脚本', async ({ pa
     requests.length = 0;
     await page.goto(path);
     expect(requests).toEqual([new URL('/_analytics/tracker.js', baseURL).href]);
+  }
+});
+
+test('Phase 1 新增物品来源分组（活跃未链接商店、九宫幻卡、成就奖励、幻化套装、任务货币）桌面与移动端正常渲染且零横向溢出', async ({ page }) => {
+  test.skip(!HAS_ACHIEVEMENTS_TABLE, 'achievements table not present in current SQLite fixture');
+
+  const checkZeroOverflow = async () => {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  };
+
+  for (const vp of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(vp);
+
+    // 1. 活跃未链接商店捞回（优雷卡元素防具 24087 & 无人岛 38217）
+    await page.goto('items/24087.html');
+    await expect(page.locator('#source-shop_exchange')).toContainText('调查队的工匠');
+    await expect(page.locator('#source-shop_exchange .map-coord-btn').first()).toBeVisible();
+    await checkZeroOverflow();
+
+    // 2. 九宫幻卡多来源（副本 + NPC 对战 + 幻卡包）
+    await page.goto('items/12260.html');
+    await expect(page.locator('#source-triple_triad')).toContainText('副本掉落');
+    await expect(page.locator('#source-triple_triad')).toContainText('NPC 对战');
+    await expect(page.locator('#source-triple_triad .shop-npc-link').first()).toBeVisible();
+    await checkZeroOverflow();
+
+    await page.goto('items/9836.html');
+    await expect(page.locator('#source-triple_triad')).toContainText('幻卡包');
+    await expect(page.locator('#source-triple_triad .shop-item-link').first()).toBeVisible();
+    await checkZeroOverflow();
+
+    // 3. 成就奖励（战狮角笛 7848）
+    await page.goto('items/7848.html');
+    await expect(page.locator('#source-achievement')).toContainText('顽强骑士');
+    await expect(page.locator('#source-achievement')).toContainText('20 成就点');
+    await checkZeroOverflow();
+
+    // 4. 幻化柜套装打包（幻象套装 50631）与部件用途
+    await page.goto('items/50631.html');
+    await expect(page.locator('#source-mirage_outfit')).toContainText('在旅馆幻化柜中将以下');
+    await expect(page.locator('#source-mirage_outfit .recipe-mat-link')).toHaveCount(9);
+    await checkZeroOverflow();
+
+    // 5. 任务神典石奖励（亚拉戈诗学神典石 28）
+    await page.goto('items/28.html');
+    await expect(page.locator('#source-quest')).toContainText('神典石奖励');
+    await checkZeroOverflow();
   }
 });

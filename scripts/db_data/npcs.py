@@ -6,6 +6,9 @@ from collections import defaultdict
 from pathlib import Path
 
 from .csv_io import as_flag, as_int, find_col, pack_model, raw_rows, sheet
+from .schema import compact_json
+from .shops import load_handler_edges
+from .tables import ActionRow
 
 # Bitmask flags stored in npcs.flags (all explicit, factual attributes).
 FLAG_HAS_LOCATION = 1
@@ -344,8 +347,31 @@ def build_npcs(
                 place_names[pid] = nm
 
     npc_locs, _ = _load_npc_locations(csv_dir)
+    handler_edges = load_handler_edges(csv_dir) if triple_triad else {}
     shop_ids = shop_npc_ids or set()
     quest_ids = quest_npc_ids or set()
+
+    def _resolve_triple_triad(roots: list[int]) -> dict | None:
+        if not triple_triad or not roots:
+            return None
+        for rid in roots:
+            if rid in triple_triad:
+                return triple_triad[rid]
+        if not handler_edges:
+            return None
+        stack = list(roots)
+        visited: set[int] = set()
+        while stack:
+            cur = stack.pop()
+            if cur in visited:
+                continue
+            visited.add(cur)
+            if cur in triple_triad:
+                return triple_triad[cur]
+            for nxt, _, _ in handler_edges.get(cur, ()):
+                if nxt not in visited:
+                    stack.append(nxt)
+        return None
 
     # 3. Scan ENpcBase once and merge with ENpcResident.
     npcs_out: list[dict] = []
@@ -385,11 +411,8 @@ def build_npcs(
 
         tt_entry = None
         if triple_triad:
-            for i in range(32):
-                val = as_int(row, f"ENpcData{i}")
-                if val in triple_triad:
-                    tt_entry = triple_triad[val]
-                    break
+            roots = [val for i in range(32) if (val := as_int(row, f"ENpcData{i}")) > 0]
+            tt_entry = _resolve_triple_triad(roots)
 
         sat_entry = satisfaction_by_npc.get(nid)
 
@@ -443,4 +466,169 @@ def build_npcs(
             "tribes": tribes,
             "places": used_places,
         },
+    }
+
+
+def build_triple_triad_relations(
+    csv_dir: Path,
+    raw_by_id: dict[int, dict[str, str]],
+    actions: dict[int, ActionRow],
+    npcs_doc: dict | None,
+    *,
+    duty_ids: set[int] | None = None,
+    shop_source_items: set[int] | None = None,
+    ach_source_pairs: set[tuple[int, int]] | None = None,
+) -> dict:
+    """Build deduplicated ``item_relations`` (kind='triple_triad') from NPC duels and TripleTriadCardResident."""
+    csv_dir = Path(csv_dir)
+    valid_items = set(raw_by_id)
+    valid_duties = duty_ids or set()
+    covered_shops = shop_source_items or set()
+    covered_achs = ach_source_pairs or set()
+
+    # Track per-item (role, target_id, meta_json) in deterministic order.
+    per_item: dict[int, list[tuple[str, int, str | None]]] = defaultdict(list)
+    seen_entries: set[tuple[int, str, int]] = set()
+    emitted_duels: set[tuple[int, int]] = set()
+
+    def add_rel(item_id: int, role: str, target_id: int, meta: dict | None = None) -> None:
+        key = (item_id, role, target_id)
+        if key in seen_entries:
+            return
+        seen_entries.add(key)
+        per_item[item_id].append((role, target_id, compact_json(meta) if meta else None))
+
+    # 1. NPC duel rewards already linked to named NPCs.
+    if npcs_doc is not None:
+        for npc in npcs_doc.get("npcs", ()):
+            tt = npc.get("tripleTriad")
+            if not tt:
+                continue
+            npc_id = int(npc["id"])
+            for iid in tt.get("rewards", ()):
+                iid_int = int(iid)
+                if iid_int in valid_items:
+                    emitted_duels.add((iid_int, npc_id))
+                    add_rel(iid_int, "npc_duel", npc_id)
+
+    # 2. TripleTriadCardResident.csv official acquisition mapping across all cards.
+    used_places: dict[str, str] = {}
+    res_path = csv_dir / "TripleTriadCardResident.csv"
+    if res_path.is_file() and actions:
+        card_to_item: dict[int, int] = {}
+        for iid, row in raw_by_id.items():
+            act = actions.get(as_int(row, "ItemAction"))
+            if act and act.kind == 3357 and act.data[0] > 0:
+                card_to_item[act.data[0]] = iid
+
+        fate_names: dict[int, str] = {}
+        if (csv_dir / "Fate.csv").is_file():
+            for row in sheet(csv_dir / "Fate.csv"):
+                fid = as_int(row, "#")
+                nm = row.get("Name", "").strip()
+                if fid > 0 and nm:
+                    fate_names[fid] = nm
+
+        comp_names: dict[int, str] = {}
+        if (csv_dir / "TripleTriadCompetition.csv").is_file():
+            for row in sheet(csv_dir / "TripleTriadCompetition.csv"):
+                cid = as_int(row, "#")
+                nm = row.get("Name", "").strip()
+                if cid > 0 and nm:
+                    comp_names[cid] = nm
+
+        place_names: dict[int, str] = {}
+        if (csv_dir / "PlaceName.csv").is_file():
+            for row in sheet(csv_dir / "PlaceName.csv"):
+                pid = as_int(row, "#")
+                nm = row.get("Name", "").strip()
+                if pid > 0 and nm:
+                    place_names[pid] = nm
+
+        terr_place: dict[int, int] = {}
+        if (csv_dir / "TerritoryType.csv").is_file():
+            for row in sheet(csv_dir / "TerritoryType.csv"):
+                tid = as_int(row, "#")
+                pid = as_int(row, "PlaceName")
+                if tid > 0 and pid > 0:
+                    terr_place[tid] = pid
+
+        for row in sheet(res_path):
+            cid = as_int(row, "#")
+            item_id = card_to_item.get(cid)
+            if not item_id:
+                continue
+            atype = as_int(row, "AcquisitionType")
+            acq = as_int(row, "Acquisition")
+            loc = as_int(row, "Location")
+            quest_id = as_int(row, "Quest")
+
+            if atype in (2, 3, 12, 14):
+                if acq > 0 and (not valid_duties or acq in valid_duties):
+                    add_rel(item_id, "duty", acq)
+                elif acq > 0:
+                    add_rel(item_id, "other", acq, {"acquisitionType": atype})
+            elif atype == 6:
+                if acq > 0 and (item_id, acq) not in emitted_duels:
+                    add_rel(item_id, "npc_duel", acq)
+            elif atype == 10:
+                if acq > 0 and item_id not in covered_shops:
+                    add_rel(item_id, "npc_buy", acq)
+            elif atype == 8:
+                if acq in valid_items:
+                    add_rel(item_id, "card_pack", acq)
+            elif atype == 9:
+                if acq in valid_items:
+                    add_rel(item_id, "treasure", acq)
+            elif atype == 11:
+                if acq > 0 and (item_id, acq) not in covered_achs:
+                    add_rel(item_id, "achievement", acq)
+            elif atype == 4:
+                meta: dict = {}
+                if acq in fate_names:
+                    meta["fateName"] = fate_names[acq]
+                if loc > 0 and (not valid_duties or loc in valid_duties):
+                    meta["dutyId"] = loc
+                add_rel(item_id, "fate", acq, meta or None)
+            elif atype == 5:
+                meta = {}
+                if acq in fate_names:
+                    meta["fateName"] = fate_names[acq]
+                pid = terr_place.get(loc, 0)
+                if pid > 0:
+                    meta["placeId"] = pid
+                    if pid in place_names:
+                        used_places[str(pid)] = place_names[pid]
+                add_rel(item_id, "fate", acq, meta or None)
+            elif atype == 7:
+                meta = {}
+                if acq in comp_names:
+                    meta["competition"] = comp_names[acq]
+                add_rel(item_id, "tournament", acq, meta or None)
+            elif atype == 1:
+                add_rel(item_id, "default", quest_id, {"note": "解锁九宫幻卡初始赠送"})
+            elif atype > 0:
+                add_rel(item_id, "other", acq, {"acquisitionType": atype})
+
+    role_order = {
+        "duty": 0,
+        "npc_duel": 1,
+        "npc_buy": 2,
+        "card_pack": 3,
+        "treasure": 4,
+        "achievement": 5,
+        "fate": 6,
+        "tournament": 7,
+        "default": 8,
+        "other": 9,
+    }
+    relations: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]] = []
+    for item_id in sorted(per_item):
+        entries = sorted(per_item[item_id], key=lambda e: (role_order.get(e[0], 99), e[1]))
+        for pos, (role, target_id, meta_json) in enumerate(entries):
+            relations.append((item_id, "source", "triple_triad", target_id, role, 1, 0, None, pos, meta_json))
+
+    return {
+        "relations": relations,
+        "places": used_places,
     }

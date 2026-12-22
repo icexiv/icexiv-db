@@ -12,12 +12,20 @@ import urllib.request
 
 from .csv_io import as_flag, as_int, file_sha256, sha256_bytes, sheet
 from .maps import build_maps
-from .npcs import build_npcs
+from .npcs import build_npcs, build_triple_triad_relations
 from .quests import build_quests
 from .routes import resolve_consumable, resolve_orchestrion, resolve_preview, resolve_unlock
 from .schema import IcexivDbWriter, compact_json
 from .shops import build_shops
-from .tables import CRAFT_TYPES, PORTRAIT_CSVS, build_portraits, build_recipes, load_tables
+from .tables import (
+    CRAFT_TYPES,
+    PORTRAIT_CSVS,
+    build_achievements,
+    build_mirage_outfit_relations,
+    build_portraits,
+    build_recipes,
+    load_tables,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_VERSION = 3
@@ -37,7 +45,8 @@ USED_CSVS = (
     "ExVersion.csv", "JournalGenre.csv", "JournalCategory.csv",
     "PlaceName.csv", "ENpcResident.csv", "ENpcBase.csv", "NpcEquip.csv",
     "Race.csv", "Tribe.csv", "Balloon.csv",
-    "TripleTriad.csv", "TripleTriadCard.csv", "TripleTriadRule.csv",
+    "TripleTriad.csv", "TripleTriadCard.csv", "TripleTriadCardResident.csv", "TripleTriadCompetition.csv", "TripleTriadRule.csv",
+    "Fate.csv",
     "BeastTribe.csv", "BeastReputationRank.csv",
     "GrandCompany.csv", "QuestRewardOther.csv", "Action.csv", "GeneralAction.csv",
     "ContentFinderCondition.csv", "ContentType.csv", "InstanceContent.csv", "TomestonesItem.csv", "Level.csv", "Map.csv", "MapMarker.csv", "Aetheryte.csv", "Festival.csv",
@@ -49,8 +58,9 @@ USED_CSVS = (
     "AnimaWeapon5TradeItem.csv", "HWDGathererInspection.csv", "HWDGathererInspectionReward.csv",
     "GatheringItem.csv", "FishParameter.csv", "LotteryExchangeShop.csv",
     "InclusionShop.csv", "InclusionShopCategory.csv", "InclusionShopSeries.csv", "FateShop.csv",
+    "ArrayEventHandler.csv", "WKSTreasure.csv",
     "TopicSelect.csv", "PreHandler.csv", "CustomTalk.csv", "CustomTalkNestHandlers.csv", "CustomTalkSimpleNest.csv",
-    "Achievement.csv",
+    "Achievement.csv", "AchievementCategory.csv", "AchievementKind.csv", "Title.csv",
     "SatisfactionNpc.csv", "DeliveryQuest.csv",
     "GCRankLimsaMaleText.csv", "GCRankGridaniaMaleText.csv", "GCRankUldahMaleText.csv",
     "EventItem.csv", "EObj.csv", "EObjName.csv", "BNpcName.csv",
@@ -416,17 +426,25 @@ def build(
             if unlock == "肖像教材":
                 portrait_ids.add(iid)
 
+    valid_item_ids = set(raw_by_id)
     portraits_by_id = build_portraits(csv_dir, raw_by_id, tables.actions, portrait_ids)
     recipes_doc = build_recipes(csv_dir, raw_by_id, tables.actions)
+    achievements_doc = build_achievements(csv_dir, valid_item_ids)
+    mirage_outfit_relations = build_mirage_outfit_relations(tables.outfits, valid_item_ids)
     item_names = {str(iid): raw_by_id[iid]["Name"] for iid in sorted_ids}
     quests_doc = build_quests(csv_dir, item_names, commit=commit)
     shops_doc = build_shops(csv_dir, raw_by_id)
     shop_npc_ids: set[int] = set()
+    shop_source_items: set[int] = set()
     if shops_doc is not None:
         for row in shops_doc.get("shopNpcs", ()):
             if row[1] == "npc":
                 shop_npc_ids.add(int(row[2]))
+        for rel in shops_doc.get("relations", ()):
+            if rel[1] == "source":
+                shop_source_items.add(int(rel[0]))
     quest_npc_ids: set[int] = set()
+    duty_ids: set[int] = set()
     if quests_doc is not None:
         for q in quests_doc.get("quests", []):
             if q.get("issuer"):
@@ -437,11 +455,27 @@ def build(
                 meta = t.get("meta")
                 if isinstance(meta, dict) and meta.get("npc"):
                     quest_npc_ids.add(int(meta["npc"]))
+        for d in quests_doc.get("duties", ()):
+            duty_ids.add(int(d["id"]))
     npcs_doc = build_npcs(
         csv_dir,
-        set(raw_by_id),
+        valid_item_ids,
         shop_npc_ids=shop_npc_ids,
         quest_npc_ids=quest_npc_ids,
+    )
+    ach_source_pairs: set[tuple[int, int]] = set()
+    if achievements_doc is not None:
+        for rel in achievements_doc.get("relations", ()):
+            if rel[1] == "source" and rel[2] == "achievement":
+                ach_source_pairs.add((int(rel[0]), int(rel[3])))
+    tt_relations_doc = build_triple_triad_relations(
+        csv_dir,
+        raw_by_id,
+        tables.actions,
+        npcs_doc,
+        duty_ids=duty_ids,
+        shop_source_items=shop_source_items,
+        ach_source_pairs=ach_source_pairs,
     )
     referenced_map_ids: set[int] = set()
     if shops_doc is not None:
@@ -530,12 +564,20 @@ def build(
         db.write_items(items, versions)
         db.write_recipes(recipes_doc)
         db.write_gear_groups(gear_groups, gear_by_item)
+        if mirage_outfit_relations:
+            db.write_item_relations(mirage_outfit_relations)
+        if achievements_doc is not None:
+            db.write_achievements(achievements_doc)
         if quests_doc is not None:
             db.write_quests(quests_doc)
         if shops_doc is not None:
             db.write_shops(shops_doc)
         if npcs_doc is not None:
             db.write_npcs(npcs_doc)
+        if tt_relations_doc.get("places"):
+            db.write_lookup("places", tt_relations_doc["places"])
+        if tt_relations_doc.get("relations"):
+            db.write_item_relations(tt_relations_doc["relations"])
         if maps_doc is not None:
             db.write_maps(maps_doc)
 
@@ -563,6 +605,7 @@ def build(
             "shops": len(shops_doc["shops"]) if shops_doc is not None else 0,
             "shopTrades": len(shops_doc["trades"]) if shops_doc is not None else 0,
             "npcs": len(npcs_doc["npcs"]) if npcs_doc is not None else 0,
+            "achievements": len(achievements_doc["achievements"]) if achievements_doc is not None else 0,
         },
         "market": {
             "path": "profiles/market.json",

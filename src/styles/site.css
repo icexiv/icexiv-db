@@ -618,6 +618,18 @@ td .item-icon {margin-right:8px}
 .shop-use-npc {display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 4px;color:var(--dim);font-size:.8rem}
 .shop-use-npc .map-coord-btn {font-size:.8rem}
 .shop-lottery-title {font-weight:550;color:var(--ink)}
+.achievement-row {align-items:flex-start}
+.achievement-main {flex-direction:column;align-items:flex-start;gap:3px}
+.achievement-head {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0}
+.achievement-name {font-weight:600;color:var(--ink)}
+.achievement-desc {margin:0;color:var(--dim);font-size:.82rem;line-height:1.5;overflow-wrap:anywhere}
+.tt-source-main {align-items:center}
+.tt-npc-wrap {display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}
+.tt-npc-wrap .map-coord-btn {font-size:.8rem}
+.tt-source-title {font-weight:550;color:var(--ink)}
+.mirage-outfit-box {padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.mirage-outfit-note {margin:0 0 10px;color:var(--dim);font-size:.82rem;line-height:1.45}
+.mirage-parts-grid {margin:0}
 .map-coord-btn {
   display:inline-flex;align-items:center;gap:3px;max-width:100%;
   padding:1px 6px 1px 4px;border:1px solid transparent;border-radius:4px;

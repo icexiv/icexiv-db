@@ -67,11 +67,52 @@ export interface ShopItemEntry {
 export interface ShopSourceEntry {
   tradeKind: string;
   kindLabel: string;
+  shopName?: string;
   receives: ShopItemEntry[];
   costs: ShopItemEntry[];
   free: boolean;
   requirements: { label: string; questId?: string }[];
   npcs: ShopNpcInfo[];
+}
+
+export interface AchievementRelationEntry {
+  achievementId: number;
+  name: string;
+  description: string;
+  points: number;
+  categoryLabel: string;
+  titleName?: string;
+}
+
+export interface TripleTriadNpcInfo {
+  id: number;
+  name: string;
+  place: string;
+  coord: string;
+  mapId?: number;
+  mapX?: number;
+  mapY?: number;
+}
+
+export interface TripleTriadRelationEntry {
+  role: string;
+  roleLabel: string;
+  title: string;
+  sub?: string;
+  href?: string;
+  item?: ItemRef;
+  npc?: TripleTriadNpcInfo;
+  unlockQuest?: { id: string; name: string };
+  tags: string[];
+}
+
+export interface MirageOutfitPartEntry {
+  item: ItemRef;
+}
+
+export interface MirageOutfitUseEntry {
+  outfit: ItemRef;
+  partCount: number;
 }
 
 export interface ShopUseEntry {
@@ -103,6 +144,10 @@ export type RelationEntry =
   | QuestRelationEntry
   | ShopSourceEntry
   | ShopUseEntry
+  | AchievementRelationEntry
+  | TripleTriadRelationEntry
+  | MirageOutfitPartEntry
+  | MirageOutfitUseEntry
   | GenericRelationEntry;
 
 export interface RelationGroup {
@@ -138,6 +183,9 @@ export interface RelationContext {
   hasItemRelations: boolean;
   hasShops?: boolean;
   hasShopMapIds?: boolean;
+  hasAchievements?: boolean;
+  hasDuties?: boolean;
+  hasNpcs?: boolean;
   sectionShort: Record<string, string>;
   lookup: <T>(kind: string, id: string | number) => T | undefined;
   toItemRef: (id: number, name: string | null, icon: number | null, category: number | null, version?: string | null) => ItemRef;
@@ -165,9 +213,24 @@ const QUEST_ROLE_LABEL: Record<string, string> = {
   class_job: '职业奖励',
   beast_rank: '声望分档',
   catalyst: '水晶奖励',
+  currency: '任务货币',
+  tomestone: '神典石奖励',
   turn_in: '任务交纳',
   class_job_required: '职业交纳',
   script_turn_in: '任务交纳',
+};
+
+const TRIPLE_TRIAD_ROLE_LABEL: Record<string, string> = {
+  duty: '副本掉落',
+  npc_duel: 'NPC 对战',
+  npc_buy: 'NPC 购买',
+  card_pack: '幻卡包',
+  treasure: '埋藏宝藏',
+  achievement: '成就奖励',
+  fate: '危命任务',
+  tournament: '幻卡大赛',
+  default: '初始赠送',
+  other: '其他途径',
 };
 
 export function formatQuestItemMeta(
@@ -210,7 +273,18 @@ export function formatQuestItemMeta(
 }
 
 export function createRelationRegistry(ctx: RelationContext) {
-  const { db, hasItemRelations, hasShops = false, hasShopMapIds = false, sectionShort, lookup, toItemRef } = ctx;
+  const {
+    db,
+    hasItemRelations,
+    hasShops = false,
+    hasShopMapIds = false,
+    hasAchievements = false,
+    hasDuties = false,
+    hasNpcs = false,
+    sectionShort,
+    lookup,
+    toItemRef,
+  } = ctx;
 
   const stmts: Record<string, SqliteStatement> = hasItemRelations
     ? {
@@ -297,6 +371,64 @@ export function createRelationRegistry(ctx: RelationContext) {
               `),
             }
           : {}),
+        ...(hasAchievements
+          ? {
+              achievementCount: db.prepare(`
+                SELECT COUNT(*) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'source' AND kind = 'achievement'
+              `),
+              achievementPage: db.prepare(`
+                SELECT a.id, a.name, a.description, a.points, a.category_id, a.kind_id, a.title_id
+                FROM item_relations ir
+                JOIN achievements a ON a.id = ir.target_id
+                WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = 'achievement'
+                ORDER BY ir.pos, a.id
+                LIMIT ? OFFSET ?
+              `),
+              achievementNameById: db.prepare('SELECT name FROM achievements WHERE id = ?'),
+            }
+          : {}),
+        tripleTriadCount: db.prepare(`
+          SELECT COUNT(*) AS cnt
+          FROM item_relations
+          WHERE item_id = ? AND direction = 'source' AND kind = 'triple_triad'
+        `),
+        tripleTriadPage: db.prepare(`
+          SELECT role, target_id, meta_json
+          FROM item_relations
+          WHERE item_id = ? AND direction = 'source' AND kind = 'triple_triad'
+          ORDER BY pos, id
+          LIMIT ? OFFSET ?
+        `),
+        mirageSourceCount: db.prepare(`
+          SELECT COUNT(*) AS cnt
+          FROM item_relations
+          WHERE item_id = ? AND direction = 'source' AND kind = 'mirage_outfit'
+        `),
+        mirageSourcePage: db.prepare(`
+          SELECT ir.target_id AS part_id, i.name, i.icon, i.category
+          FROM item_relations ir
+          LEFT JOIN items i ON i.id = ir.target_id
+          WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = 'mirage_outfit'
+          ORDER BY ir.pos, ir.target_id
+          LIMIT ? OFFSET ?
+        `),
+        mirageUseCount: db.prepare(`
+          SELECT COUNT(*) AS cnt
+          FROM item_relations
+          WHERE item_id = ? AND direction = 'use' AND kind = 'mirage_outfit'
+        `),
+        mirageUsePage: db.prepare(`
+          SELECT ir.target_id AS outfit_id, i.name, i.icon, i.category,
+                 (SELECT COUNT(*) FROM item_relations p
+                  WHERE p.item_id = ir.target_id AND p.direction = 'source' AND p.kind = 'mirage_outfit') AS part_count
+          FROM item_relations ir
+          LEFT JOIN items i ON i.id = ir.target_id
+          WHERE ir.item_id = ? AND ir.direction = 'use' AND ir.kind = 'mirage_outfit'
+          ORDER BY ir.pos, ir.target_id
+          LIMIT ? OFFSET ?
+        `),
       }
     : {
         // v1 fallback while an older icexiv.sqlite is still served before update-data publishes v2.
@@ -658,7 +790,8 @@ export function createRelationRegistry(ctx: RelationContext) {
       });
     }
     if (req?.achievement && req.achievement > 0) {
-      const achName = lookup<string>('achievements', req.achievement);
+      const achName = lookup<string>('achievements', req.achievement)
+        ?? (hasAchievements ? stmts.achievementNameById.get<{ name: string }>(req.achievement)?.name : undefined);
       out.push({ label: achName ? `需成就：${achName}` : `需成就 #${req.achievement}` });
     }
     if (req?.gc && req.gc > 0) {
@@ -776,9 +909,13 @@ export function createRelationRegistry(ctx: RelationContext) {
 
     const entries: ShopSourceEntry[] = slice.map(g => {
       const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questNames);
+      const fallbackShopName = !npcs.length
+        ? g.shopIds.map(sid => normalizeShopDisplayName(g.shopNames.get(sid) ?? '')).find(Boolean)
+        : undefined;
       return {
         tradeKind: g.kind,
         kindLabel: SHOP_KIND_LABEL[g.kind] ?? g.kind,
+        ...(fallbackShopName ? { shopName: fallbackShopName } : {}),
         receives: toShopItemEntries(g.receives, itemsById),
         costs: toShopItemEntries(g.costs, itemsById),
         free: g.costs.length === 0,
@@ -887,6 +1024,276 @@ export function createRelationRegistry(ctx: RelationContext) {
     return { total, entries };
   }
 
+  function formatAchievementCategory(categoryId: number, kindId: number): string {
+    const cat = categoryId > 0 ? lookup<{ name: string; kind: number }>('achievement_categories', categoryId) : undefined;
+    const resolvedKindId = kindId > 0 ? kindId : (cat?.kind ?? 0);
+    const kindName = resolvedKindId > 0 ? (lookup<string>('achievement_kinds', resolvedKindId) ?? '') : '';
+    const catName = cat?.name ?? '';
+    if (kindName && catName && kindName !== catName) return `${kindName} · ${catName}`;
+    return catName || kindName;
+  }
+
+  function formatTitleName(titleId: number): string | undefined {
+    if (titleId <= 0) return undefined;
+    const title = lookup<{ m: string; f: string }>('titles', titleId);
+    if (!title) return undefined;
+    if (title.m && title.f && title.m !== title.f) return `${title.m} / ${title.f}`;
+    return title.m || title.f || undefined;
+  }
+
+  function fetchAchievementSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasAchievements) return { total: 0, entries: [] };
+    const total = Number(stmts.achievementCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.achievementPage.all<{
+      id: number; name: string; description: string; points: number;
+      category_id: number; kind_id: number; title_id: number;
+    }>(itemId, limit, offset);
+    const entries: AchievementRelationEntry[] = rows.map(r => {
+      const titleName = formatTitleName(Number(r.title_id || 0));
+      return {
+        achievementId: Number(r.id),
+        name: r.name,
+        description: r.description || '',
+        points: Number(r.points || 0),
+        categoryLabel: formatAchievementCategory(Number(r.category_id || 0), Number(r.kind_id || 0)),
+        ...(titleName ? { titleName } : {}),
+      };
+    });
+    return { total, entries };
+  }
+
+  function fetchTripleTriadSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations) return { total: 0, entries: [] };
+    const total = Number(stmts.tripleTriadCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.tripleTriadPage.all<{ role: string; target_id: number; meta_json: string | null }>(itemId, limit, offset);
+    if (!rows.length) return { total, entries: [] };
+
+    const parsed = rows.map(r => ({
+      role: r.role,
+      targetId: Number(r.target_id),
+      meta: r.meta_json ? (JSON.parse(r.meta_json) as Record<string, unknown>) : null,
+    }));
+
+    const dutyIds = new Set<number>();
+    const npcIds = new Set<number>();
+    const packItemIds = new Set<number>();
+    const achIds = new Set<number>();
+    const questIds = new Set<number>();
+
+    for (const r of parsed) {
+      if (r.role === 'duty' && r.targetId > 0) dutyIds.add(r.targetId);
+      if ((r.role === 'npc_duel' || r.role === 'npc_buy') && r.targetId > 0) npcIds.add(r.targetId);
+      if ((r.role === 'card_pack' || r.role === 'treasure') && r.targetId > 0) packItemIds.add(r.targetId);
+      if (r.role === 'achievement' && r.targetId > 0) achIds.add(r.targetId);
+      if (r.role === 'default' && r.targetId > 0) questIds.add(r.targetId);
+      if (r.role === 'fate' && typeof r.meta?.dutyId === 'number' && r.meta.dutyId > 0) {
+        dutyIds.add(r.meta.dutyId);
+      }
+    }
+
+    const dutiesById = new Map<number, { name: string; typeName: string; levelReq: number }>();
+    const dutyUnlockQuest = new Map<number, { id: number; name: string }>();
+    if (hasDuties && dutyIds.size) {
+      const list = [...dutyIds];
+      const placeholders = list.map(() => '?').join(',');
+      for (const d of db.prepare(
+        `SELECT id, name, type_name, level_req FROM duties WHERE id IN (${placeholders})`,
+      ).all<{ id: number; name: string; type_name: string; level_req: number }>(...list)) {
+        dutiesById.set(Number(d.id), {
+          name: d.name,
+          typeName: d.type_name || '',
+          levelReq: Number(d.level_req || 0),
+        });
+      }
+      for (const qd of db.prepare(`
+        SELECT qd.duty_id, q.id AS quest_id, q.name
+        FROM quest_duties qd
+        JOIN quests q ON q.id = qd.quest_id
+        WHERE qd.duty_id IN (${placeholders}) AND qd.role IN ('unlock', 'unlock_and_clear')
+        ORDER BY qd.duty_id, q.id
+      `).all<{ duty_id: number; quest_id: number; name: string }>(...list)) {
+        const did = Number(qd.duty_id);
+        if (!dutyUnlockQuest.has(did)) {
+          dutyUnlockQuest.set(did, { id: Number(qd.quest_id), name: qd.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim() });
+        }
+      }
+    }
+
+    const npcsById = new Map<number, { name: string; fee: number; loc?: { mapId: number; placeId: number; mapX: number; mapY: number } }>();
+    if (hasNpcs && npcIds.size) {
+      const list = [...npcIds];
+      const placeholders = list.map(() => '?').join(',');
+      for (const n of db.prepare(
+        `SELECT id, name, triple_triad_json FROM npcs WHERE id IN (${placeholders})`,
+      ).all<{ id: number; name: string; triple_triad_json: string | null }>(...list)) {
+        let fee = 0;
+        if (n.triple_triad_json) {
+          try {
+            const tt = JSON.parse(n.triple_triad_json) as { fee?: number };
+            fee = Number(tt.fee || 0);
+          } catch {
+            fee = 0;
+          }
+        }
+        npcsById.set(Number(n.id), { name: n.name, fee });
+      }
+      for (const loc of db.prepare(`
+        SELECT npc_id, map_id, place_id, map_x, map_y
+        FROM npc_locations
+        WHERE npc_id IN (${placeholders})
+        ORDER BY npc_id, pos
+      `).all<{ npc_id: number; map_id: number; place_id: number; map_x: number; map_y: number }>(...list)) {
+        const bucket = npcsById.get(Number(loc.npc_id));
+        if (bucket && !bucket.loc) {
+          bucket.loc = {
+            mapId: Number(loc.map_id || 0),
+            placeId: Number(loc.place_id || 0),
+            mapX: Number(loc.map_x),
+            mapY: Number(loc.map_y),
+          };
+        }
+      }
+    }
+
+    const itemsById = batchLoadItems(packItemIds);
+    const questNames = batchLoadQuestNames(questIds);
+
+    const achsById = new Map<number, { name: string; points: number }>();
+    if (hasAchievements && achIds.size) {
+      const list = [...achIds];
+      const placeholders = list.map(() => '?').join(',');
+      for (const a of db.prepare(
+        `SELECT id, name, points FROM achievements WHERE id IN (${placeholders})`,
+      ).all<{ id: number; name: string; points: number }>(...list)) {
+        achsById.set(Number(a.id), { name: a.name, points: Number(a.points || 0) });
+      }
+    }
+
+    const entries: TripleTriadRelationEntry[] = parsed.map(r => {
+      const roleLabel = TRIPLE_TRIAD_ROLE_LABEL[r.role] ?? r.role;
+      const tags: string[] = [];
+
+      if (r.role === 'duty') {
+        const d = dutiesById.get(r.targetId);
+        const uq = dutyUnlockQuest.get(r.targetId);
+        if (d?.typeName) tags.push(d.typeName);
+        if (d && d.levelReq > 0) tags.push(`Lv.${d.levelReq}`);
+        return {
+          role: r.role,
+          roleLabel,
+          title: d?.name ?? `副本 #${r.targetId}`,
+          ...(uq ? { unlockQuest: { id: String(uq.id), name: uq.name } } : {}),
+          tags,
+        };
+      }
+
+      if (r.role === 'npc_duel' || r.role === 'npc_buy') {
+        const n = npcsById.get(r.targetId);
+        const name = n?.name ?? lookup<string>('npcs', r.targetId) ?? `NPC #${r.targetId}`;
+        const place = n?.loc && n.loc.placeId > 0 ? (lookup<string>('places', n.loc.placeId) ?? '') : '';
+        const coord = n?.loc ? `(${n.loc.mapX.toFixed(1)}, ${n.loc.mapY.toFixed(1)})` : '';
+        if (r.role === 'npc_duel' && n && n.fee > 0) {
+          tags.push(`对战费 ${n.fee} 金碟币`);
+        }
+        return {
+          role: r.role,
+          roleLabel,
+          title: name,
+          href: `npcs/${r.targetId}.html`,
+          npc: {
+            id: r.targetId,
+            name,
+            place,
+            coord,
+            ...(n?.loc && n.loc.mapId > 0 ? { mapId: n.loc.mapId, mapX: n.loc.mapX, mapY: n.loc.mapY } : {}),
+          },
+          tags,
+        };
+      }
+
+      if (r.role === 'card_pack' || r.role === 'treasure') {
+        const packItem = itemsById.get(r.targetId);
+        return {
+          role: r.role,
+          roleLabel,
+          title: packItem?.name ?? `物品 #${r.targetId}`,
+          ...(packItem ? { item: packItem, href: `items/${packItem.id}.html` } : {}),
+          tags,
+        };
+      }
+
+      if (r.role === 'achievement') {
+        const ach = achsById.get(r.targetId);
+        const name = ach?.name ?? lookup<string>('achievements', r.targetId) ?? `成就 #${r.targetId}`;
+        if (ach && ach.points > 0) tags.push(`${ach.points} 成就点`);
+        return { role: r.role, roleLabel, title: name, tags };
+      }
+
+      if (r.role === 'fate') {
+        const fateName = typeof r.meta?.fateName === 'string' && r.meta.fateName ? r.meta.fateName : `危命任务 #${r.targetId}`;
+        if (typeof r.meta?.dutyId === 'number' && r.meta.dutyId > 0) {
+          const d = dutiesById.get(r.meta.dutyId);
+          if (d?.name) tags.push(d.name);
+        }
+        if (typeof r.meta?.placeId === 'number' && r.meta.placeId > 0) {
+          const pName = lookup<string>('places', r.meta.placeId);
+          if (pName) tags.push(pName);
+        }
+        return { role: r.role, roleLabel, title: fateName, tags };
+      }
+
+      if (r.role === 'tournament') {
+        const comp = typeof r.meta?.competition === 'string' && r.meta.competition ? r.meta.competition : '九宫幻卡大赛';
+        return { role: r.role, roleLabel, title: comp, tags };
+      }
+
+      if (r.role === 'default') {
+        const note = typeof r.meta?.note === 'string' && r.meta.note ? r.meta.note : '解锁九宫幻卡初始赠送';
+        const qName = r.targetId > 0 ? questNames.get(r.targetId) : undefined;
+        return {
+          role: r.role,
+          roleLabel,
+          title: note,
+          ...(qName ? { unlockQuest: { id: String(r.targetId), name: qName } } : {}),
+          tags,
+        };
+      }
+
+      return { role: r.role, roleLabel, title: `九宫幻卡来源 #${r.targetId}`, tags };
+    });
+
+    return { total, entries };
+  }
+
+  function fetchMirageOutfitSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations) return { total: 0, entries: [] };
+    const total = Number(stmts.mirageSourceCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.mirageSourcePage.all<{
+      part_id: number; name: string | null; icon: number | null; category: number | null;
+    }>(itemId, limit, offset);
+    const entries: MirageOutfitPartEntry[] = rows.map(r => ({
+      item: toItemRef(r.part_id, r.name, r.icon, r.category),
+    }));
+    return { total, entries };
+  }
+
+  function fetchMirageOutfitUses(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations) return { total: 0, entries: [] };
+    const total = Number(stmts.mirageUseCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.mirageUsePage.all<{
+      outfit_id: number; name: string | null; icon: number | null; category: number | null; part_count: number;
+    }>(itemId, limit, offset);
+    const entries: MirageOutfitUseEntry[] = rows.map(r => ({
+      outfit: toItemRef(r.outfit_id, r.name, r.icon, r.category),
+      partCount: Number(r.part_count || 0),
+    }));
+    return { total, entries };
+  }
+
   // Extensible provider registry: adding shops / gathering / activities / drops
   // only requires adding a provider here and writing edges to item_relations.
   const providers: RelationProvider[] = [
@@ -929,6 +1336,36 @@ export function createRelationRegistry(ctx: RelationContext) {
       initialLimit: 10,
       pageSize: 10,
       fetchPage: (id, offset, limit) => fetchQuestRelations('source', id, offset, limit),
+    },
+    {
+      direction: 'source',
+      kind: 'achievement',
+      label: '成就奖励',
+      countUnit: '项成就',
+      order: 35,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: fetchAchievementSources,
+    },
+    {
+      direction: 'source',
+      kind: 'triple_triad',
+      label: '九宫幻卡',
+      countUnit: '条途径',
+      order: 40,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: fetchTripleTriadSources,
+    },
+    {
+      direction: 'source',
+      kind: 'mirage_outfit',
+      label: '幻化柜打包',
+      countUnit: '件部件',
+      order: 60,
+      initialLimit: 24,
+      pageSize: 24,
+      fetchPage: fetchMirageOutfitSources,
     },
     {
       direction: 'use',
@@ -979,6 +1416,16 @@ export function createRelationRegistry(ctx: RelationContext) {
       initialLimit: 10,
       pageSize: 10,
       fetchPage: (id, offset, limit) => fetchQuestRelations('use', id, offset, limit),
+    },
+    {
+      direction: 'use',
+      kind: 'mirage_outfit',
+      label: '幻化套装打包',
+      countUnit: '套',
+      order: 35,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: fetchMirageOutfitUses,
     },
   ];
 

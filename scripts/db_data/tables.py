@@ -402,3 +402,110 @@ def food_stats(food: dict[str, str], base_params: dict[int, str]) -> list[dict]:
             "hqMax": as_int(food, f"MaxHQ{slot}"),
         })
     return stats
+
+
+def build_achievements(
+    csv_dir: Path,
+    valid_items: set[int],
+) -> dict | None:
+    """Build normalized ``achievements`` rows, lookup dictionaries, and reward ``item_relations``."""
+    ach_path = csv_dir / "Achievement.csv"
+    if not ach_path.is_file():
+        return None
+
+    kinds: dict[str, str] = {}
+    if (csv_dir / "AchievementKind.csv").is_file():
+        for row in sheet(csv_dir / "AchievementKind.csv"):
+            kid = as_int(row, "#")
+            name = row.get("Name", "").strip()
+            if kid > 0 and name:
+                kinds[str(kid)] = name
+
+    categories: dict[str, dict] = {}
+    cat_to_kind: dict[int, int] = {}
+    if (csv_dir / "AchievementCategory.csv").is_file():
+        for row in sheet(csv_dir / "AchievementCategory.csv"):
+            cid = as_int(row, "#")
+            name = row.get("Name", "").strip()
+            kid = as_int(row, "AchievementKind")
+            if cid > 0 and name:
+                categories[str(cid)] = {"name": name, "kind": kid}
+                cat_to_kind[cid] = kid
+
+    titles_all: dict[int, dict[str, str]] = {}
+    if (csv_dir / "Title.csv").is_file():
+        for row in sheet(csv_dir / "Title.csv"):
+            tid = as_int(row, "#")
+            m = row.get("Masculine", "").strip()
+            f = row.get("Feminine", "").strip()
+            if tid > 0 and (m or f):
+                titles_all[tid] = {"m": m or f, "f": f or m}
+
+    achievements: list[dict] = []
+    used_titles: dict[str, dict[str, str]] = {}
+    rewards_by_item: dict[int, list[int]] = defaultdict(list)
+
+    for row in sheet(ach_path):
+        aid = as_int(row, "#")
+        name = row.get("Name", "").strip()
+        if aid <= 0 or not name:
+            continue
+        cat_id = as_int(row, "AchievementCategory")
+        kind_id = cat_to_kind.get(cat_id, 0)
+        title_id = as_int(row, "Title")
+        if title_id > 0 and title_id in titles_all:
+            used_titles[str(title_id)] = titles_all[title_id]
+        achievements.append({
+            "id": aid,
+            "name": name,
+            "description": row.get("Description", "").strip(),
+            "points": as_int(row, "Points"),
+            "categoryId": cat_id,
+            "kindId": kind_id,
+            "titleId": title_id,
+        })
+        item_id = as_int(row, "Item")
+        if item_id > 0 and item_id in valid_items:
+            rewards_by_item[item_id].append(aid)
+
+    achievements.sort(key=lambda a: a["id"])
+    relations: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]] = []
+    for item_id in sorted(rewards_by_item):
+        for pos, aid in enumerate(sorted(set(rewards_by_item[item_id]))):
+            relations.append((item_id, "source", "achievement", aid, "reward", 1, 0, None, pos, None))
+
+    return {
+        "achievements": achievements,
+        "relations": relations,
+        "lookups": {
+            "achievement_categories": categories,
+            "achievement_kinds": kinds,
+            "titles": used_titles,
+        },
+    }
+
+
+def build_mirage_outfit_relations(
+    outfits: dict[int, list[int]],
+    valid_items: set[int],
+) -> list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]]:
+    """Project MirageStoreSetItem outfit <-> piece packing edges into ``item_relations``."""
+    relations: list[tuple[int, str, str, int, str, int, int, int | None, int, str | None]] = []
+    uses_by_part: dict[int, list[int]] = defaultdict(list)
+
+    for outfit_id in sorted(outfits):
+        if outfit_id not in valid_items:
+            continue
+        members = [mid for mid in outfits[outfit_id] if mid in valid_items]
+        if not members:
+            continue
+        for pos, part_id in enumerate(members):
+            relations.append((outfit_id, "source", "mirage_outfit", part_id, "pack", 1, 0, outfit_id, pos, None))
+            if outfit_id not in uses_by_part[part_id]:
+                uses_by_part[part_id].append(outfit_id)
+
+    for part_id in sorted(uses_by_part):
+        for pos, outfit_id in enumerate(uses_by_part[part_id]):
+            relations.append((part_id, "use", "mirage_outfit", outfit_id, "pack_material", 1, 0, outfit_id, pos, None))
+
+    return relations

@@ -682,7 +682,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "6")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "7")
                 # Prices stored on items table
                 self.assertEqual(conn.execute("SELECT price_mid, price_low FROM items WHERE id = 4551").fetchone(), (28, 2))
 
@@ -1185,5 +1185,211 @@ class DbDataTests(unittest.TestCase):
                 self.assertEqual(locs, [(1000100, 2, 52)])
                 race = json.loads(conn.execute("SELECT value_json FROM lookups WHERE kind = 'races' AND id = '2'").fetchone()[0])
                 self.assertEqual(race["f"], "精灵族")
+            finally:
+                conn.close()
+
+    def test_phase1_sources_schema_v7(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            csv_dir.mkdir()
+            out_dir = root / "data"
+
+            _write_csv(csv_dir / "Item.csv", [
+                "#", "Name", "ItemUICategory", "PriceMid", "ItemAction",
+            ], [
+                [1, "金币", 61, 0, 0],
+                [21, "双蛇党军票", 61, 0, 0],
+                [28, "亚拉戈诗学神典石", 61, 0, 0],
+                [6174, "小松鼠", 81, 2400, 0],
+                [6320, "木制海滨小屋房产证书", 61, 450000, 0],
+                [7848, "战狮角笛", 63, 0, 0],
+                [9772, "九宫幻卡：渡渡鸟", 86, 0, 101],
+                [9773, "九宫幻卡：冬贝利", 86, 0, 102],
+                [9776, "九宫幻卡：软糊怪", 86, 0, 103],
+                [9780, "九宫幻卡：魔界花", 86, 0, 104],
+                [9840, "九宫幻卡：弗利奥尼尔", 86, 0, 105],
+                [9846, "九宫幻卡：斯考尔·莱昂哈特", 86, 0, 106],
+                [10128, "铜幻卡包", 61, 0, 0],
+                [12273, "九宫幻卡：胖陆行鸟", 86, 0, 107],
+                [23044, "九宫幻卡：轮入道&片轮车", 86, 0, 108],
+                [23223, "白银宝藏", 61, 0, 0],
+                [27288, "水晶都挂钟", 57, 0, 0],
+                [26807, "双色宝石", 61, 0, 0],
+                [33138, "", 61, 0, 0],  # unnamed item must be filtered out from Quest rewards
+                [45094, "梦幻套装", 112, 0, 0],
+                [2642, "梦幻帽", 34, 0, 0],
+                [2965, "梦幻装", 35, 0, 0],
+                [50414, "俄匊斯能源包", 61, 0, 0],
+                [50415, "俄匊斯无人机晶片", 61, 0, 0],
+                [4551, "恢复药", 44, 10, 0],
+                [99901, "退役天文装备", 35, 0, 0],
+            ])
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0"], [
+                [101, 3357, 1],
+                [102, 3357, 2],
+                [103, 3357, 5],
+                [104, 3357, 9],
+                [105, 3357, 69],
+                [106, 3357, 75],
+                [107, 3357, 85],
+                [108, 3357, 221],
+            ])
+            _write_csv(csv_dir / "MirageStoreSetItem.csv", ["#", "Head", "Body"], [
+                [45094, 2642, 2965],
+            ])
+            _write_csv(csv_dir / "AchievementKind.csv", ["#", "Name", "Order"], [[1, "战斗", 1]])
+            _write_csv(csv_dir / "AchievementCategory.csv", ["#", "Name", "AchievementKind"], [[2, "迷宫探险", 1]])
+            _write_csv(csv_dir / "Title.csv", ["#", "Masculine", "Feminine"], [[10, "顽强骑士", "顽强骑士"]])
+            _write_csv(csv_dir / "Achievement.csv", ["#", "AchievementCategory", "Name", "Description", "Points", "Title", "Item"], [
+                [921, 2, "顽强骑士", "以骑士身份完成高难度任务200次。", 20, 10, 7848],
+                [1104, 2, "收集幻卡", "收集一定数量幻卡。", 10, 0, 9846],
+            ])
+            _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [[2000, "龙堡参天高地"], [3000, "水晶都"]])
+            _write_csv(csv_dir / "TerritoryType.csv", ["#", "PlaceName"], [[398, 2000]])
+            _write_csv(csv_dir / "Fate.csv", ["#", "Name"], [[838, "坚甲铁龙——塔拉斯克"]])
+            _write_csv(csv_dir / "TripleTriadCompetition.csv", ["#", "Name"], [[3, "奥兰纪念赛"]])
+            _write_csv(csv_dir / "ContentFinderCondition.csv", [
+                "#", "ShortCode", "TerritoryType", "ContentLinkType", "Content",
+                "UnlockCriteria", "ClassJobLevelRequired", "ClassJobLevelSync", "Name", "ContentType",
+            ], [
+                [5, "tam", 398, 1, 5, 0, 16, 19, "地下灵殿塔姆·塔拉墓园", 2],
+            ])
+            _write_csv(csv_dir / "ContentType.csv", ["#", "Name"], [[2, "迷宫挑战"]])
+            _write_csv(csv_dir / "JournalCategory.csv", ["#", "Name", "", "", "DataType"], [[1, "主线", 0, 0, 0]])
+            _write_csv(csv_dir / "JournalGenre.csv", ["#", "Icon", "JournalCategory", "", "Name"], [[1, 10, 1, 0, "测试系列"]])
+            _write_csv(csv_dir / "Festival.csv", ["#", "Name"], [[0, ""]])
+            _write_csv(csv_dir / "BeastTribe.csv", ["#", "", "", "", "", "", "", "", "", "", "", "Name"], [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ""]])
+            _write_csv(csv_dir / "TomestonesItem.csv", ["#", "Item", "Tomestones"], [[3, 28, 1]])
+            _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular"], [
+                [1005249, "间接幻卡对手"],
+                [1027998, "广域交易商 古拉姆索"],
+            ])
+            _write_csv(csv_dir / "TopicSelect.csv", ["#", "Name", "Shop0"], [
+                [3276801, "对战", 2293765],
+            ])
+            _write_csv(csv_dir / "TripleTriad.csv", ["#", "Fee", "ItemPossibleReward0"], [
+                [2293765, 50, 9773],
+            ])
+            _write_csv(csv_dir / "ENpcBase.csv", ["#", "ENpcData0"], [
+                [1005249, 3276801],  # indirectly linked to TripleTriad 2293765 via TopicSelect
+                [1027998, 0],
+            ])
+            _write_csv(csv_dir / "TripleTriadCardResident.csv", ["#", "AcquisitionType", "Acquisition", "Location", "Quest"], [
+                [1, 1, 0, 0, 65973],         # default
+                [2, 6, 1005249, 0, 65973],   # npc_duel (dedup with TripleTriad)
+                [5, 8, 10128, 0, 65973],     # card_pack
+                [9, 3, 5, 0, 65973],         # duty
+                [69, 7, 3, 0, 65973],        # tournament
+                [75, 11, 1104, 0, 65973],    # achievement (dedup with Achievement.Item)
+                [85, 5, 838, 398, 65973],    # fate (field)
+                [221, 9, 23223, 0, 65973],   # treasure
+            ])
+            _write_csv(csv_dir / "ArrayEventHandler.csv", ["#", "Data0"], [[852094, 262406]])
+            _write_csv(csv_dir / "WKSTreasure.csv", ["#", "Unknown1", "Unknown2", "Unknown0"], [[1, 2, 1, 1771006]])
+            _write_csv(csv_dir / "GilShop.csv", ["#", "Name", "Quest"], [
+                [262406, "", 0],
+                [262434, "", 0],
+            ])
+            _write_csv(csv_dir / "GilShopItem.csv", ["#", "Item"], [
+                ["262406.0", 6174],
+                ["262434.0", 6320],
+            ])
+            _write_csv(csv_dir / "SpecialShop.csv", [
+                "#", "Name", "UseCurrencyType", "Quest",
+                "Item0Item0", "Item0ReceiveCount0", "Item0ReceiveHq0",
+                "Item0ItemCost0", "Item0CurrencyCost0", "Item0CostType0", "Item0CollectabilityCost0",
+                "Item0Quest", "Item0AchievementUnlock",
+            ], [
+                [1769957, "", 0, 0, 27288, 1, "False", 26807, 100, 0, 0, 0, 0],
+                [1771006, "", 0, 0, 50414, 1, "False", 50415, 1, 0, 0, 0, 0],
+                [1769474, "测试：交换货币", 0, 0, 4551, 1, "False", 26807, 1, 0, 0, 0, 0],
+                [1770437, "亚拉戈天文神典石（战斗精英）", 0, 0, 99901, 1, "False", 28, 100, 0, 0, 0, 0],
+            ])
+            q_cols = [
+                "#", "Name", "Expansion", "ClassJobLevel0", "ClassJobLevel1",
+                "PreviousQuestJoin", "QuestLockJoin", "IssuerStart", "IssuerLocation", "TargetEnd",
+                "IsRepeatable", "RepeatIntervalType", "Type", "Festival", "FestivalBegin", "FestivalEnd",
+                "BeastTribe", "BeastReputationRank", "QuestClassJobSupply",
+                "LevelMax", "ClassJobRequired", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
+                "CurrencyReward", "CurrencyRewardCount",
+                "ItemRewardType", "EmoteReward", "ActionReward", "OtherReward",
+                "TomestoneReward", "TomestoneCountReward",
+                "PlaceName", "JournalGenre", "Icon", "EventIconType", "SortKey", "HideOfferIcon",
+                *(f"PreviousQuest{i}" for i in range(3)),
+                *(f"QuestLock{i}" for i in range(2)),
+                *(f"InstanceContent{i}" for i in range(3)),
+                *(f"Reward{i}" for i in range(7)),
+                *(f"ItemCountReward{i}" for i in range(7)),
+                *(f"OptionalItemReward{i}" for i in range(5)),
+                *(f"OptionalItemCountReward{i}" for i in range(5)),
+                *(f"OptionalItemIsHQReward{i}" for i in range(5)),
+            ]
+            q_vals = {c: 0 for c in q_cols}
+            q_vals.update({
+                "#": 65973, "Name": "幻卡入门", "JournalGenre": 1, "PlaceName": 2000,
+                "IssuerStart": 1005249, "TargetEnd": 1005249,
+                "IsRepeatable": "False", "HideOfferIcon": "False",
+                "ItemRewardType": 1, "Reward0": 33138, "ItemCountReward0": 1,
+                "CurrencyReward": 21, "CurrencyRewardCount": 300,
+                "TomestoneReward": 1, "TomestoneCountReward": 15,
+                **{f"OptionalItemIsHQReward{i}": "False" for i in range(5)},
+            })
+            _write_csv(csv_dir / "Quest.csv", q_cols, [[q_vals[c] for c in q_cols]])
+
+            manifest = db_data.build(csv_dir, out_dir)
+            self.assertEqual(manifest["files"]["database"]["achievements"], 2)
+
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "7")
+                # 1. Zero dangling item_id in item_relations (33138 filtered out)
+                dangling = conn.execute(
+                    "SELECT COUNT(*) FROM item_relations ir LEFT JOIN items i ON i.id = ir.item_id WHERE i.id IS NULL"
+                ).fetchone()[0]
+                self.assertEqual(dangling, 0)
+                # 2. Quest currency & tomestone projected
+                q_roles = conn.execute(
+                    "SELECT item_id, role, qty FROM item_relations WHERE direction = 'source' AND kind = 'quest' ORDER BY item_id"
+                ).fetchall()
+                self.assertEqual(q_roles, [(21, "currency", 300), (28, "tomestone", 15)])
+                # 3. Active unlinked shops recovered; test & retired Astronomy shops excluded
+                shop_ids = {r[0] for r in conn.execute("SELECT id FROM shops")}
+                self.assertTrue({262406, 262434, 1769957, 1771006}.issubset(shop_ids))
+                self.assertNotIn(1769474, shop_ids)
+                self.assertNotIn(1770437, shop_ids)
+                self.assertEqual(conn.execute("SELECT name FROM shops WHERE id = 262434").fetchone()[0], "海雾村房产证书")
+                # 4. Achievements table + reward relations + lookups
+                ach = conn.execute("SELECT name, points, category_id, kind_id, title_id FROM achievements WHERE id = 921").fetchone()
+                self.assertEqual(ach, ("顽强骑士", 20, 2, 1, 10))
+                ach_rel = conn.execute(
+                    "SELECT item_id, target_id, role FROM item_relations WHERE direction = 'source' AND kind = 'achievement' ORDER BY item_id"
+                ).fetchall()
+                self.assertEqual(ach_rel, [(7848, 921, "reward"), (9846, 1104, "reward")])
+                # 5. TripleTriad indirect NPC link + all acquisition types (deduped)
+                npc_tt = conn.execute("SELECT triple_triad_json FROM npcs WHERE id = 1005249").fetchone()[0]
+                self.assertEqual(json.loads(npc_tt)["id"], 2293765)
+                tt_rels = conn.execute(
+                    "SELECT item_id, role, target_id, meta_json FROM item_relations WHERE direction = 'source' AND kind = 'triple_triad' ORDER BY item_id, role"
+                ).fetchall()
+                by_tt_item = {r[0]: (r[1], r[2], json.loads(r[3]) if r[3] else None) for r in tt_rels}
+                self.assertEqual(by_tt_item[9772][0], "default")
+                self.assertEqual(by_tt_item[9773], ("npc_duel", 1005249, None))
+                self.assertEqual(len([r for r in tt_rels if r[0] == 9773]), 1)  # deduped
+                self.assertEqual(by_tt_item[9776], ("card_pack", 10128, None))
+                self.assertEqual(by_tt_item[9780], ("duty", 5, None))
+                self.assertEqual(by_tt_item[9840], ("tournament", 3, {"competition": "奥兰纪念赛"}))
+                self.assertNotIn(9846, by_tt_item)  # deduped against Achievement.Item
+                self.assertEqual(by_tt_item[12273], ("fate", 838, {"fateName": "坚甲铁龙——塔拉斯克", "placeId": 2000}))
+                self.assertEqual(by_tt_item[23044], ("treasure", 23223, None))
+                # 6. MirageStoreSetItem pack & pack_material relations
+                m_src = conn.execute(
+                    "SELECT item_id, target_id, role FROM item_relations WHERE direction = 'source' AND kind = 'mirage_outfit' ORDER BY pos"
+                ).fetchall()
+                self.assertEqual(m_src, [(45094, 2642, "pack"), (45094, 2965, "pack")])
+                m_use = conn.execute(
+                    "SELECT item_id, target_id, role FROM item_relations WHERE direction = 'use' AND kind = 'mirage_outfit' ORDER BY item_id"
+                ).fetchall()
+                self.assertEqual(m_use, [(2642, 45094, "pack_material"), (2965, 45094, "pack_material")])
             finally:
                 conn.close()

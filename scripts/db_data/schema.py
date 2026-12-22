@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema (v6) and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v7) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 6
+DB_SCHEMA_VERSION = 7
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -264,6 +264,16 @@ CREATE TABLE npc_locations (
   PRIMARY KEY (npc_id, map_id, place_id, pos)
 ) WITHOUT ROWID;
 CREATE INDEX idx_npc_locations_place ON npc_locations(place_id, npc_id);
+
+CREATE TABLE achievements (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  points INTEGER NOT NULL DEFAULT 0,
+  category_id INTEGER NOT NULL DEFAULT 0,
+  kind_id INTEGER NOT NULL DEFAULT 0,
+  title_id INTEGER NOT NULL DEFAULT 0
+);
 
 CREATE TABLE item_routes (
   item_id INTEGER PRIMARY KEY,
@@ -812,6 +822,36 @@ class IcexivDbWriter:
                 """,
                 loc_rows,
             )
+
+    def write_achievements(self, achievements_doc: dict) -> None:
+        lookups = achievements_doc.get("lookups", {})
+        for kind in ("achievement_categories", "achievement_kinds", "titles"):
+            if lookups.get(kind):
+                self.write_lookup(kind, lookups[kind])
+
+        ach_rows = achievements_doc.get("achievements", [])
+        if ach_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO achievements (
+                  id, name, description, points, category_id, kind_id, title_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(a["id"]),
+                        a["name"],
+                        a.get("description") or "",
+                        int(a.get("points") or 0),
+                        int(a.get("categoryId") or 0),
+                        int(a.get("kindId") or 0),
+                        int(a.get("titleId") or 0),
+                    )
+                    for a in ach_rows
+                ),
+            )
+
+        self.write_item_relations(achievements_doc.get("relations", []))
 
     def write_maps(self, maps_doc: dict) -> None:
         if maps_doc.get("places"):
