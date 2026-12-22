@@ -6,7 +6,7 @@
       "name": "icexiv-db",
       "dependencies": {
         "@astrojs/node": "^11.1.15",
-        "@icexiv/renderer": "https://github.com/icexiv/icexiv-renderer/releases/download/v0.4.1/icexiv-renderer-web.tgz",
+        "@icexiv/renderer": "https://github.com/icexiv/icexiv-renderer/releases/download/v0.4.2/icexiv-renderer-web.tgz",
         "astro": "7.4.13",
       },
       "devDependencies": {
@@ -120,7 +120,7 @@
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-ELEBe8PsLvvJ6QMr0zLt8ffvOHW/dc1m3CEzNMg7aJUv3bMaoDtw2TXyDAwkYBuroxxuHEwhRTLJSe5sya547g=="],
 
-    "@icexiv/renderer": ["@icexiv/renderer@https://github.com/icexiv/icexiv-renderer/releases/download/v0.4.1/icexiv-renderer-web.tgz", {}, "sha512-J3lWBR8dz0OHdHdDvOZxsSvWaBdkAdT7W5bBwstf6ZCK6vxJ9evjADGSTf1mDUGeNj2mP7e4Ty1RbFLI234aZg=="],
+    "@icexiv/renderer": ["@icexiv/renderer@https://github.com/icexiv/icexiv-renderer/releases/download/v0.4.2/icexiv-renderer-web.tgz", {}, "sha512-9W6gepsydWqbKfPCsm2RcYCChvJq03PgMSFirqwGfqtrOdzDdqmEy2Aotcg6Gu+5FqN7OLYW64Fu6pDcm6tvqQ=="],
 
     "@img/colour": ["@img/colour@1.1.0", "", {}, "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ=="],
 
