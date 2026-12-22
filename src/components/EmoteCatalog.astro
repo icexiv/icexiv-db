@@ -108,11 +108,20 @@ function fallbackSourceLabel(mask: number): string {
                       {ps?.item ? (
                         <>
                           <a class="emote-src-link emote-src-item" href={detailUrl('items', ps.item.id)} title={`前往物品：${ps.item.name}`}>
+                            <svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                              <path d="M2 3.5h4c1.1 0 2 .9 2 2V13a1.5 1.5 0 0 0-1.5-1.5H2V3.5Z"/>
+                              <path d="M14 3.5h-4c-1.1 0-2 .9-2 2V13a1.5 1.5 0 0 1 1.5-1.5H14V3.5Z"/>
+                            </svg>
                             <span class="emote-src-label">{ps.item.name}</span>
                             <span class="emote-src-arrow" aria-hidden="true">↗</span>
                           </a>
                           {ps.quest && (
                             <a class="emote-src-link emote-src-quest-sub" href={detailUrl('quests', ps.quest.id)} title={`前往任务：${ps.quest.name}`}>
+                              <svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M8 1.6 14.4 8 8 14.4 1.6 8 8 1.6Z"/>
+                                <path d="M8 5v3.3"/>
+                                <circle cx="8" cy="10.8" r=".8" fill="currentColor" stroke="none"/>
+                              </svg>
                               <span class="emote-src-label">任务</span>
                               <span class="emote-src-arrow" aria-hidden="true">↗</span>
                             </a>
@@ -120,12 +129,23 @@ function fallbackSourceLabel(mask: number): string {
                         </>
                       ) : ps?.quest ? (
                         <a class="emote-src-link emote-src-quest" href={detailUrl('quests', ps.quest.id)} title={`前往任务：${ps.quest.name}`}>
-                          <span class="emote-src-label">{`任务 · ${ps.quest.name}`}</span>
+                          <svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M8 1.6 14.4 8 8 14.4 1.6 8 8 1.6Z"/>
+                            <path d="M8 5v3.3"/>
+                            <circle cx="8" cy="10.8" r=".8" fill="currentColor" stroke="none"/>
+                          </svg>
+                          <span class="emote-src-label">{ps.quest.name}</span>
                           <span class="emote-src-arrow" aria-hidden="true">↗</span>
                         </a>
                       ) : ps?.achievement ? (
                         <span class="emote-badge emote-badge-accent emote-badge-ach" title={achTitle}>
-                          <span class="emote-badge-text">{`成就 · ${ps.achievement.name}`}</span>
+                          <svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M4.8 2.5h6.4v3.8a3.2 3.2 0 0 1-6.4 0V2.5Z"/>
+                            <path d="M4.8 4H2.5v1a2.4 2.4 0 0 0 2.4 2.4"/>
+                            <path d="M11.2 4h2.3v1a2.4 2.4 0 0 1-2.4 2.4"/>
+                            <path d="M8 9.5V13M5.4 13h5.2"/>
+                          </svg>
+                          <span class="emote-badge-text">{ps.achievement.name}</span>
                         </span>
                       ) : (
                         <span class="emote-badge emote-badge-static">{fallbackSourceLabel(row.srcMask)}</span>

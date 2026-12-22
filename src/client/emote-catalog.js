@@ -124,18 +124,34 @@ if (page && root && page.dataset.indexUrl) {
     return '特殊解锁';
   }
 
-  function makeSourceLink(href, label, title, className) {
+  const SOURCE_ICON_SVGS = {
+    item: '<svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5h4c1.1 0 2 .9 2 2V13a1.5 1.5 0 0 0-1.5-1.5H2V3.5Z"/><path d="M14 3.5h-4c-1.1 0-2 .9-2 2V13a1.5 1.5 0 0 1 1.5-1.5H14V3.5Z"/></svg>',
+    quest: '<svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.6 14.4 8 8 14.4 1.6 8 8 1.6Z"/><path d="M8 5v3.3"/><circle cx="8" cy="10.8" r=".8" fill="currentColor" stroke="none"/></svg>',
+    achievement: '<svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.8 2.5h6.4v3.8a3.2 3.2 0 0 1-6.4 0V2.5Z"/><path d="M4.8 4H2.5v1a2.4 2.4 0 0 0 2.4 2.4"/><path d="M11.2 4h2.3v1a2.4 2.4 0 0 1-2.4 2.4"/><path d="M8 9.5V13M5.4 13h5.2"/></svg>',
+  };
+
+  const SOURCE_ICON_TEMPLATES = Object.fromEntries(
+    Object.entries(SOURCE_ICON_SVGS).map(([kind, markup]) => {
+      const tpl = document.createElement('template');
+      tpl.innerHTML = markup;
+      return [kind, tpl.content.firstElementChild];
+    }),
+  );
+
+  function makeSourceIcon(kind) {
+    const proto = SOURCE_ICON_TEMPLATES[kind];
+    return proto ? proto.cloneNode(true) : null;
+  }
+
+  function makeSourceLink(href, label, title, className, iconKind) {
     const a = el('a', null, className);
     a.href = href;
     a.title = title;
-    a.append(
-      el('span', label, 'emote-src-label'),
-      (() => {
-        const arrow = el('span', '↗', 'emote-src-arrow');
-        arrow.setAttribute('aria-hidden', 'true');
-        return arrow;
-      })(),
-    );
+    const icon = iconKind ? makeSourceIcon(iconKind) : null;
+    if (icon) a.append(icon);
+    const arrow = el('span', '↗', 'emote-src-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+    a.append(el('span', label, 'emote-src-label'), arrow);
     return a;
   }
 
@@ -460,6 +476,7 @@ if (page && root && page.dataset.indexUrl) {
           itemName,
           `前往物品：${itemName}`,
           'emote-src-link emote-src-item',
+          'item',
         ));
         if (srcInfo.q) {
           const [questId, questName] = srcInfo.q;
@@ -468,21 +485,25 @@ if (page && root && page.dataset.indexUrl) {
             '任务',
             `前往任务：${questName}`,
             'emote-src-link emote-src-quest-sub',
+            'quest',
           ));
         }
       } else if (srcInfo?.q) {
         const [questId, questName] = srcInfo.q;
         tags.append(makeSourceLink(
           questHref(questId),
-          `任务 · ${questName}`,
+          questName,
           `前往任务：${questName}`,
           'emote-src-link emote-src-quest',
+          'quest',
         ));
       } else if (srcInfo?.a) {
         const [, achName, achDesc] = srcInfo.a;
         const badge = el('span', null, 'emote-badge emote-badge-accent emote-badge-ach');
         badge.title = achDesc ? `成就「${achName}」：${achDesc}` : `成就「${achName}」`;
-        badge.append(el('span', `成就 · ${achName}`, 'emote-badge-text'));
+        const achIcon = makeSourceIcon('achievement');
+        if (achIcon) badge.append(achIcon);
+        badge.append(el('span', achName, 'emote-badge-text'));
         tags.append(badge);
       } else {
         tags.append(el('span', fallbackSourceLabel(srcMask), 'emote-badge emote-badge-static'));
