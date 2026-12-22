@@ -79,6 +79,14 @@ CREATE INDEX idx_emote_sources_target ON emote_sources(kind, target_id, emote_id
 | `achievement` | `Achievement.#` | `BannerCondition`（`UnlockType1=5, UnlockType2=11`）+ `Achievement.csv` | `{"name":"...","description":"...","prereqQuest"?:id,"hintText"?:str}`（运行时优先联合 [`achievements`](achievements.md) 表补全成就点数、分类与称号） |
 | `banner_hint` | `BannerCondition.UnlockType2` | `BannerCondition`（`UnlockType1=5`）+ `BannerObtainHintType.csv` + `ContentFinderCondition.csv` | `{"label":"...","dutyId"?:id,"dutyName"?:str,"prereqQuest"?:id,"hintText"?:str}` |
 
+## 3D 动作预览清单（VFS）
+
+`icexiv.sqlite` 仅保存情感动作的规范化时间轴（`timelines_json`）与伴随变体（`variants_json`），不混入渲染管线产物；具体的 3D 动作程序清单由 `scripts/export_action_assets.py` 结合 `icexiv-action`、`paploadtable.plt` 与 `faceSkeletonTemplate.est` 导出，并经 `db-assets import-actions` 写入本地资产 VFS 的 `_emotes/<emoteId>.json`：
+
+- 覆盖全部 **293** 条带时间轴的有效玩家情感动作与 **6** 条伴随条件变体（仅 `#60 头部装备操作` 与 `#90 改变姿势` 无独立时间轴，前端不展示 3D 预览卡片）；
+- 全部 **147** 本演技教材物品页统一按解锁的 `emoteId` 加载 `_emotes/<emoteId>.json`（1:N 教材支持下拉切换全部对应动作）；
+- 29 个纯面部表情（`category = 3`）携带 `recommendedPreset: "head"` 并在预览器自动切换头部特写视角；9 个武器姿态动作（`#110`、`#121`、`#122`、`#138`、`#237`、`#238`、`#318`–`#320`）携带默认 `bt_swd_sld` 代表武器配置，在 3D 预览场景中挂载对应武器模型。
+
 ## 常见查询
 
 ```sql

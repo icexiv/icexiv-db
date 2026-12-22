@@ -65,7 +65,8 @@ export interface EmoteHintSource {
 
 export interface EmotePreviewSpec {
   kind: 'emote';
-  itemId: number;
+  category?: number;
+  itemId?: number;
   emotes: { emote: number; name: string; timelines: [number, string][] }[];
   variants?: { emote: number; name: string; timelines: [number, string][] }[];
 }
@@ -480,7 +481,7 @@ export function createEmoteRegistry(opts: {
     }
 
     let preview: EmotePreviewSpec | null = null;
-    if (previewItemId > 0 && timelines.length > 0) {
+    if (timelines.length > 0) {
       const mainTimelines = timelines.map(([tid, key]) => [tid, key] as [number, string]);
       const variantSpecs = variants
         .filter(v => Array.isArray(v.timelines) && v.timelines.length > 0)
@@ -491,7 +492,8 @@ export function createEmoteRegistry(opts: {
         }));
       preview = {
         kind: 'emote',
-        itemId: previewItemId,
+        category,
+        ...(previewItemId > 0 ? { itemId: previewItemId } : {}),
         emotes: [{ emote: eid, name: row.name, timelines: mainTimelines }],
         ...(variantSpecs.length > 0 ? { variants: variantSpecs } : {}),
       };

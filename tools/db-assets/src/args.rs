@@ -44,7 +44,7 @@ pub enum Command {
     /// Verify manifest.json, CoW B+Tree index integrity, and reachable blobs
     Verify(VerifyArgs),
 
-    /// Import exported _actions/*.json manifests and their game resources
+    /// Import exported _emotes/*.json (or _actions/*.json) manifests and their game resources
     ImportActions(ImportActionsArgs),
 
     /// Remove unreachable index nodes and blobs not referenced by manifest.json
@@ -118,9 +118,13 @@ pub struct ImportActionsArgs {
     #[arg(long)]
     pub game: PathBuf,
 
-    /// Directory containing exported _actions/*.json manifests
-    #[arg(long, default_value = "sources/actions")]
+    /// Directory containing exported emote/action *.json manifests
+    #[arg(long, default_value = "sources/emotes")]
     pub manifests: PathBuf,
+
+    /// VFS virtual directory prefix for embedded manifests (e.g. "_emotes" or "_actions")
+    #[arg(long, default_value = "_emotes")]
+    pub prefix: String,
 
     /// Output assets directory
     #[arg(long, default_value = "cdn/assets")]

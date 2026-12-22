@@ -245,5 +245,81 @@ class EmotePipelineTests(unittest.TestCase):
             self.assertEqual(flt["counts"]["other"], 1)
 
 
+class ExportActionAssetsTests(unittest.TestCase):
+    def test_face_base_and_weapon_detection(self):
+        from scripts.export_action_assets import (
+            FLAG_DRAWS_WEAPON,
+            FLAG_SHEATHES_WEAPON,
+            actor_face_set,
+            default_weapon_for_emote,
+            human_face_file_base,
+            _fixup_bundle_skeletons,
+        )
+
+        self.assertEqual(human_face_file_base(1401), 1)
+        self.assertEqual(human_face_file_base(301), 101)
+        self.assertEqual(human_face_file_base(401), 101)
+        self.assertEqual(human_face_file_base(1601), 5)
+        self.assertEqual(actor_face_set(301, [1, 0, 1, 50, 2, 2]), 103)
+        self.assertEqual(actor_face_set(1601, [7, 1, 1, 50, 13, 1]), 6)
+
+        w = default_weapon_for_emote(FLAG_DRAWS_WEAPON, [[1, "emote/battle02", 0]])
+        self.assertIsNotNone(w)
+        self.assertEqual(w["style"], "bt_swd_sld")
+        self.assertIsNotNone(default_weapon_for_emote(FLAG_SHEATHES_WEAPON, [[2, "event/event_bt_deactive", 0]]))
+        self.assertIsNone(default_weapon_for_emote(0, [[3, "emote/loop_emot11_loop", 0]]))
+
+        bundle = {
+            "sklb": "chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb",
+            "paps": {
+                "cbem_sp23": "chara/human/c0801/animation/a0001/bt_common/emote_sp/sp23.pap",
+                "cfxf_smile": "chara/human/c1401/animation/f0003/nonresident/smile.pap",
+            },
+            "papLayers": {"cfxf_smile": "face"},
+            "papSkeletons": {
+                "cbem_sp23": "chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb",
+                "cfxf_smile": "chara/human/c1401/skeleton/face/f0003/skl_c1401f0003.sklb",
+            },
+            "files": {},
+        }
+        _fixup_bundle_skeletons(bundle)
+        self.assertEqual(
+            bundle["papSkeletons"]["cbem_sp23"],
+            "chara/human/c0801/skeleton/base/b0001/skl_c0801b0001.sklb",
+        )
+        self.assertEqual(
+            bundle["papSkeletons"]["cfxf_smile"],
+            "chara/human/c1401/skeleton/face/f0003/skl_c1401f0003.sklb",
+        )
+        self.assertIn("chara/human/c0801/skeleton/base/b0001/skl_c0801b0001.sklb", bundle["files"])
+
+    def test_plt_parser_resolves_human_redirect(self):
+        import struct
+        from scripts.export_action_assets import PapLoadTable
+
+        # Minimal PLT with 1 entry ("bt_common", "emote_sp/sp23") redirecting c1401 -> c0801
+        entry_count = 1
+        skel_count = 1
+        skel_start = 16 + entry_count * 12
+        redir_start = skel_start + skel_count * 0xA8
+        styles = b"bt_common\0"
+        paps = b"emote_sp/sp23\0"
+        style_off = redir_start + 4 * 8
+        pap_off = style_off + len(styles)
+        buf = bytearray(pap_off + len(paps))
+        struct.pack_into("<HHII", buf, 0, entry_count, skel_count, 0, 0)
+        struct.pack_into("<II", buf, 8, style_off, pap_off)
+        struct.pack_into("<III", buf, 16, 0, 0, 0)
+        struct.pack_into("<IHH", buf, skel_start, 1401, 1, 0)
+        struct.pack_into("<I", buf, skel_start + 8, 1)  # bit 0 set
+        struct.pack_into("<IHH", buf, redir_start, 801, 1, 0)
+        buf[style_off:style_off + len(styles)] = styles
+        buf[pap_off:pap_off + len(paps)] = paps
+
+        plt = PapLoadTable(bytes(buf))
+        self.assertEqual(plt.resolve(1401, "bt_common", "emote_sp/sp23"), (801, "bt_common", True))
+        self.assertEqual(plt.resolve(101, "bt_common", "emote_sp/sp23"), (101, "bt_common", False))
+
+
 if __name__ == "__main__":
     unittest.main()

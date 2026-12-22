@@ -216,8 +216,11 @@ export function expectedAuxEntries(spec, state, {actors = {}} = {}) {
       }
     }
   }
-  if (spec.kind === 'emote' && spec.itemId != null) {
-    entries.push({path: `_actions/${spec.itemId}.json`, scope: 'meta'});
+  if (spec.kind === 'emote') {
+    const emoteId = spec.emote ?? spec.emotes?.[0]?.emote;
+    if (emoteId != null) {
+      entries.push({path: `_emotes/${emoteId}.json`, scope: 'meta'});
+    }
   }
   if ((spec.kind === 'weapon' || spec.kind === 'heldProp') && state?.mode === 'actor') {
     entries.push({path: 'chara/xls/weapontype/attach.wtd', scope: 'table'});

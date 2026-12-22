@@ -93,6 +93,7 @@ async fn run_import_actions(args: ImportActionsArgs, jobs: usize, ui: &ui::Ui) -
         sqpack,
         &args.assets,
         &args.manifests,
+        &args.prefix,
         game_version,
         jobs,
         ui,

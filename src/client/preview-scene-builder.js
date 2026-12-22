@@ -186,7 +186,12 @@ export function previewChoices(spec) {
   if (spec.kind === 'emote') {
     const choice = (target, variant = false) => ({
       label: `${target.name} #${target.emote}${variant ? '（关联变体）' : ''}`,
-      spec: {kind: 'emote', itemId: spec.itemId, ...target},
+      spec: {
+        kind: 'emote',
+        ...(spec.itemId != null ? {itemId: spec.itemId} : {}),
+        ...(spec.category != null ? {category: spec.category} : {}),
+        ...target,
+      },
     });
     return [
       ...spec.emotes.map(target => choice(target)),
@@ -260,15 +265,25 @@ async function equipmentAvailable(source, piece, raceCode, gender, signal) {
 }
 
 export async function loadEmoteProgram(source, spec, {signal} = {}) {
-  // Item-keyed published programs identify their actual target by ActionTimeline.
-  const meta = await source.readJson(`_actions/${spec.itemId}.json`, {signal});
-  const target = meta.targets?.find(entry => entry.emote === spec.emote);
+  const emoteId = spec.emote ?? spec.emotes?.[0]?.emote;
+  if (!emoteId) throw new DOMException('缺少情感动作 ID', 'NotFoundError');
+  const meta = await source.readJson(`_emotes/${emoteId}.json`, {signal});
+  const target = meta.targets?.find(entry => entry.emote === emoteId);
   const bundles = target?.programs?.length
     ? target.programs.map(program => program.bundle)
-    : [meta.bundle];
-  const matches = bundles.some(bundle => bundle && spec.timelines.some(([id, key]) =>
-    id === bundle.timeline && bundle.entry === `chara/action/${key}.tmb`));
-  if (!matches) throw new DOMException(`动作 #${spec.emote} 的时间轴尚未收录`, 'NotFoundError');
+    : meta.programs?.length
+      ? meta.programs.map(program => program.bundle)
+      : [meta.bundle];
+  if (!bundles.some(Boolean)) {
+    throw new DOMException(`动作 #${emoteId} 的动作资源尚未收录`, 'NotFoundError');
+  }
+  if (Array.isArray(spec.timelines) && spec.timelines.length > 0) {
+    const matches = bundles.some(bundle => bundle && (
+      !bundle.timeline || !bundle.entry
+      || spec.timelines.some(([id, key]) => id === bundle.timeline && bundle.entry === `chara/action/${key}.tmb`)
+    ));
+    if (!matches) throw new DOMException(`动作 #${emoteId} 的时间轴尚未收录`, 'NotFoundError');
+  }
   return meta;
 }
 
@@ -963,9 +978,40 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
       : null;
     const program = entry?.bundle ?? target?.programs?.[0]?.bundle ?? actionMeta.bundle;
     const preview = entry?.preview ?? target?.programs?.[0]?.preview ?? actionMeta.preview ?? {units_per_second: 30, bindings: []};
+    const entities = [{id: 'actor', asset: {kind: 'actor', ...baseActor}}];
+    const attachments = [];
+    if (actionMeta.weapon?.main && source?.read) {
+      const atchState = actionMeta.weapon.drawn === false ? 1 : 0;
+      const mountEmoteWeapon = async (id, modelRaw, slotIndex) => {
+        if (!modelRaw) return;
+        const mdl = weaponMdlPath(modelRaw);
+        if (source.exists && !(await source.exists(mdl, {signal}))) return;
+        try {
+          const att = await resolveWeaponAttachment(source, clade, modelRaw, {slotIndex, state: atchState, signal});
+          if (att.hidden) return;
+          const entity = buildStandaloneEntity(
+            {kind: 'weapon', itemId: 0, modelMain: modelRaw},
+            [0, 0],
+            0,
+            {id, resident: true},
+          );
+          entities.push(entity);
+          attachments.push({parent: 'actor', child: id, anchor: att.anchor, offset: att.offset});
+        } catch {
+          // Gracefully skip if attachment table is absent.
+        }
+      };
+      await mountEmoteWeapon('weapon:main', actionMeta.weapon.main, 0);
+      if (actionMeta.weapon.sub) {
+        await mountEmoteWeapon('weapon:off', actionMeta.weapon.sub, 1);
+      }
+    }
+    const recommendedPreset = actionMeta.recommendedPreset
+      ?? (spec.category === 3 ? 'head' : 'full');
     return {
       scene: {
-        entities: [{id: 'actor', asset: {kind: 'actor', ...baseActor}}],
+        entities,
+        ...(attachments.length > 0 ? {attachments} : {}),
         actions: [{
           id: 'emote',
           target: 'actor',
@@ -975,7 +1021,7 @@ export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = n
         }],
         initial: {action: 'emote'},
       },
-      recommendedPreset: 'full',
+      recommendedPreset,
     };
   }
 

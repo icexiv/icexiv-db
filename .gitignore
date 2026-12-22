@@ -16,6 +16,8 @@
 /content/.data/
 /static/generated/
 /cdn/
+/sources/actions/
+/sources/emotes/
 /static/model-sdk/
 __pycache__/
 /.shadow/cache/

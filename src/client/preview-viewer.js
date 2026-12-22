@@ -1977,7 +1977,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const reportBodyEl = sr.querySelector('.report-body');
     const reportFootEl = sr.querySelector('.report-foot');
 
-    titleEl.textContent = document.querySelector('#item-detail h1')?.textContent || '3D 预览';
+    titleEl.textContent = spec.name || document.querySelector('#item-detail h1, #emote-detail h1, #npc-detail h1')?.textContent || '3D 预览';
     status.before(shell);
     closeBtn.onclick = () => { close(); button.focus({preventScroll: true}); };
     closeBtn.focus({preventScroll: true});
@@ -3077,7 +3077,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       debugCtx.mountMeta = mountMeta;
       debugCtx.actionMeta = actionMeta;
       debugCtx.stains = stains;
-      console.log(`[icexiv-preview] meta (${spec.kind} #${spec.itemId ?? ''}): ${debugCtx.timings.metaLoadMs.toFixed(1)}ms`);
+      console.log(`[icexiv-preview] meta (${spec.kind} #${spec.emote ?? spec.itemId ?? ''}): ${debugCtx.timings.metaLoadMs.toFixed(1)}ms`);
       signal.throwIfAborted();
 
       const caps = describeCapabilities(spec, {actors, mountMeta, stains});

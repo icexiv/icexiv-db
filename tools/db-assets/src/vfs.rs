@@ -549,11 +549,12 @@ pub async fn import_action_manifests(
     sqpack: SharedSqPack,
     assets_dir: &Path,
     manifests_dir: &Path,
+    prefix: &str,
     game_version: String,
     jobs: usize,
     ui: &Ui,
 ) -> Result<()> {
-    let initial = build_action_work(manifests_dir)?;
+    let initial = build_action_work(manifests_dir, prefix)?;
     if initial.is_empty() {
         anyhow::bail!("no action manifests found in {}", manifests_dir.display());
     }
@@ -568,7 +569,11 @@ pub async fn import_action_manifests(
     .await
 }
 
-fn build_action_work(manifests_dir: &Path) -> Result<Vec<Work>> {
+fn build_action_work(manifests_dir: &Path, prefix: &str) -> Result<Vec<Work>> {
+    let clean_prefix = prefix.trim().trim_matches('/');
+    if clean_prefix.is_empty() || clean_prefix.contains("..") {
+        anyhow::bail!("invalid action manifest prefix {prefix:?}");
+    }
     let mut work = Vec::new();
     let mut paths = std::collections::BTreeSet::new();
     for entry in std::fs::read_dir(manifests_dir)? {
@@ -577,7 +582,7 @@ fn build_action_work(manifests_dir: &Path) -> Result<Vec<Work>> {
         if path.extension().and_then(|value| value.to_str()) != Some("json") {
             continue;
         }
-        let item_id = path
+        let manifest_id = path
             .file_stem()
             .and_then(|value| value.to_str())
             .and_then(|value| value.parse::<u32>().ok())
@@ -603,9 +608,14 @@ fn build_action_work(manifests_dir: &Path) -> Result<Vec<Work>> {
             if let Some(files) = bundle.get("files").and_then(serde_json::Value::as_object) {
                 paths.extend(files.keys().cloned());
             }
+            if let Some(skels) = bundle.get("papSkeletons").and_then(serde_json::Value::as_object) {
+                for skel in skels.values().filter_map(serde_json::Value::as_str) {
+                    paths.insert(skel.to_owned());
+                }
+            }
         }
         work.push(Work::Embedded {
-            path: format!("_actions/{item_id}.json"),
+            path: format!("{clean_prefix}/{manifest_id}.json"),
             bytes,
         });
     }
@@ -2067,20 +2077,33 @@ mod tests {
     fn action_manifest_work_embeds_program_and_seeds_every_bundle_file() {
         let directory = tempfile::tempdir().unwrap();
         std::fs::write(
-            directory.path().join("52294.json"),
+            directory.path().join("207.json"),
             serde_json::json!({
-                "bundle": {"files": {"chara/action/a.tmb": "a"}},
-                "programs": [{"bundle": {"files": {"chara/action/b.pap": "b"}}}],
-                "targets": [{"programs": [{"bundle": {"files": {"chara/action/c.avfx": "c"}}}]}]
+                "emote": 207,
+                "programs": [{
+                    "bundle": {
+                        "files": {
+                            "chara/action/a.tmb": "a",
+                            "chara/action/b.pap": "b",
+                            "chara/action/c.avfx": "c"
+                        },
+                        "papSkeletons": {
+                            "cbem_sp23": "chara/human/c0801/skeleton/base/b0001/skl_c0801b0001.sklb"
+                        }
+                    }
+                }]
             })
             .to_string(),
         )
         .unwrap();
-        let work = build_action_work(directory.path()).unwrap();
+        let work = build_action_work(directory.path(), "_emotes").unwrap();
         assert!(work.contains(&Work::Raw("chara/action/a.tmb".into())));
         assert!(work.contains(&Work::Raw("chara/action/b.pap".into())));
         assert!(work.contains(&Work::Raw("chara/action/c.avfx".into())));
-        assert!(work.iter().any(|work| matches!(work, Work::Embedded { path, .. } if path == "_actions/52294.json")));
+        assert!(work.contains(&Work::Raw(
+            "chara/human/c0801/skeleton/base/b0001/skl_c0801b0001.sklb".into()
+        )));
+        assert!(work.iter().any(|work| matches!(work, Work::Embedded { path, .. } if path == "_emotes/207.json")));
     }
 
     #[test]

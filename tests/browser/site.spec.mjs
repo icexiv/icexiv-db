@@ -123,6 +123,12 @@ test.describe('without JavaScript', () => {
       await expect(page.locator('h1')).toHaveText('深呼吸');
       await expect(page.locator('#emote-sources')).toContainText('可靠的队长1');
       await expect(page.locator('#emote-sources')).toContainText('完成10次分队攻略任务');
+      await expect(page.locator('db-preview')).toHaveCount(1);
+      await page.goto('emotes/60.html');
+      await expect(page.locator('h1')).toHaveText('头部装备操作');
+      await expect(page.locator('db-preview')).toHaveCount(0);
+      await page.goto('emotes/90.html');
+      await expect(page.locator('h1')).toHaveText('改变姿势');
       await expect(page.locator('db-preview')).toHaveCount(0);
       await page.goto('emotes/113.html');
       await expect(page.locator('h1')).toHaveText('深情拥抱');

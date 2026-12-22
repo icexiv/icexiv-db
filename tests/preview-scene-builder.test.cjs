@@ -134,7 +134,7 @@ test('unified timeline projection preserves entity-anim clips and continuous res
   assert.equal(rows[1].node.replayable, true);
 });
 
-test('a multi-emote book only loads the selected target timeline from item-keyed programs', async () => {
+test('a multi-emote book loads each selected emote from emoteId-keyed _emotes/<id>.json', async () => {
   const {previewChoices, loadEmoteProgram} = await import('../src/client/preview-scene-builder.js');
   const book = {kind: 'emote', itemId: 30111, emotes: [
     {emote: 207, name: '看书', timelines: [[7357, 'emote_sp/sp23']]},
@@ -142,12 +142,22 @@ test('a multi-emote book only loads the selected target timeline from item-keyed
   ]};
   const choices = previewChoices(book);
   assert.deepEqual(choices.map(c => c.spec.emote), [207, 296]);
-  const source = {readJson: async path => {
-    assert.equal(path, '_actions/30111.json');
-    return {bundle: {entry: 'chara/action/emote_sp/sp23.tmb', timeline: 7357}};
-  }};
-  assert.equal((await loadEmoteProgram(source, choices[0].spec)).bundle.timeline, 7357);
-  await assert.rejects(loadEmoteProgram(source, choices[1].spec), {name: 'NotFoundError'});
+  const manifests = {
+    '_emotes/207.json': {emote: 207, programs: [{bundle: {entry: 'chara/action/emote_sp/sp23.tmb', timeline: 7357}}]},
+    '_emotes/296.json': {emote: 296, programs: [{bundle: {entry: 'chara/action/emote_sp/sp71_loop.tmb', timeline: 8164}}]},
+  };
+  const source = {
+    readJson: async path => {
+      if (!manifests[path]) throw new DOMException(path, 'NotFoundError');
+      return manifests[path];
+    },
+  };
+  assert.equal((await loadEmoteProgram(source, choices[0].spec)).programs[0].bundle.timeline, 7357);
+  assert.equal((await loadEmoteProgram(source, choices[1].spec)).programs[0].bundle.timeline, 8164);
+  await assert.rejects(
+    loadEmoteProgram(source, {kind: 'emote', emote: 999, timelines: [[1, 'emote/missing']]}),
+    {name: 'NotFoundError'},
+  );
 });
 
 test('an outfit defaults to all members on one actor and also offers each original equipment recipe', async () => {
@@ -253,6 +263,81 @@ test('emote preview resolves per-actor program preview and falls back on -1 inde
   );
   assert.deepEqual(male.scene.actions[0].program, actionMeta.bundle);
   assert.deepEqual(male.scene.actions[0].preview, actionMeta.preview);
+  assert.equal(male.recommendedPreset, 'full');
+
+  // Facial expression emote uses head camera preset
+  const facial = await buildPreviewScene(
+    {kind: 'emote', emote: 69, category: 3, name: '表情：微笑'},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {actors, actionMeta: {...actionMeta, recommendedPreset: 'head'}},
+  );
+  assert.equal(facial.recommendedPreset, 'head');
+
+  // Weapon-stance emote mounts default sword + shield onto the actor entity
+  const {actors: wActors, source: wSource, files: wFiles} = weaponFixtures();
+  const buildSwdWtd = () => {
+    const entries = [[101, 'sld'], [201, 'swd']];
+    const buf = new ArrayBuffer(4 + entries.length * 8);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    view.setUint16(0, 1, true);
+    view.setUint16(2, entries.length, true);
+    entries.forEach(([start, tag], i) => {
+      view.setUint32(4 + i * 8, start, true);
+      [...tag].reverse().forEach((ch, k) => { bytes[8 + i * 8 + k] = ch.charCodeAt(0); });
+    });
+    return bytes;
+  };
+  const buildSwdAtch = () => {
+    const rows = [
+      {tag: 'swd', mirrorBit: false, bone: 'n_buki_r'},
+      {tag: 'sld', mirrorBit: true, bone: 'n_buki_tate_l'},
+    ];
+    const start = 36 + 4 * rows.length;
+    const strOffs = [];
+    let cur = start + 32 * rows.length * 2;
+    const encs = rows.map(r => {
+      const enc = new TextEncoder().encode(`${r.bone}\0`);
+      strOffs.push(cur);
+      cur += enc.length;
+      return enc;
+    });
+    const buf = new ArrayBuffer(cur);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+    view.setUint16(0, rows.length, true);
+    view.setUint16(2, 2, true);
+    rows.forEach((r, i) => {
+      [...r.tag].reverse().forEach((ch, k) => { bytes[4 + i * 4 + k] = ch.charCodeAt(0); });
+      if (r.mirrorBit) view.setUint32(4 + 4 * rows.length, view.getUint32(4 + 4 * rows.length, true) | (1 << i), true);
+      const pos = start + 32 * (i * 2);
+      view.setUint32(pos, strOffs[i], true);
+      view.setFloat32(pos + 4, 1.0, true);
+      bytes.set(encs[i], strOffs[i]);
+    });
+    return bytes;
+  };
+  wFiles.set('chara/xls/weapontype/attach.wtd', buildSwdWtd());
+  wFiles.set('chara/xls/attachoffset/c1401.atch', buildSwdAtch());
+  wFiles.set('chara/weapon/w0201/obj/body/b0010/model/w0201b0010.mdl', new Uint8Array([1]));
+  wFiles.set('chara/weapon/w0101/obj/body/b0011/model/w0101b0011.mdl', new Uint8Array([1]));
+  const stance = await buildPreviewScene(
+    {kind: 'emote', emote: 121, name: '准备战斗'},
+    {mode: 'actor', race: '6', gender: 1, subIndex: 0, stainIds: [0, 0], colorIdx: null, extraOn: false},
+    {
+      actors: wActors,
+      source: wSource,
+      actionMeta: {
+        ...actionMeta,
+        weapon: {style: 'bt_swd_sld', main: '4295622857', sub: '4295688293', drawn: true},
+      },
+    },
+  );
+  assert.deepEqual(stance.scene.entities.map(e => e.id), ['actor', 'weapon:main', 'weapon:off']);
+  assert.deepEqual(stance.scene.attachments.map(a => [a.parent, a.child, a.anchor]), [
+    ['actor', 'weapon:main', 'n_buki_r'],
+    ['actor', 'weapon:off', 'n_buki_tate_l'],
+  ]);
 });
 
 test('NPC preview builds humanoid actor (adult & BodyType 4 child) with 1-based Face conversion and non-humanoid chara', async () => {
