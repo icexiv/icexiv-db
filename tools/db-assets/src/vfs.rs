@@ -41,6 +41,7 @@ const SHARED_TABLES: &[&str] = &[
     "chara/xls/equipmentparameter/equipmentparameter.eqp",
     "chara/xls/equipmentparameter/gimmickparameter.gmp",
     "chara/common/texture/-toon.tex",
+    "chara/common/texture/offscreen_reflection.tex",
     "chara/common/texture/sphere_d_array.tex",
     "chara/common/texture/tile_norm_array.tex",
     "chara/common/texture/tile_orb_array.tex",
@@ -1750,6 +1751,7 @@ mod tests {
         for path in [
             "chara/xls/bonedeformer/human.pbd",
             "chara/common/texture/-toon.tex",
+            "chara/common/texture/offscreen_reflection.tex",
             "chara/common/texture/decal_face/_decal_69.tex",
             "common/graphics/texture/-caustics.tex",
             "bgcommon/nature/cloud/texture/cloud_001.tex",

@@ -109,7 +109,8 @@ async function verifyAppearance(page, shell, viewport, changed) {
   await choose('环境反射', 'retailStudio');
   await expect(shell.getByLabel('环境反射')).toBeEnabled();
   const probe = await viewport.evaluate(vp => vp.getSceneEnvironment().probe.mode);
-  await expect(shell.getByLabel('环境反射')).toHaveValue(probe);
+  expect(probe).toBe('retailStudio');
+  await expect(shell.getByLabel('环境反射')).toHaveValue('retailStudio');
   await expect(shell.locator('.load-pill')).toBeHidden();
   await choose('画质', 'medium');
   await expect(shell.getByLabel('抗锯齿', {exact: true})).toHaveValue('1');

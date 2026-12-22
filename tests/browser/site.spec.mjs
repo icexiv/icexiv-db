@@ -183,17 +183,17 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-22.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-22');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-23.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-23');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-22.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 22 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-22');
+    await expect(page).toHaveURL(new URL('updates/2026-12-23.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 23 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-23');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(18);
+    await expect(sidebarList.locator('a')).toHaveCount(19);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.4.2）');
-    await expect(page.locator('.update-detail article')).toContainText('环境反射与边缘光照');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.5.0）');
+    await expect(page.locator('.update-detail article')).toContainText('切换面罩');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -207,12 +207,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(18);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-22');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('环境反射与边缘光照');
-  await expect(entries.nth(7).locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.nth(5).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-22.html', baseURL).pathname);
+  await expect(entries).toHaveCount(19);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-23');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('切换面罩');
+  await expect(entries.nth(8).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(6).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-23.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -222,7 +222,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-22.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-23.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
