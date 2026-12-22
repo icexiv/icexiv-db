@@ -9,11 +9,11 @@ export default defineConfig({
   workers: webgpu ? 1 : 2,
   use: {
     baseURL: `http://127.0.0.1:${port}/`,
-    headless: !webgpu,
+    headless: true,
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
       args: webgpu
-        ? ['--ozone-platform=x11', '--class=capture-chromium', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan']
+        ? ['--headless=new', '--enable-gpu', '--disable-vulkan-surface', '--use-vulkan=native', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan']
         : ['--headless=new'],
     },
   },

@@ -768,3 +768,15 @@ export async function listAvailableActorPoses(source, clade, {
   })));
   return resolved.filter(Boolean).map(p => ({id: p.id, label: p.label, atchState: 1, showSceneSub: false}));
 }
+
+// GMP starts with a 64-bit presence map. Only populated blocks of 160
+// eight-byte entries are stored, with the map occupying entry zero.
+export function hasVisor(bytes, setId) {
+  if (!setId || bytes.length < 8 || setId >= 64 * 160) return false;
+  const bitmap = new DataView(bytes.buffer, bytes.byteOffset).getBigUint64(0, true);
+  const bit = 1n << BigInt(Math.floor(setId / 160));
+  if (!(bitmap & bit)) return false;
+  const before = bitmap & (bit - 1n);
+  const rank = popcnt32(Number(before & 0xffffffffn)) + popcnt32(Number(before >> 32n));
+  return Boolean(bytes[(rank * 160 + setId % 160) * 8] & 1);
+}

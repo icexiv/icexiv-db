@@ -4,11 +4,13 @@ import { resolve } from 'node:path';
 
 // Real GPU/Vulkan WebGPU release gate.
 // Exercises the actual worker/WASM pipeline, WebGPU shader compilation,
-// render pipelines, and compositor output pixels on representative item types.
+// render pipelines, and canvas output pixels on representative item types.
 const STUDIO_BG = [0x25, 0x2c, 0x31];
 
 const WEBGPU_CASES = [
   { route: 'items/30690.html', id: 30690, label: '寄叶五三式强袭军装（防具）', minNonBgRatio: 0.03 },
+  { route: 'items/2900.html', id: 2900, label: '腾龙战盔（面罩）', minNonBgRatio: 0.02 },
+  { route: 'items/43569.html', id: 43569, label: '小小海牛（毛绒）', minNonBgRatio: 0.02 },
   { route: 'items/47470.html', id: 47470, label: '兽牧手斧（武器）', minNonBgRatio: 0.015 },
   { route: 'items/708.html', id: 708, label: '过期草布僧袍（连体防具）', minNonBgRatio: 0.03 },
   { route: 'items/6003.html', id: 6003, label: '宠物（companion）', minNonBgRatio: 0.02 },
@@ -19,19 +21,17 @@ const WEBGPU_CASES = [
   { route: 'npcs/1000063.html', id: 1000063, label: '邮差莫古力（NPC 亚人 d1013）', buttonName: '查看 3D 外观', minNonBgRatio: 0.02 },
 ];
 
-async function analyzeViewportCanvasPng(page, pngBuffer) {
-  const b64 = pngBuffer.toString('base64');
-  return page.evaluate(async ({ base64, bg }) => {
-    const bin = atob(base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+// Headless Chromium on Vulkan can omit the OffscreenCanvas layer from CDP
+// screenshots. Sample the actual presented canvas, including its alpha channel.
+async function analyzeViewport(canvas) {
+  return canvas.evaluate((source, bg) => {
     const canvas = document.createElement('canvas');
-    canvas.width = bmp.width;
-    canvas.height = bmp.height;
+    canvas.width = source.width;
+    canvas.height = source.height;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(bmp, 0, 0);
-    bmp.close();
+    ctx.fillStyle = 'rgb(' + bg.join(' ') + ')';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0);
 
     // Crop core viewport region, excluding bottom camera HUD / hint bar and outer edges.
     const x0 = Math.floor(canvas.width * 0.08);
@@ -44,6 +44,7 @@ async function analyzeViewportCanvasPng(page, pngBuffer) {
 
     // Measure pixels clearly distinct from the studio gray background (#252c31).
     let nonBgCount = 0;
+    let brightness = 0;
     let total = 0;
     let minLuma = 255;
     let maxLuma = 0;
@@ -57,6 +58,7 @@ async function analyzeViewportCanvasPng(page, pngBuffer) {
       const maxDiff = Math.max(dr, dg, db);
       const dist = Math.hypot(dr, dg, db);
       const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      brightness += luma;
       if (luma < minLuma) minLuma = luma;
       if (luma > maxLuma) maxLuma = luma;
       if (maxDiff > 16 && dist > 22) nonBgCount++;
@@ -68,10 +70,67 @@ async function analyzeViewportCanvasPng(page, pngBuffer) {
       crop: { x0, y0, w, h },
       total,
       nonBgCount,
+      brightness,
       nonBgRatio: total > 0 ? nonBgCount / total : 0,
       lumaSpan: Math.round(maxLuma - minLuma),
     };
-  }, { base64: b64, bg: STUDIO_BG });
+  }, STUDIO_BG);
+}
+
+async function verifyVisor(shell, viewport, changed) {
+  await viewport.evaluate(vp => {
+    vp.addEventListener('scenechange', () => { vp.dataset.reloaded = 'yes'; });
+  });
+  const visor = shell.getByRole('button', {name: '切换面罩'});
+  await visor.click();
+  await expect(visor).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(changed).toBe(true);
+  await expect(viewport).not.toHaveAttribute('data-reloaded', 'yes');
+}
+
+async function verifyAppearance(page, shell, viewport, changed) {
+  const choose = (label, value) => shell.getByLabel(label, {exact: true}).selectOption(value);
+  await expect(shell.getByText('切换面罩')).toBeHidden();
+  await choose('湿身', '1');
+  await expect.poll(changed).toBe(true);
+  await choose('湿身', '0');
+  await expect.poll(changed).toBe(false);
+  await choose('战斗状态', 'frozen');
+  await expect.poll(changed).toBe(true);
+  await choose('战斗状态', '');
+  await expect.poll(changed).toBe(false);
+  await page.setViewportSize({width: 390, height: 844});
+  const overflow = () => shell.locator('aside.inspector').evaluate(panel =>
+    document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth);
+  expect(await overflow()).toBe(false);
+  await shell.locator('[data-insp-tab=space]').click();
+  await choose('输出', 'gameSqrtUnorm');
+  await expect(shell.getByRole('slider', {name: 'Gamma'})).toHaveValue('50');
+  await choose('环境反射', 'retailStudio');
+  await expect(shell.getByLabel('环境反射')).toBeEnabled();
+  const probe = await viewport.evaluate(vp => vp.getSceneEnvironment().probe.mode);
+  await expect(shell.getByLabel('环境反射')).toHaveValue(probe);
+  await expect(shell.locator('.load-pill')).toBeHidden();
+  await choose('画质', 'medium');
+  await expect(shell.getByLabel('抗锯齿', {exact: true})).toHaveValue('1');
+  await expect(shell.getByLabel('抗锯齿', {exact: true}).locator('option[value="4"]')).toBeDisabled();
+  await choose('环境遮蔽', 'gtao');
+  await choose('抗锯齿', 'taa');
+  await expect.poll(() => viewport.evaluate(async vp => (await vp.getDiagnostics()).gpu))
+    .toMatchObject({effectiveTier: 'medium', effectiveSamples: 1});
+  expect(await viewport.evaluate(vp => vp.frameOptions)).toMatchObject({
+    wetness: 0, qualityTier: 'medium', outputColorMode: 'gameSqrtUnorm', gammaSlider: 50, aoMode: 'gtao',
+  });
+  expect(await overflow()).toBe(false);
+  await choose('画质', 'auto');
+  await expect.poll(() => viewport.evaluate(async vp => (await vp.getDiagnostics()).gpu))
+    .toMatchObject({effectiveTier: 'high', effectiveSamples: 1});
+  await choose('环境遮蔽', 'ssao');
+  await choose('抗锯齿', '4');
+  await shell.locator('.inspector-toggle').click();
+  expect(await overflow()).toBe(false);
+  await expect.poll(() => viewport.evaluate(async vp => (await vp.getDiagnostics()).gpu.effectiveSamples)).toBe(4);
+  await expect(shell.locator('.notice')).toBeHidden();
 }
 
 test.describe('real WebGPU rendering gate', () => {
@@ -173,15 +232,13 @@ test.describe('real WebGPU rendering gate', () => {
         }
       }
 
-      const diag = await page.evaluate(async () => {
-        const vp = document.querySelector('icexiv-preview-shell')?.shadowRoot?.querySelector('icexiv-viewport');
-        return vp?.getDiagnostics?.() ?? null;
+      const adapterInfo = await page.evaluate(async () => {
+        const adapter = await navigator.gpu.requestAdapter({powerPreference: 'high-performance'});
+        const {vendor, architecture, isFallbackAdapter} = adapter.info;
+        return {vendor, architecture, isFallbackAdapter};
       });
-      expect(diag, 'viewport diagnostics available').not.toBeNull();
-      expect(diag.deviceLoss ?? null, 'no WebGPU device loss').toBeNull();
-      expect(diag.gpu?.uncapturedErrors, `uncaptured WebGPU errors for #${item.id}`).toEqual([]);
-      expect(diag.gpu?.panics ?? [], `WASM panics for #${item.id}`).toEqual([]);
-
+      console.log('[webgpu] adapterInfo', adapterInfo);
+      expect(adapterInfo.isFallbackAdapter).toBe(false);
       const canvas = shell.locator('icexiv-viewport canvas');
       await expect(canvas).toBeVisible();
       if (item.id === 1000063) {
@@ -192,12 +249,22 @@ test.describe('real WebGPU rendering gate', () => {
         await canvas.press('Home');
         await expect.poll(camera).toEqual(initial);
       }
-      const png = await canvas.screenshot({ type: 'png' });
-      const stats = await analyzeViewportCanvasPng(page, png);
+      const stats = await analyzeViewport(canvas);
       console.log(`[webgpu] #${item.id} ${item.label}: ${(stats.nonBgRatio * 100).toFixed(2)}% non-bg (${stats.nonBgCount}/${stats.total}), lumaSpan=${stats.lumaSpan}`);
 
       expect(stats.nonBgRatio, `3D canvas for #${item.id} must render real model pixels, not blank #252c31`).toBeGreaterThanOrEqual(item.minNonBgRatio);
       expect(stats.lumaSpan, `3D canvas for #${item.id} should have real shading contrast`).toBeGreaterThan(24);
+      const changed = async () => (await analyzeViewport(canvas)).brightness !== stats.brightness;
+      const viewport = shell.locator('icexiv-viewport');
+      if (item.id === 2900) await verifyVisor(shell, viewport, changed);
+      if (item.id === 30690) await verifyAppearance(page, shell, viewport, changed);
+
+      const diag = await viewport.evaluate(vp => vp.getDiagnostics());
+      expect(diag, 'viewport diagnostics available').not.toBeNull();
+      expect(diag.deviceLoss ?? null, 'no WebGPU device loss').toBeNull();
+      expect(diag.gpu?.uncapturedErrors, `uncaptured WebGPU errors for #${item.id}`).toEqual([]);
+      expect(diag.gpu?.panics ?? [], `WASM panics for #${item.id}`).toEqual([]);
+
       expect(pageErrors, `pageerror for #${item.id}`).toEqual([]);
       expect(consoleErrors, `console.error for #${item.id}`).toEqual([]);
       for (const kind of ['manifest.json', 'index', 'blobs']) expect(reads.has(kind)).toBe(true);

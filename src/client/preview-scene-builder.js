@@ -734,7 +734,33 @@ export async function preferWearerTransport(viewport, controls) {
   return viewport.sceneControls;
 }
 
-export async function buildPreviewScene(spec, state, {actors = {}, mountMeta = null, actionMeta = null, source, sdk, signal} = {}) {
+// Wear attachments are compiled into the actor's render instance.
+export function previewHelmet(scene) {
+  const helmet = scene.entities.find(({asset}) => asset?.kind === 'equipment' && asset.equipSlotCategory === 3);
+  if (!helmet) return null;
+  const owner = scene.attachments?.find(a => a.kind === 'wear' && a.child === helmet.id);
+  return {entity: owner?.parent ?? helmet.id, setId: Number(BigInt(helmet.asset.modelMain) & 65535n)};
+}
+
+export async function buildPreviewScene(spec, state, options = {}) {
+  const result = await buildModelScene(spec, state, options);
+  const visor = state.visorEnabled && previewHelmet(result.scene);
+  const kind = state.combatStatus;
+  if (!visor && !kind) return result;
+
+  for (const entity of result.scene.entities) {
+    if (kind) {
+      const combatStatus = kind === 'hitFlash'
+        ? {kind, strength: 1, color: [1, 1, 1]}
+        : {kind, strength: 1};
+      entity.optics = {...entity.optics, combatStatus};
+    }
+    if (entity.id === visor?.entity) entity.optics = {...entity.optics, visorEnabled: true};
+  }
+  return result;
+}
+
+async function buildModelScene(spec, state, {actors = {}, mountMeta = null, actionMeta = null, source, sdk, signal} = {}) {
   const {mode, race, gender, subIndex = 0, stainIds = [0, 0], colorIdx = null, extraOn = false} = state;
 
   if (spec.kind === 'npc') {

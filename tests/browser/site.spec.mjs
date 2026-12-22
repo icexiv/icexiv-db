@@ -985,7 +985,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.4.2', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.5.0', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],

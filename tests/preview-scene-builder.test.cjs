@@ -916,3 +916,24 @@ test('non-human NPC and ornament previews resolve idle/demihuman/monster/mount/o
   );
   assert.equal(sentinelBuilt.notice, undefined);
 });
+
+test('combat optics are opt-in and visor state follows the compiled wearer', async () => {
+  const {buildPreviewScene, previewHelmet} = await import('../src/client/preview-scene-builder.js');
+  const spec = {kind: 'equipment', slot: 3, modelMain: '65572'};
+  const raw = await buildPreviewScene(spec, {mode: 'standalone'});
+  assert.equal(raw.scene.entities[0].optics, undefined);
+  assert.deepEqual(previewHelmet(raw.scene), {entity: 'item', setId: 36});
+
+  const actors = {'6-1': {sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb'}};
+  const state = {mode: 'actor', race: '6', gender: 1, visorEnabled: true, combatStatus: 'hitFlash'};
+  const {scene} = await buildPreviewScene(spec, state, {actors});
+  assert.deepEqual(previewHelmet(scene), {entity: 'wearer', setId: 36});
+  assert.deepEqual(scene.entities[0].optics, {
+    visorEnabled: true, combatStatus: {kind: 'hitFlash', strength: 1, color: [1, 1, 1]},
+  });
+  for (const combatStatus of ['frozen', 'petrified', 'stealth', 'metallize']) {
+    const body = await buildPreviewScene({...spec, slot: 4}, {mode: 'standalone', combatStatus});
+    assert.equal(previewHelmet(body.scene), null);
+    assert.deepEqual(body.scene.entities[0].optics, {combatStatus: {kind: combatStatus, strength: 1}});
+  }
+});

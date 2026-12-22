@@ -499,16 +499,19 @@ test('icexiv-viewport exposes roll, sceneEnvironment, camerachange, and screensh
     assert.deepEqual(vp.getSceneEnvironment(), {
       background: {mode: 'studio', color: '#252c31'},
       lighting: {yaw: 0, key: 1, ambient: 1},
+      probe: {mode: 'procedural'},
     });
     await vp.setSceneEnvironment({
       background: {mode: 'transparent'},
       lighting: {yaw: 0.5, key: 1.4, ambient: 0.6},
+      probe: {mode: 'retailStudio'},
     });
     assert.equal(envEvents, 1);
     assert.equal(vp.getAttribute('data-bg-mode'), 'transparent');
     assert.deepEqual(vp.getSceneEnvironment(), {
       background: {mode: 'transparent', color: '#252c31'},
       lighting: {yaw: 0.5, key: 1.4, ambient: 0.6},
+      probe: {mode: 'retailStudio'},
     });
 
     await vp.setSceneEnvironment({background: {mode: 'solid', color: '#FFF'}});

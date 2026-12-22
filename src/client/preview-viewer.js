@@ -1,5 +1,6 @@
 // Unified WebGPU 3D preview viewer shell backed by persistent <icexiv-viewport>,
 // unified <icexiv-controls>, and B+Tree VFS.
+import {createImageControls, effectSelect, updateFrame, visorTarget} from './preview-effects.js';
 import {sharedVfsSource} from './vfs-source.js';
 import {itemIndex} from './site.js';
 import {createRenderSettingsPanel, discoverRenderSettings} from './render-settings.js';
@@ -39,7 +40,7 @@ import {
 
 import {formatPreviewLoading} from './preview-loading.js';
 
-export const RENDERER_RELEASE = 'v0.4.2';
+export const RENDERER_RELEASE = 'v0.5.0';
 
 export const BACKGROUND_PRESETS = [
   {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
@@ -716,6 +717,10 @@ button:focus-visible, select:focus-visible {
   font-size: 12.5px;
   cursor: pointer;
 }
+.effect-row { gap: 8px; }
+.effect-row .select { width: 64%; min-width: 0; height: 29px; }
+.advanced > summary { padding: 10px 12px; cursor: pointer; }
+.advanced { border-bottom: 1px solid var(--line, #e5e5e5); }
 .select:hover { border-color: #c8c8c8; }
 .field-help {
   margin: 0;
@@ -1791,7 +1796,7 @@ class IcexivPreviewShell extends HTMLElement {
             <h3 class="title"></h3>
           </div>
           <div class="head-right">
-            <button type="button" class="hbtn inspector-toggle" aria-pressed="true" hidden>
+            <button type="button" class="hbtn inspector-toggle" aria-label="参数" aria-pressed="true" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12"/><circle cx="7" cy="6" r="1.5" fill="currentColor"/><circle cx="13" cy="10" r="1.5" fill="currentColor"/><circle cx="9" cy="14" r="1.5" fill="currentColor"/></svg>
               <span>参数</span>
             </button>
@@ -3051,7 +3056,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       debugCtx.vp = vp;
 
       vp.addEventListener('pointerdown', () => { hintEl.toggleAttribute('data-faded', true); }, {once: true});
-      vp.addEventListener('loadprogress', ({detail}) => setLoading(detail.phase, detail.done, detail.total, detail.detail));
+      vp.addEventListener('loadprogress', ({detail}) => {
+        // Optional environment changes finish without a scenechange event.
+        if (detail.phase !== 'environment') setLoading(detail.phase, detail.done, detail.total, detail.detail);
+      });
       vp.addEventListener('error', ({detail}) => {
         const msg = detail?.message ?? String(detail);
         debugCtx.error = msg;
@@ -3782,11 +3790,23 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       });
       sceneSec.append(lightYawCtrl.row, lightKeyCtrl.row, lightAmbientCtrl.row);
 
+      const onEffectError = error => {
+        if (!signal.aborted) showNotice(error?.message ?? String(error));
+      };
+      const image = createImageControls({
+        viewport: vp, source: baseSource, signal, renderSettings, makeRangeControl, onError: onEffectError,
+      });
       const renderSettingsPanel = createRenderSettingsPanel({
         viewport: vp,
-        ...renderSettings,
-        onError: error => showNotice(error?.message ?? String(error)),
+        capabilities: {...renderSettings.capabilities, settings: image.remaining},
+        values: renderSettings.values,
+        onError: onEffectError,
       });
+      const advanced = document.createElement('details');
+      advanced.className = 'advanced';
+      advanced.innerHTML = '<summary class="sec-title">更多渲染设置</summary>';
+      advanced.hidden = !image.remaining.length;
+      advanced.append(renderSettingsPanel.section);
       signal.addEventListener('abort', () => renderSettingsPanel.destroy(), {once: true});
 
       const exportField = document.createElement('div');
@@ -3949,7 +3969,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         camPanXCtrl.row,
         camPanYCtrl.row,
       );
-      inspSpacePane.append(sceneSec, renderSettingsPanel.section, camSec);
+      inspSpacePane.append(image.section, sceneSec, advanced, camSec);
 
       function syncSpaceSceneUi() {
         const env = vp?.getSceneEnvironment?.() ?? {
@@ -3980,7 +4000,9 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         lightKeyCtrl.setValue(Math.round(lk * 100));
         lightAmbientCtrl.setValue(Math.round(la * 100));
 
+        image.probe.value = env.probe?.mode ?? 'procedural';
         const isDefaultScene = mode === 'studio'
+          && image.probe.value === 'procedural'
           && Math.abs(ly) < 1e-3
           && Math.abs(lk - 1) < 1e-3
           && Math.abs(la - 1) < 1e-3;
@@ -4008,26 +4030,24 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         camSecResetBtn.disabled = isDefaultCam;
       }
 
-      let lastHasModelSections = false;
+      let openByDefault = false;
       function syncInspectorVisibility() {
-        const effectiveTab = lastHasModelSections ? activeInspectorTab : 'space';
-        inspHeadEl.hidden = !lastHasModelSections;
         for (const [btn, id] of [[inspModelTabBtn, 'model'], [inspSpaceTabBtn, 'space']]) {
-          const active = effectiveTab === id;
+          const active = activeInspectorTab === id;
           btn.setAttribute('aria-selected', String(active));
           btn.setAttribute('aria-pressed', String(active));
         }
-        inspModelPane.hidden = effectiveTab !== 'model';
-        inspSpacePane.hidden = effectiveTab !== 'space';
+        inspModelPane.hidden = activeInspectorTab !== 'model';
+        inspSpacePane.hidden = activeInspectorTab !== 'space';
 
         const openNow = userToggledInspector !== null
           ? userToggledInspector
-          : (lastHasModelSections || activeInspectorTab === 'space');
+          : (openByDefault || activeInspectorTab === 'space');
         inspectorToggle.hidden = false;
         inspectorToggle.setAttribute('aria-pressed', String(openNow));
         inspectorEl.hidden = !openNow;
         bodyEl.dataset.inspector = openNow ? 'open' : 'closed';
-        if (openNow && effectiveTab === 'space') {
+        if (openNow && activeInspectorTab === 'space') {
           syncSpaceSceneUi();
           syncSpaceCameraUi();
         }
@@ -4035,11 +4055,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       inspModelTabBtn.onclick = () => {
         if (activeInspectorTab === 'model') return;
+        inspectorEl.scrollTop = 0;
         activeInspectorTab = 'model';
         syncInspectorVisibility();
       };
       inspSpaceTabBtn.onclick = () => {
         if (activeInspectorTab === 'space') return;
+        inspectorEl.scrollTop = 0;
         activeInspectorTab = 'space';
         syncInspectorVisibility();
       };
@@ -4055,8 +4077,40 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       syncSpaceSceneUi();
       syncSpaceCameraUi();
 
+      const effects = document.createElement('section');
+      effects.className = 'sec';
+      const wet = effectSelect('湿身', {0: '干燥', 1: '雨湿'}, '0',
+        value => updateFrame(vp, {wetness: Number(value)}), onEffectError);
+      const combat = effectSelect('战斗状态', {
+        '': '正常', hitFlash: '受击闪白', frozen: '冰冻', petrified: '石化', stealth: '隐身', metallize: '金属化',
+      }, '', async kind => {
+        state.combatStatus = kind;
+        await commitScene();
+      }, onEffectError);
+      const visor = document.createElement('button');
+      visor.type = 'button';
+      visor.className = 'pill-toggle';
+      visor.textContent = '切换面罩';
+      visor.title = '切换头盔机关 (/visor)';
+      visor.setAttribute('aria-pressed', 'false');
+      visor.hidden = true;
+      visor.onclick = async () => {
+        visor.disabled = true;
+        try {
+          const enabled = !state.visorEnabled;
+          await vp.setVisor(visor.dataset.entity, enabled, false);
+          state.visorEnabled = enabled;
+          visor.setAttribute('aria-pressed', String(enabled));
+        } catch (error) {
+          onEffectError(error);
+        } finally {
+          visor.disabled = false;
+        }
+      };
+      effects.append(visor, wet.row, combat.row);
+
       function renderInspector() {
-        inspModelPane.replaceChildren();
+        inspModelPane.replaceChildren(effects);
         let sectionCount = 0;
 
         // Section 1: Item parts / variants (weapon try-on mounts paired weapons together, so hide subLabels there)
@@ -4345,7 +4399,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           sectionCount++;
         }
 
-        lastHasModelSections = sectionCount > 0;
+        openByDefault = sectionCount > 0 || !visor.hidden;
         syncInspectorVisibility();
       }
 
@@ -4420,6 +4474,15 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             await applyCameraPreset(recommendedPreset);
           }
           hasRenderedOnce = true;
+          visorTarget(scene, baseSource, sig).then(entity => {
+            if (sig.aborted) return;
+            visor.hidden = !entity;
+            if (entity) {
+              visor.dataset.entity = entity;
+              openByDefault = true;
+              syncInspectorVisibility();
+            }
+          });
           syncSpaceSceneUi();
           syncSpaceCameraUi();
           renderPoseHud();
