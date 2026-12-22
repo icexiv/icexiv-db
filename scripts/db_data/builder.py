@@ -18,6 +18,13 @@ from .quests import build_quests
 from .routes import resolve_consumable, resolve_orchestrion, resolve_preview, resolve_unlock
 from .schema import IcexivDbWriter, compact_json
 from .shops import build_shops
+from .sources import (
+    build_company_crafts,
+    build_fishing,
+    build_gathering,
+    build_leves,
+    build_retainer_tasks,
+)
 from .tables import (
     CRAFT_TYPES,
     PORTRAIT_CSVS,
@@ -58,7 +65,18 @@ USED_CSVS = (
     "CollectablesShop.csv", "CollectablesShopItem.csv", "CollectablesShopItemGroup.csv",
     "CollectablesShopRefine.csv", "CollectablesShopRewardScrip.csv", "CollectablesShopRewardItem.csv",
     "AnimaWeapon5TradeItem.csv", "HWDGathererInspection.csv", "HWDGathererInspectionReward.csv",
-    "GatheringItem.csv", "FishParameter.csv", "LotteryExchangeShop.csv",
+    "GatheringItem.csv", "GatheringItemLevelConvertTable.csv",
+    "GatheringPointBase.csv", "GatheringPoint.csv", "GatheringPointTransient.csv",
+    "GatheringRarePopTimeTable.csv", "ExportedGatheringPoint.csv", "GatheringSubCategory.csv",
+    "FishParameter.csv", "FishingSpot.csv", "SpearfishingItem.csv", "SpearfishingNotebook.csv",
+    "IKDFishParam.csv", "FishingNoteInfo.csv",
+    "RetainerTask.csv", "RetainerTaskNormal.csv", "RetainerTaskParameter.csv",
+    "CompanyCraftSequence.csv", "CompanyCraftPart.csv", "CompanyCraftProcess.csv",
+    "CompanyCraftSupplyItem.csv", "CompanyCraftDraft.csv", "CompanyCraftDraftCategory.csv",
+    "CompanyCraftType.csv",
+    "Leve.csv", "LeveRewardItem.csv", "LeveRewardItemGroup.csv", "CraftLeve.csv",
+    "LeveAssignmentType.csv",
+    "LotteryExchangeShop.csv",
     "InclusionShop.csv", "InclusionShopCategory.csv", "InclusionShopSeries.csv", "FateShop.csv",
     "ArrayEventHandler.csv", "WKSTreasure.csv",
     "TopicSelect.csv", "PreHandler.csv", "CustomTalk.csv", "CustomTalkNestHandlers.csv", "CustomTalkSimpleNest.csv",
@@ -86,7 +104,7 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
       - `jc`: `ClassJobCategory` ID for marketable wearable items (`job_category > 0`)
       - `ra`: `rarity` for marketable items when > 1 (2=精良/绿, 3=稀有/蓝; 1=普通/白 omitted)
       - `r`: marketable crafting recipes `[id, job(0..7), level, yield, [[matId, qty], ...], stars?]`
-      - `s`: source summaries `{ g?, e?, q? }` projected from `item_relations`
+      - `s`: source summaries `{ g?, e?, q?, ga?, fi?, rt?, cc?, lv? }` projected from `item_relations`
     """
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
@@ -280,7 +298,7 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
                 for cid, cqty, rqty in ordered
             ]
 
-        # 2c. Quest rewards count (quest)
+        # 2c. Quest rewards count (quest) & lightweight Phase 2 source presence flags
         quest_counts: dict[int, int] = {}
         for iid, cnt in conn.execute(
             """
@@ -293,7 +311,31 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
             if iid in source_scope and cnt > 0:
                 quest_counts[iid] = int(cnt)
 
-        for iid in sorted(gil_best.keys() | exchanges_by_item.keys() | quest_counts.keys()):
+        extra_flags: dict[int, set[str]] = {}
+        _EXTRA_KIND_CODES = {
+            "gathering": "ga",
+            "fishing": "fi",
+            "retainer": "rt",
+            "company_craft": "cc",
+            "leve": "lv",
+        }
+        for iid, kind in conn.execute(
+            """
+            SELECT DISTINCT item_id, kind
+            FROM item_relations
+            WHERE direction = 'source'
+              AND kind IN ('gathering', 'fishing', 'retainer', 'company_craft', 'leve')
+            """
+        ):
+            if iid in source_scope:
+                code = _EXTRA_KIND_CODES.get(kind)
+                if code:
+                    extra_flags.setdefault(iid, set()).add(code)
+
+        all_source_ids = (
+            gil_best.keys() | exchanges_by_item.keys() | quest_counts.keys() | extra_flags.keys()
+        )
+        for iid in sorted(all_source_ids):
             src: dict = {}
             if iid in gil_best:
                 price, restricted = gil_best[iid]
@@ -302,6 +344,11 @@ def build_market_profile(db_path: Path) -> dict[str, dict]:
                 src["e"] = exchanges_by_item[iid]
             if iid in quest_counts:
                 src["q"] = quest_counts[iid]
+            flags = extra_flags.get(iid)
+            if flags:
+                for code in ("ga", "fi", "rt", "cc", "lv"):
+                    if code in flags:
+                        src[code] = 1
             if src:
                 profile[str(iid)]["s"] = src
 
@@ -447,8 +494,10 @@ def build(
                 shop_source_items.add(int(rel[0]))
     quest_npc_ids: set[int] = set()
     duty_ids: set[int] = set()
+    valid_quest_ids: set[int] = set()
     if quests_doc is not None:
         for q in quests_doc.get("quests", []):
+            valid_quest_ids.add(int(q["id"]))
             if q.get("issuer"):
                 quest_npc_ids.add(int(q["issuer"]))
             if q.get("target"):
@@ -459,6 +508,11 @@ def build(
                     quest_npc_ids.add(int(meta["npc"]))
         for d in quests_doc.get("duties", ()):
             duty_ids.add(int(d["id"]))
+    gathering_doc = build_gathering(csv_dir, valid_item_ids, valid_quests=valid_quest_ids or None)
+    fishing_doc = build_fishing(csv_dir, valid_item_ids)
+    retainer_doc = build_retainer_tasks(csv_dir, valid_item_ids)
+    company_crafts_doc = build_company_crafts(csv_dir, valid_item_ids)
+    leves_doc = build_leves(csv_dir, valid_item_ids)
     npcs_doc = build_npcs(
         csv_dir,
         valid_item_ids,
@@ -484,6 +538,10 @@ def build(
         referenced_map_ids.update(shops_doc.get("mapIds", ()))
     if npcs_doc is not None:
         referenced_map_ids.update(npcs_doc.get("mapIds", ()))
+    if gathering_doc is not None:
+        referenced_map_ids.update(gathering_doc.get("mapIds", ()))
+    if fishing_doc is not None:
+        referenced_map_ids.update(fishing_doc.get("mapIds", ()))
     if quests_doc is not None:
         for q in quests_doc.get("quests", []):
             ic = q.get("requirements", {}).get("issuerCoord")
@@ -585,6 +643,16 @@ def build(
             db.write_maps(maps_doc)
         if emotes_doc is not None:
             db.write_emotes(emotes_doc)
+        if gathering_doc is not None:
+            db.write_gathering(gathering_doc)
+        if fishing_doc is not None:
+            db.write_fishing(fishing_doc)
+        if retainer_doc is not None:
+            db.write_retainer_tasks(retainer_doc)
+        if company_crafts_doc is not None:
+            db.write_company_crafts(company_crafts_doc)
+        if leves_doc is not None:
+            db.write_leves(leves_doc)
 
     # Derive the browser profile for market.icexiv.top directly from canonical icexiv.sqlite.
     market_profile = build_market_profile(db_path)
@@ -612,6 +680,11 @@ def build(
             "npcs": len(npcs_doc["npcs"]) if npcs_doc is not None else 0,
             "achievements": len(achievements_doc["achievements"]) if achievements_doc is not None else 0,
             "emotes": len(emotes_doc["emotes"]) if emotes_doc is not None else 0,
+            "gatheringPoints": len(gathering_doc["points"]) if gathering_doc is not None else 0,
+            "fishingSpots": len(fishing_doc["spots"]) if fishing_doc is not None else 0,
+            "retainerTasks": len(retainer_doc["tasks"]) if retainer_doc is not None else 0,
+            "companyCrafts": len(company_crafts_doc["crafts"]) if company_crafts_doc is not None else 0,
+            "leves": len(leves_doc["leves"]) if leves_doc is not None else 0,
         },
         "market": {
             "path": "profiles/market.json",

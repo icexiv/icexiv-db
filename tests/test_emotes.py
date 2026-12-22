@@ -178,7 +178,7 @@ class EmotePipelineTests(unittest.TestCase):
             conn = sqlite3.connect(db_path)
             try:
                 schema_ver = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0]
-                self.assertEqual(schema_ver, "7")
+                self.assertEqual(schema_ver, "8")
 
                 ids = [r[0] for r in conn.execute("SELECT id FROM emotes ORDER BY id").fetchall()]
                 self.assertEqual(ids, [1, 68, 113, 146, 151, 158, 207, 296])

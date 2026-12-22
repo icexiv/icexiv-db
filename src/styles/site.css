@@ -636,7 +636,7 @@ td .item-icon {margin-right:8px}
 .relation-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
 .relation-badge {padding:2px 7px;border-radius:4px;background:var(--rail);border:1px solid var(--line);color:var(--dim);font-size:.74rem;line-height:1.35}
 .relation-qty {font-weight:600;font-variant-numeric:tabular-nums;font-size:.84rem}
-.relation-tag {padding:2px 7px;border-radius:4px;background:#f4f4f4;color:var(--dim);font-size:.74rem;line-height:1.35}
+.relation-tag {padding:2px 7px;border-radius:4px;background:var(--selected);color:var(--dim);font-size:.74rem;line-height:1.35}
 .relation-tag-link {text-decoration:underline;text-decoration-color:#ccc;text-underline-offset:2px}
 .relation-tag-link:hover {color:var(--ink);text-decoration-color:var(--ink)}
 .relation-rows.is-loading {opacity:.55;transition:opacity 120ms}
@@ -713,6 +713,65 @@ td .item-icon {margin-right:8px}
 .mirage-outfit-box {padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
 .mirage-outfit-note {margin:0 0 10px;color:var(--dim);font-size:.82rem;line-height:1.45}
 .mirage-parts-grid {margin:0}
+
+/* Gathering, Fishing, Retainer, Company Craft & Leve relation rows */
+.gather-main,.fish-main {align-items:center}
+.gather-zone,.fish-spot-name,.leve-name,.retainer-job {font-weight:550;color:var(--ink)}
+.gather-nodes {display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}
+.gather-coord {font-size:.8rem}
+.gather-folklore {display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:.78rem}
+.relation-timed {
+  color:light-dark(#8a5514, #e2b468);
+  border-color:color-mix(in srgb, light-dark(#8a5514, #e2b468) 28%, var(--line));
+  background:color-mix(in srgb, light-dark(#8a5514, #e2b468) 8%, var(--rail));
+  font-variant-numeric:tabular-nums;
+}
+.relation-timed.is-ephemeral {
+  color:light-dark(#246468, #74c6cc);
+  border-color:color-mix(in srgb, light-dark(#246468, #74c6cc) 28%, var(--line));
+  background:color-mix(in srgb, light-dark(#246468, #74c6cc) 8%, var(--rail));
+}
+.relation-weather {
+  color:light-dark(#2c588d, #7fb0ea);
+  border-color:color-mix(in srgb, light-dark(#2c588d, #7fb0ea) 28%, var(--line));
+  background:color-mix(in srgb, light-dark(#2c588d, #7fb0ea) 8%, var(--rail));
+}
+.retainer-row {padding:12px 14px;border-bottom:1px solid color-mix(in srgb, var(--line) 65%, transparent);font-size:.87rem;line-height:1.5}
+.retainer-row:last-child {border-bottom:0}
+.retainer-head {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.retainer-title {display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.retainer-tiers-wrap {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:9px;padding-top:9px;border-top:1px dashed color-mix(in srgb, var(--line) 80%, transparent)}
+.retainer-tiers-label {flex:none;font-size:.76rem;color:var(--dim)}
+.retainer-tiers {
+  list-style:none;margin:0;padding:0;flex:1 1 18rem;min-width:0;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;
+}
+.retainer-tier {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  padding:5px 6px;border:1px solid var(--line);border-radius:6px;background:var(--rail);
+  text-align:center;min-width:0;font-variant-numeric:tabular-nums;
+}
+.retainer-tier-cond {font-size:.7rem;line-height:1.25;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.retainer-tier-qty {font-size:.84rem;font-weight:650;line-height:1.3;color:var(--ink)}
+.cc-entry {padding:13px 16px;border-bottom:1px solid color-mix(in srgb, var(--line) 65%, transparent)}
+.cc-entry:last-child {border-bottom:0}
+.cc-draft {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;
+  margin-top:9px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--rail);
+  font-size:.82rem;
+}
+.cc-draft-label {font-weight:550;color:var(--ink)}
+.cc-parts {display:flex;flex-direction:column;gap:12px;margin-top:10px}
+.cc-part {display:flex;flex-direction:column;gap:8px}
+.cc-part-title {font-size:.82rem;font-weight:600;color:var(--ink);padding-top:6px;border-top:1px solid color-mix(in srgb, var(--line) 75%, transparent)}
+.cc-stage {display:flex;flex-direction:column;gap:6px}
+.cc-stage-label {font-size:.76rem;font-weight:550;color:var(--dim)}
+.cc-materials.recipe-materials.item-grid {margin:0;padding:0;border-top:0}
+.cc-sets {margin-left:3px;font-size:.72rem;font-weight:450;color:var(--dim)}
+@media(max-width:34rem) {
+  .retainer-tiers {gap:4px}
+  .retainer-tier {padding:4px 3px}
+}
 .map-coord-btn {
   display:inline-flex;align-items:center;gap:3px;max-width:100%;
   padding:1px 6px 1px 4px;border:1px solid transparent;border-radius:4px;

@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema (v7) and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v8) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 7
+DB_SCHEMA_VERSION = 8
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -321,6 +321,82 @@ CREATE TABLE emote_sources (
   PRIMARY KEY (emote_id, kind, target_id)
 ) WITHOUT ROWID;
 CREATE INDEX idx_emote_sources_target ON emote_sources(kind, target_id, emote_id);
+
+CREATE TABLE gathering_points (
+  id INTEGER PRIMARY KEY,
+  gathering_type INTEGER NOT NULL,
+  level INTEGER NOT NULL DEFAULT 0,
+  map_id INTEGER NOT NULL DEFAULT 0,
+  territory_id INTEGER NOT NULL DEFAULT 0,
+  place_id INTEGER NOT NULL DEFAULT 0,
+  zone_place_id INTEGER NOT NULL DEFAULT 0,
+  map_x REAL,
+  map_y REAL,
+  radius INTEGER NOT NULL DEFAULT 0,
+  folklore_item_id INTEGER NOT NULL DEFAULT 0,
+  node_type INTEGER NOT NULL DEFAULT 0,
+  timed_json TEXT
+);
+CREATE INDEX idx_gathering_points_map ON gathering_points(map_id, id);
+
+CREATE TABLE fishing_spots (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 0,
+  category INTEGER NOT NULL DEFAULT 0,
+  map_id INTEGER NOT NULL DEFAULT 0,
+  territory_id INTEGER NOT NULL DEFAULT 0,
+  place_id INTEGER NOT NULL DEFAULT 0,
+  zone_place_id INTEGER NOT NULL DEFAULT 0,
+  map_x REAL,
+  map_y REAL,
+  radius INTEGER NOT NULL DEFAULT 0,
+  is_shadow INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_fishing_spots_map ON fishing_spots(map_id, id);
+
+CREATE TABLE retainer_tasks (
+  id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL,
+  level INTEGER NOT NULL DEFAULT 0,
+  job_cat INTEGER NOT NULL DEFAULT 0,
+  venture_cost INTEGER NOT NULL DEFAULT 0,
+  duration_min INTEGER NOT NULL DEFAULT 0,
+  experience INTEGER NOT NULL DEFAULT 0,
+  req_ilvl INTEGER NOT NULL DEFAULT 0,
+  req_gathering INTEGER NOT NULL DEFAULT 0,
+  qtys_json TEXT NOT NULL,
+  thresholds_json TEXT
+);
+CREATE INDEX idx_retainer_tasks_item ON retainer_tasks(item_id, id);
+
+CREATE TABLE company_crafts (
+  id INTEGER PRIMARY KEY,
+  result_item_id INTEGER NOT NULL,
+  craft_type TEXT NOT NULL DEFAULT '',
+  draft_category TEXT NOT NULL DEFAULT '',
+  draft_id INTEGER NOT NULL DEFAULT -1,
+  draft_name TEXT NOT NULL DEFAULT '',
+  draft_items_json TEXT,
+  parts_json TEXT NOT NULL
+);
+CREATE INDEX idx_company_crafts_result ON company_crafts(result_item_id, id);
+
+CREATE TABLE leves (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 0,
+  assignment_type INTEGER NOT NULL DEFAULT 0,
+  type_name TEXT NOT NULL DEFAULT '',
+  job_cat INTEGER NOT NULL DEFAULT 0,
+  place_id INTEGER NOT NULL DEFAULT 0,
+  zone_place_id INTEGER NOT NULL DEFAULT 0,
+  allowance_cost INTEGER NOT NULL DEFAULT 1,
+  gil_reward INTEGER NOT NULL DEFAULT 0,
+  exp_reward INTEGER NOT NULL DEFAULT 0,
+  repeats INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -981,6 +1057,159 @@ class IcexivDbWriter:
                     for eid, kind, target_id, pos, meta in source_rows
                 ),
             )
+
+    def write_gathering(self, gathering_doc: dict) -> None:
+        if gathering_doc.get("places"):
+            self.write_lookup("places", gathering_doc["places"])
+        point_rows = gathering_doc.get("points", [])
+        if point_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO gathering_points (
+                  id, gathering_type, level, map_id, territory_id, place_id, zone_place_id,
+                  map_x, map_y, radius, folklore_item_id, node_type, timed_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(p["id"]),
+                        int(p["gatheringType"]),
+                        int(p.get("level") or 0),
+                        int(p.get("mapId") or 0),
+                        int(p.get("territoryId") or 0),
+                        int(p.get("placeId") or 0),
+                        int(p.get("zonePlaceId") or 0),
+                        p.get("mapX"),
+                        p.get("mapY"),
+                        int(p.get("radius") or 0),
+                        int(p.get("folkloreItemId") or 0),
+                        int(p.get("nodeType") or 0),
+                        compact_json(p["timed"]) if p.get("timed") else None,
+                    )
+                    for p in point_rows
+                ),
+            )
+        self.write_item_relations(gathering_doc.get("relations", []))
+
+    def write_fishing(self, fishing_doc: dict) -> None:
+        if fishing_doc.get("places"):
+            self.write_lookup("places", fishing_doc["places"])
+        spot_rows = fishing_doc.get("spots", [])
+        if spot_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO fishing_spots (
+                  id, kind, name, level, category, map_id, territory_id, place_id, zone_place_id,
+                  map_x, map_y, radius, is_shadow
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(s["id"]),
+                        str(s["kind"]),
+                        str(s["name"]),
+                        int(s.get("level") or 0),
+                        int(s.get("category") or 0),
+                        int(s.get("mapId") or 0),
+                        int(s.get("territoryId") or 0),
+                        int(s.get("placeId") or 0),
+                        int(s.get("zonePlaceId") or 0),
+                        s.get("mapX"),
+                        s.get("mapY"),
+                        int(s.get("radius") or 0),
+                        int(s.get("isShadow") or 0),
+                    )
+                    for s in spot_rows
+                ),
+            )
+        self.write_item_relations(fishing_doc.get("relations", []))
+
+    def write_retainer_tasks(self, retainer_doc: dict) -> None:
+        task_rows = retainer_doc.get("tasks", [])
+        if task_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO retainer_tasks (
+                  id, item_id, level, job_cat, venture_cost, duration_min, experience,
+                  req_ilvl, req_gathering, qtys_json, thresholds_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(t["id"]),
+                        int(t["itemId"]),
+                        int(t.get("level") or 0),
+                        int(t.get("jobCat") or 0),
+                        int(t.get("ventureCost") or 0),
+                        int(t.get("durationMin") or 0),
+                        int(t.get("experience") or 0),
+                        int(t.get("reqIlvl") or 0),
+                        int(t.get("reqGathering") or 0),
+                        compact_json(t["qtys"]),
+                        compact_json(t["thresholds"]) if t.get("thresholds") else None,
+                    )
+                    for t in task_rows
+                ),
+            )
+        self.write_item_relations(retainer_doc.get("relations", []))
+
+    def write_company_crafts(self, crafts_doc: dict) -> None:
+        craft_rows = crafts_doc.get("crafts", [])
+        if craft_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO company_crafts (
+                  id, result_item_id, craft_type, draft_category, draft_id, draft_name,
+                  draft_items_json, parts_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(c["id"]),
+                        int(c["resultItemId"]),
+                        str(c.get("craftType") or ""),
+                        str(c.get("draftCategory") or ""),
+                        int(c.get("draftId") if c.get("draftId") is not None else -1),
+                        str(c.get("draftName") or ""),
+                        compact_json(c["draftItems"]) if c.get("draftItems") else None,
+                        compact_json(c["parts"]),
+                    )
+                    for c in craft_rows
+                ),
+            )
+        self.write_item_relations(crafts_doc.get("relations", []))
+
+    def write_leves(self, leves_doc: dict) -> None:
+        if leves_doc.get("places"):
+            self.write_lookup("places", leves_doc["places"])
+        leve_rows = leves_doc.get("leves", [])
+        if leve_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO leves (
+                  id, name, level, assignment_type, type_name, job_cat, place_id, zone_place_id,
+                  allowance_cost, gil_reward, exp_reward, repeats
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(lv["id"]),
+                        str(lv["name"]),
+                        int(lv.get("level") or 0),
+                        int(lv.get("assignmentType") or 0),
+                        str(lv.get("typeName") or ""),
+                        int(lv.get("jobCat") or 0),
+                        int(lv.get("placeId") or 0),
+                        int(lv.get("zonePlaceId") or 0),
+                        int(lv.get("allowanceCost") or 1),
+                        int(lv.get("gilReward") or 0),
+                        int(lv.get("expReward") or 0),
+                        int(lv.get("repeats") or 0),
+                    )
+                    for lv in leve_rows
+                ),
+            )
+        self.write_item_relations(leves_doc.get("relations", []))
 
     def commit(self) -> Path:
         self._conn.commit()

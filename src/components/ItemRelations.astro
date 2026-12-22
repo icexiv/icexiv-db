@@ -8,13 +8,20 @@ import SectionAnchor from './SectionAnchor.astro';
 import type {
   AchievementRelationEntry,
   BookRecipeEntry,
+  CompanyCraftSourceEntry,
+  CompanyCraftUseEntry,
+  FishingSourceEntry,
+  GatheringNodePin,
+  GatheringSourceEntry,
   GenericRelationEntry,
   IngredientRecipe,
+  LeveRelationEntry,
   MirageOutfitPartEntry,
   MirageOutfitUseEntry,
   QuestRelationEntry,
   RelationDirection,
   RelationGroup,
+  RetainerSourceEntry,
   ShopNpcInfo,
   ShopSourceEntry,
   ShopUseEntry,
@@ -61,6 +68,47 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
       y: n.mapY!,
       place: n.place,
       note: n.tabName && n.tabName !== n.name ? n.tabName : undefined,
+    })),
+    activeIndex,
+  };
+}
+
+function buildGatheringPins(
+  nodes: GatheringNodePin[],
+  target: GatheringNodePin,
+  typeLabel: string,
+): { pins?: MapPinItem[]; activeIndex: number } {
+  if (!target.mapId) return { activeIndex: 0 };
+  const sameMap = nodes.filter(n => n.mapId === target.mapId && n.mapX !== undefined && n.mapY !== undefined);
+  if (sameMap.length <= 1) return { activeIndex: 0 };
+  const activeIndex = Math.max(0, sameMap.indexOf(target));
+  return {
+    pins: sameMap.map(n => ({
+      label: n.place || typeLabel,
+      x: n.mapX!,
+      y: n.mapY!,
+      place: n.place,
+      note: n.level > 0 ? `${typeLabel} · Lv.${n.level}` : typeLabel,
+    })),
+    activeIndex,
+  };
+}
+
+function buildFishingPins(
+  spots: FishingSourceEntry[],
+  target: FishingSourceEntry,
+): { pins?: MapPinItem[]; activeIndex: number } {
+  if (!target.mapId) return { activeIndex: 0 };
+  const sameMap = spots.filter(s => s.mapId === target.mapId && s.mapX !== undefined && s.mapY !== undefined);
+  if (sameMap.length <= 1) return { activeIndex: 0 };
+  const activeIndex = Math.max(0, sameMap.indexOf(target));
+  return {
+    pins: sameMap.map(s => ({
+      label: s.spotName,
+      x: s.mapX!,
+      y: s.mapY!,
+      place: s.zoneName || s.spotName,
+      note: [s.kindLabel, s.levelLabel].filter(Boolean).join(' · ') || undefined,
     })),
     activeIndex,
   };
@@ -643,6 +691,314 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                   <div class="relation-meta">
                     <span class="relation-badge">幻化柜打包</span>
                     {entry.partCount > 0 && <span class="relation-tag">共 {entry.partCount} 件部件</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'gathering' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="gathering"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as GatheringSourceEntry[]).map(entry => (
+                <li class="relation-row gather-row">
+                  {entry.levelLabel && <span class="relation-level">{entry.levelLabel}</span>}
+                  <div class="relation-main gather-main">
+                    <span class="gather-zone">{entry.zoneName}</span>
+                    {entry.nodes.length > 0 && (
+                      <span class="gather-nodes">
+                        {entry.nodes.map(node => {
+                          const nodeText = node.place && node.place !== entry.zoneName
+                            ? [node.place, node.coord].filter(Boolean).join(' ')
+                            : (node.coord || node.place);
+                          if (!nodeText) return null;
+                          if (node.mapId && node.mapX !== undefined && node.mapY !== undefined) {
+                            const pinGroup = buildGatheringPins(entry.nodes, node, entry.typeLabel);
+                            return (
+                              <MapCoordButton
+                                mapId={node.mapId}
+                                x={node.mapX}
+                                y={node.mapY}
+                                text={nodeText}
+                                place={node.place || entry.zoneName}
+                                label={`${entry.zoneName} · ${entry.typeLabel}`}
+                                note={entry.timedLabel || entry.levelLabel || undefined}
+                                pins={pinGroup.pins}
+                                activeIndex={pinGroup.activeIndex}
+                                class="gather-coord"
+                              />
+                            );
+                          }
+                          return <span class="shop-npc-loc">{nodeText}</span>;
+                        })}
+                      </span>
+                    )}
+                  </div>
+                  <div class="relation-meta">
+                    <span class="relation-badge">{entry.typeLabel}</span>
+                    {entry.timedLabel && (
+                      <span class:list={['relation-badge', 'relation-timed', entry.timedKind === 'ephemeral' && 'is-ephemeral']}>
+                        {entry.timedLabel}
+                      </span>
+                    )}
+                    {entry.hidden && <span class="relation-tag">隐藏</span>}
+                    {entry.perceptionReq && <span class="relation-tag">需鉴别力 {entry.perceptionReq}</span>}
+                    {entry.folklore && (
+                      <span class="gather-folklore">
+                        <span class="relation-sub">传承录</span>
+                        <ItemInline item={entry.folklore} iconSize={16}/>
+                      </span>
+                    )}
+                    {entry.reqQuest && (
+                      <QuestChip
+                        questId={entry.reqQuest.id}
+                        questName={entry.reqQuest.name}
+                        questIcon={entry.reqQuest.questIcon}
+                        prefix="前置任务："
+                        variant="tag"
+                      />
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'fishing' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="fishing"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(() => {
+                const spots = group.entries as FishingSourceEntry[];
+                return spots.map(entry => {
+                  const pinGroup = buildFishingPins(spots, entry);
+                  return (
+                    <li class="relation-row fish-row">
+                      {entry.levelLabel && <span class="relation-level">{entry.levelLabel}</span>}
+                      <div class="relation-main fish-main">
+                        <span class="fish-spot-name">{entry.spotName}</span>
+                        {entry.zoneName && <span class="relation-sub">{entry.zoneName}</span>}
+                        {entry.coord && (entry.mapId && entry.mapX !== undefined && entry.mapY !== undefined ? (
+                          <MapCoordButton
+                            mapId={entry.mapId}
+                            x={entry.mapX}
+                            y={entry.mapY}
+                            text={entry.coord}
+                            place={entry.zoneName || entry.spotName}
+                            label={entry.spotName}
+                            note={[entry.kindLabel, entry.levelLabel].filter(Boolean).join(' · ') || undefined}
+                            pins={pinGroup.pins}
+                            activeIndex={pinGroup.activeIndex}
+                            class="gather-coord"
+                          />
+                        ) : (
+                          <span class="shop-npc-loc">{entry.coord}</span>
+                        ))}
+                      </div>
+                      <div class="relation-meta">
+                        <span class="relation-badge">{entry.kindLabel}</span>
+                        {entry.categoryLabel && <span class="relation-tag">{entry.categoryLabel}</span>}
+                        {entry.isShadow && <span class="relation-tag">鱼影</span>}
+                        {entry.oceanStars && <span class="relation-tag">{'★'.repeat(entry.oceanStars)}</span>}
+                        {entry.timeRestr && <span class="relation-badge relation-timed">限时</span>}
+                        {entry.weatherRestr === 1 && <span class="relation-badge relation-weather">天气限制</span>}
+                        {entry.weatherRestr === 2 && <span class="relation-badge relation-weather">天气/时段限制</span>}
+                        {entry.hidden && <span class="relation-tag">隐藏</span>}
+                        {entry.folklore && (
+                          <span class="gather-folklore">
+                            <span class="relation-sub">传承录</span>
+                            <ItemInline item={entry.folklore} iconSize={16}/>
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                });
+              })()}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'retainer' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="retainer"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as RetainerSourceEntry[]).map(entry => (
+                <li class="retainer-row">
+                  <div class="retainer-head">
+                    <div class="retainer-title">
+                      <span class="relation-level">Lv.{entry.level}</span>
+                      <span class="retainer-job">{entry.jobLabel}</span>
+                    </div>
+                    <div class="relation-meta">
+                      {entry.ventureCost > 0 && <span class="relation-badge">探险币 ×{entry.ventureCost}</span>}
+                      {entry.durationLabel && <span class="relation-tag">{entry.durationLabel}</span>}
+                      {entry.reqLabel && <span class="relation-tag">{entry.reqLabel}</span>}
+                    </div>
+                  </div>
+                  <div class="retainer-tiers-wrap">
+                    <span class="retainer-tiers-label">{entry.statLabel ? `产出（按${entry.statLabel}）` : '产出分档'}</span>
+                    <ol class="retainer-tiers">
+                      {entry.tiers.map(tier => (
+                        <li class="retainer-tier">
+                          <span class="retainer-tier-cond">{tier.threshold}</span>
+                          <strong class="retainer-tier-qty">×{tier.qty}</strong>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'source' && group.kind === 'company_craft' ? (
+          <db-relation-panel
+            data-direction="source"
+            data-kind="company_craft"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <div class="relation-rows" data-relation-list>
+              {(group.entries as CompanyCraftSourceEntry[]).map(entry => (
+                <section class="cc-entry">
+                  <div class="recipe-entry-head">
+                    <h4>
+                      <span>{entry.craftType || '部队合建'}</span>
+                      {entry.draftCategory && entry.draftCategory !== entry.craftType && (
+                        <span class="recipe-id-num"> · {entry.draftCategory}</span>
+                      )}
+                    </h4>
+                    <div class="relation-meta">
+                      <span class="relation-badge">部队工坊 #{entry.seqId}</span>
+                    </div>
+                  </div>
+                  {(entry.draftName || entry.draftItems.length > 0) && (
+                    <div class="cc-draft">
+                      <span class="cc-draft-label">解锁设计图：{entry.draftName || '部队制图板'}</span>
+                      {entry.draftItems.length > 0 && (
+                        <div class="shop-atoms">
+                          {entry.draftItems.map((req, idx) => (
+                            <>
+                              {idx > 0 && <span class="shop-plus">+</span>}
+                              <ItemInline item={req.item} iconSize={18} qtyLabel={`×${req.qty}`}/>
+                            </>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div class="cc-parts">
+                    {entry.parts.map((part, pIdx) => (
+                      <div class="cc-part">
+                        {entry.parts.length > 1 && (
+                          <div class="cc-part-title">部件 {pIdx + 1}{part.typeName ? ` · ${part.typeName}` : ''}</div>
+                        )}
+                        {part.processes.map((proc, sIdx) => (
+                          <div class="cc-stage">
+                            <div class="cc-stage-label">阶段 {sIdx + 1}</div>
+                            <ul class="item-grid recipe-materials cc-materials">
+                              {proc.map(mat => (
+                                <li class="recipe-mat-item">
+                                  <a href={detailUrl('items', mat.item.id)} class="recipe-mat-link">
+                                    <img src={iconUrl(mat.item.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                                    <span class="recipe-mat-name">{mat.item.name}</span>
+                                    <span class="recipe-mat-qty">
+                                      ×{mat.total}
+                                      {mat.sets > 1 && <small class="cc-sets">({mat.setQty}×{mat.sets})</small>}
+                                    </span>
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : direction === 'use' && group.kind === 'company_craft' ? (
+          <db-relation-panel
+            data-direction="use"
+            data-kind="company_craft"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <div class="relation-rows relation-grid-2" data-relation-list>
+              {(group.entries as CompanyCraftUseEntry[]).map(entry => (
+                <div class="recipe-use-row relation-row-linkable">
+                  <div class="recipe-use-main">
+                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link relation-row-link">
+                      <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
+                      <span>{entry.product.name}</span>
+                    </a>
+                    {entry.craftType && <span class="relation-sub">{entry.craftType}</span>}
+                  </div>
+                  <div class="recipe-use-meta">
+                    <span class="recipe-use-pill">
+                      <span>{entry.role === 'draft' ? (entry.draftName ? `设计图 · ${entry.draftName}` : '设计图解锁') : '部队合建'}</span>
+                      <span class="relation-qty">×{entry.qty}</span>
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>
+          </db-relation-panel>
+        ) : group.kind === 'leve' ? (
+          <db-relation-panel
+            data-direction={direction}
+            data-kind="leve"
+            data-id={itemId}
+            data-total={group.total}
+            data-page="1"
+            data-page-size={group.pageSize}
+          >
+            <ul class="relation-rows" data-relation-list>
+              {(group.entries as LeveRelationEntry[]).map(entry => (
+                <li class="relation-row leve-row">
+                  <span class="relation-level">Lv.{entry.level}</span>
+                  <div class="relation-main">
+                    <span class="leve-name">{entry.name}</span>
+                    {entry.placeLabel && <span class="relation-sub">{entry.placeLabel}</span>}
+                  </div>
+                  <div class="relation-meta">
+                    <span class="relation-badge">
+                      {entry.typeName && entry.typeName !== entry.categoryLabel
+                        ? `${entry.categoryLabel} · ${entry.typeName}`
+                        : entry.categoryLabel}
+                    </span>
+                    {entry.qty > 0 && <span class="relation-qty">×{entry.qty}</span>}
+                    {entry.hq && <span class="relation-tag">HQ</span>}
+                    {entry.probLabel && <span class="relation-tag">概率 {entry.probLabel}</span>}
+                    {entry.repeats && entry.repeats > 0 && <span class="relation-tag">可连交 {entry.repeats + 1} 次</span>}
+                    {entry.allowanceCost && entry.allowanceCost > 1 && <span class="relation-tag">受理限额 ×{entry.allowanceCost}</span>}
                   </div>
                 </li>
               ))}

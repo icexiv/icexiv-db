@@ -48,6 +48,7 @@ function hasTable(tableName) {
 const HAS_V2_RELATIONS = hasTable('item_relations');
 const HAS_SHOP_TABLES = hasTable('shop_trades');
 const HAS_MAPS_TABLE = hasTable('maps');
+const HAS_V8_SOURCES = hasTable('gathering_points') && hasTable('fishing_spots') && hasTable('retainer_tasks') && hasTable('company_crafts') && hasTable('leves');
 const HAS_NPCS_TABLE = hasTable('npcs');
 const HAS_ACHIEVEMENTS_TABLE = hasTable('achievements');
 const HAS_EMOTES_TABLE = hasTable('emotes');
@@ -2104,4 +2105,80 @@ test('unified quest UI uses authentic FFXIV quest icons site-wide with zero lega
   await expect(lookupQuestIcon).toBeVisible();
   await expect(lookupQuestIcon).toHaveAttribute('src', /quest-icons\/feature\.png$/);
   await expect(page.locator('#lookup-results .lookup-quest-mark')).toHaveCount(0);
+});
+
+test('Phase 2 item sources: gathering, fishing, retainer, company craft, leves, map modal & 390px mobile zero overflow', async ({ page }) => {
+  test.skip(!HAS_V8_SOURCES, 'Requires Schema v8 database tables');
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // 1. Gathering item with timed ET window, folklore ItemInline, and clickable MapCoordButton (#16724 钨华)
+  await page.goto('items/16724.html');
+  const gatherSec = page.locator('#source-gathering');
+  await expect(gatherSec).toBeVisible();
+  await expect(gatherSec).toContainText('采矿');
+  await expect(gatherSec).toContainText('限时 ET');
+  await expect(gatherSec.locator('.gather-folklore a')).toContainText('矿物传承录');
+  await gatherSec.locator('[data-map-trigger]').first().click();
+  await expect(page.locator('.map-dialog[open]')).toBeVisible();
+  await page.locator('.map-close-btn').click();
+  await expect(page.locator('.map-dialog[open]')).toHaveCount(0);
+
+  // 1b. Gathering item with RequiredQuest uses unified QuestChip with authentic game quest icon (#29670)
+  await page.goto('items/29670.html');
+  const gatherQuestChip = page.locator('#source-gathering .quest-chip').first();
+  await expect(gatherQuestChip).toBeVisible();
+  await expect(gatherQuestChip.locator('.quest-icon img')).toHaveAttribute('src', /quest-icons\/.+\.png$/);
+
+  // 2. Fishing item with spot coords, time/weather badges & folklore (#13728 库尔札斯海若螺)
+  await page.goto('items/13728.html');
+  const fishSec = page.locator('#source-fishing');
+  await expect(fishSec).toBeVisible();
+  await expect(fishSec).toContainText('库尔札斯不冻池');
+  await expect(fishSec).toContainText('常规钓鱼');
+  await expect(fishSec).toContainText('限时');
+  await expect(fishSec).toContainText('天气限制');
+  await fishSec.locator('[data-map-trigger]').first().click();
+  await expect(page.locator('.map-dialog[open]')).toBeVisible();
+  await page.locator('.map-close-btn').click();
+
+  // 3. Retainer venture item (#20003 瞪羚的粗皮) with 5 quantity tiers
+  await page.goto('items/20003.html');
+  const retSec = page.locator('#source-retainer');
+  await expect(retSec).toBeVisible();
+  await expect(retSec).toContainText('探险币');
+  await expect(retSec.locator('.retainer-tier')).toHaveCount(5);
+
+  // 4. Company craft product (#10372 大型武器店外墙) + material use (#5066 绿金锭)
+  await page.goto('items/10372.html');
+  const ccSec = page.locator('#source-company_craft');
+  await expect(ccSec).toBeVisible();
+  await expect(ccSec.locator('.cc-draft')).toContainText('解锁设计图');
+  await expect(ccSec.locator('.cc-stage')).not.toHaveCount(0);
+
+  await page.goto('items/5066.html');
+  const ccUseSec = page.locator('#use-company_craft');
+  await expect(ccUseSec).toBeVisible();
+  await expect(ccUseSec.locator('.recipe-use-row').first()).toContainText('部队合建');
+
+  // 5. Leve reward item (#6141 强心剂): initialLimit=6 pagination & next page API fetch
+  await page.goto('items/6141.html');
+  const levePanel = page.locator('db-relation-panel[data-direction="source"][data-kind="leve"]');
+  await expect(levePanel).toBeVisible();
+  await expect(levePanel.locator('.leve-row')).toHaveCount(6);
+  await expect(levePanel.locator('[data-page-status]')).toContainText('第 1 /');
+  await levePanel.locator('[data-page-next]').click();
+  await expect(levePanel.locator('[data-page-status]')).toContainText('第 2 /');
+  await expect(levePanel.locator('.leve-row')).toHaveCount(6);
+
+  // 6. Mobile 390x844 zero horizontal overflow check across all 5 Phase 2 views
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const url of ['items/16724.html', 'items/13728.html', 'items/20003.html', 'items/10372.html', 'items/6141.html']) {
+    await page.goto(url);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `${url} should have 0px horizontal overflow at 390px`).toBeLessThanOrEqual(0);
+  }
+  expect(errors).toEqual([]);
 });

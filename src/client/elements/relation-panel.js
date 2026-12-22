@@ -414,7 +414,219 @@ export default class GameRelationPanel extends HTMLElement {
       return li;
     };
 
-    const renderEntry = entry => {
+    const makeGenericMapBtn = ({mapId, x, y, text, place, label, note, pins, activeIndex, cls = 'gather-coord'}) => {
+      const btn = mods.element('button', null, `map-coord-btn ${cls}`);
+      btn.type = 'button';
+      btn.setAttribute('data-map-trigger', '');
+      btn.dataset.mapId = String(mapId);
+      btn.dataset.mapX = String(x);
+      btn.dataset.mapY = String(y);
+      btn.dataset.mapPlace = place ?? '';
+      btn.dataset.mapLabel = label ?? '';
+      if (note) btn.dataset.mapNote = note;
+      if (Array.isArray(pins) && pins.length > 1) {
+        btn.dataset.mapPins = JSON.stringify(pins);
+        btn.dataset.mapActive = String(activeIndex ?? 0);
+      }
+      btn.title = '在地图上查看位置';
+      btn.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14s4.5-4.2 4.5-7.75a4.5 4.5 0 1 0-9 0C3.5 9.8 8 14 8 14Z"/><circle cx="8" cy="6.25" r="1.5"/></svg>';
+      btn.append(mods.element('span', text));
+      return btn;
+    };
+
+    const renderGatheringRow = entry => {
+      const li = mods.element('li', null, 'relation-row gather-row');
+      if (entry.levelLabel) li.append(mods.element('span', entry.levelLabel, 'relation-level'));
+      const main = mods.element('div', null, 'relation-main gather-main');
+      main.append(mods.element('span', entry.zoneName ?? '', 'gather-zone'));
+      const nodes = entry.nodes ?? [];
+      if (nodes.length) {
+        const nodesWrap = mods.element('span', null, 'gather-nodes');
+        for (const node of nodes) {
+          const text = node.place && node.place !== entry.zoneName
+            ? [node.place, node.coord].filter(Boolean).join(' ')
+            : (node.coord || node.place);
+          if (!text) continue;
+          if (node.mapId && typeof node.mapX === 'number' && typeof node.mapY === 'number') {
+            const sameMap = nodes.filter(n => n.mapId === node.mapId && typeof n.mapX === 'number' && typeof n.mapY === 'number');
+            const pins = sameMap.length > 1
+              ? sameMap.map(n => ({
+                  label: n.place || entry.typeLabel || '',
+                  x: n.mapX,
+                  y: n.mapY,
+                  place: n.place || entry.zoneName || '',
+                  note: n.level > 0 ? `${entry.typeLabel} · Lv.${n.level}` : (entry.typeLabel || ''),
+                }))
+              : undefined;
+            nodesWrap.append(makeGenericMapBtn({
+              mapId: node.mapId,
+              x: node.mapX,
+              y: node.mapY,
+              text,
+              place: node.place || entry.zoneName,
+              label: `${entry.zoneName} · ${entry.typeLabel}`,
+              note: entry.timedLabel || entry.levelLabel || '',
+              pins,
+              activeIndex: Math.max(0, sameMap.indexOf(node)),
+            }));
+          } else {
+            nodesWrap.append(mods.element('span', text, 'shop-npc-loc'));
+          }
+        }
+        main.append(nodesWrap);
+      }
+
+      const meta = mods.element('div', null, 'relation-meta');
+      meta.append(mods.element('span', entry.typeLabel ?? '', 'relation-badge'));
+      if (entry.timedLabel) {
+        const cls = entry.timedKind === 'ephemeral' ? 'relation-badge relation-timed is-ephemeral' : 'relation-badge relation-timed';
+        meta.append(mods.element('span', entry.timedLabel, cls));
+      }
+      if (entry.hidden) meta.append(mods.element('span', '隐藏', 'relation-tag'));
+      if (entry.perceptionReq) meta.append(mods.element('span', `需鉴别力 ${entry.perceptionReq}`, 'relation-tag'));
+      if (entry.folklore) {
+        const wrap = mods.element('span', null, 'gather-folklore');
+        wrap.append(mods.element('span', '传承录', 'relation-sub'), renderShopAtom({item: entry.folklore, qtyLabel: ''}, 16));
+        meta.append(wrap);
+      }
+      if (entry.reqQuest) {
+        meta.append(createQuestChip({
+          questId: entry.reqQuest.id,
+          questName: entry.reqQuest.name,
+          questIcon: entry.reqQuest.questIcon || 'side',
+          prefix: '前置任务：',
+          variant: 'tag',
+          assetRoot,
+        }));
+      }
+      li.append(main, meta);
+      return li;
+    };
+
+    const renderFishingRow = (entry, allEntries = []) => {
+      const li = mods.element('li', null, 'relation-row fish-row');
+      if (entry.levelLabel) li.append(mods.element('span', entry.levelLabel, 'relation-level'));
+      const main = mods.element('div', null, 'relation-main fish-main');
+      main.append(mods.element('span', entry.spotName ?? '', 'fish-spot-name'));
+      if (entry.zoneName) main.append(mods.element('span', entry.zoneName, 'relation-sub'));
+      if (entry.coord) {
+        if (entry.mapId && typeof entry.mapX === 'number' && typeof entry.mapY === 'number') {
+          const sameMap = allEntries.filter(s => s.mapId === entry.mapId && typeof s.mapX === 'number' && typeof s.mapY === 'number');
+          const pins = sameMap.length > 1
+            ? sameMap.map(s => ({
+                label: s.spotName ?? '',
+                x: s.mapX,
+                y: s.mapY,
+                place: s.zoneName || s.spotName || '',
+                note: [s.kindLabel, s.levelLabel].filter(Boolean).join(' · '),
+              }))
+            : undefined;
+          main.append(makeGenericMapBtn({
+            mapId: entry.mapId,
+            x: entry.mapX,
+            y: entry.mapY,
+            text: entry.coord,
+            place: entry.zoneName || entry.spotName,
+            label: entry.spotName,
+            note: [entry.kindLabel, entry.levelLabel].filter(Boolean).join(' · '),
+            pins,
+            activeIndex: Math.max(0, sameMap.indexOf(entry)),
+          }));
+        } else {
+          main.append(mods.element('span', entry.coord, 'shop-npc-loc'));
+        }
+      }
+
+      const meta = mods.element('div', null, 'relation-meta');
+      meta.append(mods.element('span', entry.kindLabel ?? '', 'relation-badge'));
+      if (entry.categoryLabel) meta.append(mods.element('span', entry.categoryLabel, 'relation-tag'));
+      if (entry.isShadow) meta.append(mods.element('span', '鱼影', 'relation-tag'));
+      if (entry.oceanStars) meta.append(mods.element('span', '★'.repeat(entry.oceanStars), 'relation-tag'));
+      if (entry.timeRestr) meta.append(mods.element('span', '限时', 'relation-badge relation-timed'));
+      if (entry.weatherRestr === 1) meta.append(mods.element('span', '天气限制', 'relation-badge relation-weather'));
+      if (entry.weatherRestr === 2) meta.append(mods.element('span', '天气/时段限制', 'relation-badge relation-weather'));
+      if (entry.hidden) meta.append(mods.element('span', '隐藏', 'relation-tag'));
+      if (entry.folklore) {
+        const wrap = mods.element('span', null, 'gather-folklore');
+        wrap.append(mods.element('span', '传承录', 'relation-sub'), renderShopAtom({item: entry.folklore, qtyLabel: ''}, 16));
+        meta.append(wrap);
+      }
+      li.append(main, meta);
+      return li;
+    };
+
+    const renderRetainerRow = entry => {
+      const li = mods.element('li', null, 'retainer-row');
+      const head = mods.element('div', null, 'retainer-head');
+      const title = mods.element('div', null, 'retainer-title');
+      title.append(
+        mods.element('span', `Lv.${entry.level}`, 'relation-level'),
+        mods.element('span', entry.jobLabel ?? '', 'retainer-job'),
+      );
+      const meta = mods.element('div', null, 'relation-meta');
+      if (entry.ventureCost > 0) meta.append(mods.element('span', `探险币 ×${entry.ventureCost}`, 'relation-badge'));
+      if (entry.durationLabel) meta.append(mods.element('span', entry.durationLabel, 'relation-tag'));
+      if (entry.reqLabel) meta.append(mods.element('span', entry.reqLabel, 'relation-tag'));
+      head.append(title, meta);
+
+      const wrap = mods.element('div', null, 'retainer-tiers-wrap');
+      wrap.append(mods.element('span', entry.statLabel ? `产出（按${entry.statLabel}）` : '产出分档', 'retainer-tiers-label'));
+      const ol = mods.element('ol', null, 'retainer-tiers');
+      for (const tier of entry.tiers ?? []) {
+        const item = mods.element('li', null, 'retainer-tier');
+        item.append(
+          mods.element('span', tier.threshold ?? '', 'retainer-tier-cond'),
+          mods.element('strong', `×${tier.qty}`, 'retainer-tier-qty'),
+        );
+        ol.append(item);
+      }
+      wrap.append(ol);
+      li.append(head, wrap);
+      return li;
+    };
+
+    const renderCompanyCraftUseRow = entry => {
+      const box = mods.element('div', null, 'recipe-use-row relation-row-linkable');
+      const main = mods.element('div', null, 'recipe-use-main');
+      const link = mods.element('a', null, 'shop-item-link relation-row-link');
+      link.href = itemHref(entry.product.id);
+      link.append(makeIcon(entry.product.icon, 24, 'shop-item-icon'), mods.element('span', entry.product.name ?? ''));
+      main.append(link);
+      if (entry.craftType) main.append(mods.element('span', entry.craftType, 'relation-sub'));
+
+      const meta = mods.element('div', null, 'recipe-use-meta');
+      const pill = mods.element('span', null, 'recipe-use-pill');
+      const label = entry.role === 'draft'
+        ? (entry.draftName ? `设计图 · ${entry.draftName}` : '设计图解锁')
+        : '部队合建';
+      pill.append(mods.element('span', label), mods.element('span', `×${entry.qty}`, 'relation-qty'));
+      meta.append(pill);
+      box.append(main, meta);
+      return box;
+    };
+
+    const renderLeveRow = entry => {
+      const li = mods.element('li', null, 'relation-row leve-row');
+      li.append(mods.element('span', `Lv.${entry.level}`, 'relation-level'));
+      const main = mods.element('div', null, 'relation-main');
+      main.append(mods.element('span', entry.name ?? '', 'leve-name'));
+      if (entry.placeLabel) main.append(mods.element('span', entry.placeLabel, 'relation-sub'));
+
+      const meta = mods.element('div', null, 'relation-meta');
+      const typeLabel = entry.typeName && entry.typeName !== entry.categoryLabel
+        ? `${entry.categoryLabel} · ${entry.typeName}`
+        : (entry.categoryLabel ?? '理符');
+      meta.append(mods.element('span', typeLabel, 'relation-badge'));
+      if (entry.qty > 0) meta.append(mods.element('span', `×${entry.qty}`, 'relation-qty'));
+      if (entry.hq) meta.append(mods.element('span', 'HQ', 'relation-tag'));
+      if (entry.probLabel) meta.append(mods.element('span', `概率 ${entry.probLabel}`, 'relation-tag'));
+      if (entry.repeats > 0) meta.append(mods.element('span', `可连交 ${entry.repeats + 1} 次`, 'relation-tag'));
+      if (entry.allowanceCost > 1) meta.append(mods.element('span', `受理限额 ×${entry.allowanceCost}`, 'relation-tag'));
+      li.append(main, meta);
+      return li;
+    };
+
+    const renderEntry = (entry, allEntries = []) => {
       if (direction === 'use' && kind === 'recipe_book') return renderRecipeBookRow(entry);
       if (direction === 'use' && kind === 'recipe') return renderRecipeUseRow(entry);
       if (kind === 'shop_gil' || kind === 'shop_exchange') {
@@ -426,6 +638,11 @@ export default class GameRelationPanel extends HTMLElement {
       if (kind === 'mirage_outfit') {
         return direction === 'source' ? renderMirageSourceRow(entry) : renderMirageUseRow(entry);
       }
+      if (direction === 'source' && kind === 'gathering') return renderGatheringRow(entry);
+      if (direction === 'source' && kind === 'fishing') return renderFishingRow(entry, allEntries);
+      if (direction === 'source' && kind === 'retainer') return renderRetainerRow(entry);
+      if (direction === 'use' && kind === 'company_craft') return renderCompanyCraftUseRow(entry);
+      if (kind === 'leve') return renderLeveRow(entry);
       return renderGenericRow(entry);
     };
 
@@ -480,7 +697,8 @@ export default class GameRelationPanel extends HTMLElement {
         const res = await fetch(apiUrl);
         if (!res.ok) throw Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const nodes = (data.entries ?? []).map(renderEntry);
+        const entries = data.entries ?? [];
+        const nodes = entries.map(entry => renderEntry(entry, entries));
         pageCache.set(next, nodes);
         currentPage = next;
         list.replaceChildren(...nodes);

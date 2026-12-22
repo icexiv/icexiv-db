@@ -127,3 +127,160 @@ test('createRelationRegistry loads achievement, triple_triad, mirage_outfit and 
 
   db.close();
 });
+
+test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company_craft and leve providers', () => {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, icon INTEGER, category INTEGER);
+    CREATE TABLE recipes (id INTEGER PRIMARY KEY, result_item_id INTEGER, craft TEXT, yield_count INTEGER);
+    CREATE TABLE item_relations (
+      id INTEGER PRIMARY KEY, item_id INTEGER, direction TEXT, kind TEXT, target_id INTEGER,
+      role TEXT, qty INTEGER, hq INTEGER, group_id INTEGER, pos INTEGER, meta_json TEXT
+    );
+    CREATE TABLE quests (id INTEGER PRIMARY KEY, name TEXT, level INTEGER, section TEXT, genre INTEGER, repeatable INTEGER, event_icon INTEGER);
+    CREATE TABLE gathering_points (
+      id INTEGER PRIMARY KEY, gathering_type INTEGER, level INTEGER, map_id INTEGER,
+      territory_id INTEGER, place_id INTEGER, zone_place_id INTEGER,
+      map_x REAL, map_y REAL, radius INTEGER, folklore_item_id INTEGER, node_type INTEGER, timed_json TEXT
+    );
+    CREATE TABLE fishing_spots (
+      id INTEGER PRIMARY KEY, kind TEXT, name TEXT, level INTEGER, category INTEGER,
+      map_id INTEGER, territory_id INTEGER, place_id INTEGER, zone_place_id INTEGER,
+      map_x REAL, map_y REAL, radius INTEGER, is_shadow INTEGER
+    );
+    CREATE TABLE retainer_tasks (
+      id INTEGER PRIMARY KEY, item_id INTEGER, level INTEGER, job_cat INTEGER,
+      venture_cost INTEGER, duration_min INTEGER, experience INTEGER,
+      req_ilvl INTEGER, req_gathering INTEGER, qtys_json TEXT, thresholds_json TEXT
+    );
+    CREATE TABLE company_crafts (
+      id INTEGER PRIMARY KEY, result_item_id INTEGER, craft_type TEXT, draft_category TEXT,
+      draft_id INTEGER, draft_name TEXT, draft_items_json TEXT, parts_json TEXT
+    );
+    CREATE TABLE leves (
+      id INTEGER PRIMARY KEY, name TEXT, level INTEGER, assignment_type INTEGER, type_name TEXT,
+      job_cat INTEGER, place_id INTEGER, zone_place_id INTEGER,
+      allowance_cost INTEGER, gil_reward INTEGER, exp_reward INTEGER, repeats INTEGER
+    );
+  `);
+
+  db.exec(`
+    INSERT INTO items VALUES
+      (12238, '矿物传承录·库尔札斯篇', 26001, 61),
+      (16724, '钨华', 21201, 48),
+      (13728, '库尔札斯海若螺', 29001, 47),
+      (20003, '瞪羚的粗皮', 22001, 52),
+      (5066, '绿金锭', 20801, 49),
+      (12923, '斑铜矿', 21202, 48),
+      (10372, '无敌级船体', 26002, 90),
+      (6141, '强心剂', 20601, 44);
+    INSERT INTO quests VALUES (69384, '大地之证', 80, 'side', 1, 0, 8);
+
+    INSERT INTO gathering_points VALUES
+      (300, 0, 60, 211, 397, 2110, 2110, 10.3, 9.5, 40, 12238, 2, '{"kind":"rare","windows":[["02:00","04:00"],["14:00","16:00"]]}'),
+      (301, 0, 60, 211, 397, 2112, 2110, 12.1, 11.4, 40, 12238, 2, '{"kind":"rare","windows":[["02:00","04:00"],["14:00","16:00"]]}');
+    INSERT INTO fishing_spots VALUES
+      (101, 'spot', '库尔札斯不冻池', 52, 2, 211, 397, 2111, 2110, 28.4, 17.9, 100, 0);
+    INSERT INTO retainer_tasks VALUES
+      (201, 20003, 70, 34, 1, 60, 50000, 270, 0, '[5,7,10,12,15]', '{"stat":"ilvl","values":[285,300,305,310]}');
+    INSERT INTO company_crafts VALUES
+      (501, 10372, '船体', '飞空艇', 0, '飞空艇设计图2', '[[12923,6]]', '[{"type":"船体","processes":[[{"item":5066,"setQty":3,"sets":4,"total":12}]]}]');
+    INSERT INTO leves VALUES
+      (1, '理符一', 10, 1, '佣兵作业', 34, 39, 39, 1, 200, 1000, 0),
+      (2, '理符二', 15, 5, '刻木匠', 9, 39, 39, 1, 250, 1200, 2),
+      (3, '理符三', 20, 5, '刻木匠', 9, 39, 39, 1, 300, 1400, 0),
+      (4, '理符四', 25, 2, '采矿工', 17, 39, 39, 1, 350, 1600, 0),
+      (5, '理符五', 30, 5, '刻木匠', 9, 39, 39, 1, 400, 1800, 0),
+      (6, '理符六', 35, 5, '刻木匠', 9, 39, 39, 1, 450, 2000, 0),
+      (7, '理符七', 40, 5, '刻木匠', 9, 39, 39, 1, 500, 2200, 0);
+
+    INSERT INTO item_relations (item_id, direction, kind, target_id, role, qty, hq, group_id, pos, meta_json) VALUES
+      (16724, 'source', 'gathering', 300, 'mining', 1, 0, 211, 0, '{"itemLevel":60,"stars":2,"hidden":1,"quest":69384}'),
+      (16724, 'source', 'gathering', 301, 'mining', 1, 0, 211, 1, '{"itemLevel":60,"stars":2,"hidden":1,"quest":69384}'),
+      (13728, 'source', 'fishing', 101, 'spot', 1, 0, 211, 0, '{"itemLevel":60,"stars":1,"folklore":12238,"timeRestr":1,"weatherRestr":1}'),
+      (20003, 'source', 'retainer', 201, 'venture', 15, 0, NULL, 0, NULL),
+      (10372, 'source', 'company_craft', 501, 'product', 1, 0, NULL, 0, NULL),
+      (5066, 'use', 'company_craft', 501, 'material', 12, 0, 10372, 0, NULL),
+      (12923, 'use', 'company_craft', 501, 'draft', 6, 0, 10372, 0, NULL),
+      (6141, 'source', 'leve', 1, 'reward', 2, 1, NULL, 0, '{"prob":25.0}'),
+      (6141, 'source', 'leve', 2, 'reward', 2, 0, NULL, 1, '{"prob":10.0}'),
+      (6141, 'source', 'leve', 3, 'reward', 2, 0, NULL, 2, '{"prob":10.0}'),
+      (6141, 'source', 'leve', 4, 'reward', 2, 0, NULL, 3, '{"prob":10.0}'),
+      (6141, 'source', 'leve', 5, 'reward', 2, 0, NULL, 4, '{"prob":10.0}'),
+      (6141, 'source', 'leve', 6, 'reward', 2, 0, NULL, 5, '{"prob":10.0}'),
+      (6141, 'source', 'leve', 7, 'reward', 2, 0, NULL, 6, '{"prob":10.0}'),
+      (6141, 'use', 'leve', 2, 'turn_in', 3, 0, NULL, 0, '{"repeats":2}');
+  `);
+
+  const lookupMap = new Map([
+    ['places:2110', '库尔札斯西部高地'],
+    ['places:2112', '双池塘'],
+    ['places:39', '格里达尼亚'],
+    ['job_categories:34', { label: '战斗精英 魔法导师' }],
+  ]);
+  const registry = createRelationRegistry({
+    db,
+    hasItemRelations: true,
+    hasGathering: true,
+    hasFishing: true,
+    hasRetainerTasks: true,
+    hasCompanyCrafts: true,
+    hasLeves: true,
+    sectionShort: { side: '支' },
+    lookup: (kind, id) => lookupMap.get(`${kind}:${id}`),
+    toItemRef: (id, name, icon, category) => ({ id: String(id), name: name ?? '', icon: String(icon ?? 0), kind: String(category ?? '') }),
+  });
+
+  // 1. Gathering aggregates two nodes on the same map into one zone entry with 2 pins + timed + folklore + quest
+  const gather = registry.loadItemRelations(16724);
+  assert.equal(gather.sources[0].kind, 'gathering');
+  assert.equal(gather.sources[0].total, 1);
+  const gEntry = gather.sources[0].entries[0];
+  assert.equal(gEntry.zoneName, '库尔札斯西部高地');
+  assert.equal(gEntry.typeLabel, '采矿');
+  assert.equal(gEntry.nodes.length, 2);
+  assert.equal(gEntry.timedLabel, '限时 ET 02:00–04:00 / 14:00–16:00');
+  assert.equal(gEntry.folklore.name, '矿物传承录·库尔札斯篇');
+  assert.equal(gEntry.reqQuest.questIcon, 'feature');
+
+  // 2. Fishing
+  const fish = registry.loadItemRelations(13728);
+  assert.equal(fish.sources[0].kind, 'fishing');
+  assert.equal(fish.sources[0].entries[0].spotName, '库尔札斯不冻池');
+  assert.equal(fish.sources[0].entries[0].timeRestr, true);
+  assert.equal(fish.sources[0].entries[0].weatherRestr, 1);
+  assert.equal(fish.sources[0].entries[0].folklore.name, '矿物传承录·库尔札斯篇');
+
+  // 3. Retainer
+  const ret = registry.loadItemRelations(20003);
+  assert.equal(ret.sources[0].kind, 'retainer');
+  assert.equal(ret.sources[0].entries[0].reqLabel, '需装等 270+');
+  assert.equal(ret.sources[0].entries[0].tiers.length, 5);
+  assert.deepEqual(ret.sources[0].entries[0].tiers.map(t => t.qty), [5, 7, 10, 12, 15]);
+
+  // 4. Company craft product + material & draft uses
+  const ccProd = registry.loadItemRelations(10372);
+  assert.equal(ccProd.sources[0].kind, 'company_craft');
+  assert.equal(ccProd.sources[0].entries[0].draftName, '飞空艇设计图2');
+  assert.equal(ccProd.sources[0].entries[0].draftItems[0].item.name, '斑铜矿');
+  assert.equal(ccProd.sources[0].entries[0].parts[0].processes[0][0].total, 12);
+
+  const ccMat = registry.loadItemRelations(5066);
+  assert.equal(ccMat.uses[0].kind, 'company_craft');
+  assert.equal(ccMat.uses[0].entries[0].product.name, '无敌级船体');
+  assert.equal(ccMat.uses[0].entries[0].qty, 12);
+
+  // 5. Leve pagination (initialLimit = 6) + turn-in use
+  const leveItem = registry.loadItemRelations(6141);
+  assert.equal(leveItem.sources[0].kind, 'leve');
+  assert.equal(leveItem.sources[0].total, 7);
+  assert.equal(leveItem.sources[0].entries.length, 6);
+  assert.equal(leveItem.sources[0].entries[0].probLabel, '25%');
+  const page2 = registry.fetchPage(6141, 'source', 'leve', 6, 6);
+  assert.equal(page2.entries.length, 1);
+  assert.equal(page2.entries[0].name, '理符七');
+  assert.equal(leveItem.uses[0].kind, 'leve');
+  assert.equal(leveItem.uses[0].entries[0].repeats, 2);
+
+  db.close();
+});

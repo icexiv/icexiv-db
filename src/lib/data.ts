@@ -5,14 +5,20 @@ import {
   formatQuestItemMeta,
   type AchievementRelationEntry,
   type BookRecipeEntry,
+  type CompanyCraftSourceEntry,
+  type CompanyCraftUseEntry,
+  type FishingSourceEntry,
+  type GatheringSourceEntry,
   type IngredientRecipe,
   type ItemRef,
+  type LeveRelationEntry,
   type MirageOutfitPartEntry,
   type MirageOutfitUseEntry,
   type QuestRelationEntry,
   type RelationDirection,
   type RelationGroup,
   type RelationPage,
+  type RetainerSourceEntry,
   type ShopSourceEntry,
   type ShopUseEntry,
   type TripleTriadRelationEntry,
@@ -48,6 +54,8 @@ import type { Section } from './urls';
 export type {
   AchievementRelationEntry,
   BookRecipeEntry,
+  CompanyCraftSourceEntry,
+  CompanyCraftUseEntry,
   EmoteAchievementSource,
   EmoteCatalogRow,
   EmoteDetail,
@@ -57,8 +65,11 @@ export type {
   EmoteQuestSource,
   EmoteRef,
   EmoteVariant,
+  FishingSourceEntry,
+  GatheringSourceEntry,
   IngredientRecipe,
   ItemRef,
+  LeveRelationEntry,
   MirageOutfitPartEntry,
   MirageOutfitUseEntry,
   NpcDetail,
@@ -72,6 +83,7 @@ export type {
   RelationDirection,
   RelationGroup,
   RelationPage,
+  RetainerSourceEntry,
   ShopSourceEntry,
   ShopUseEntry,
   TripleTriadRelationEntry,
@@ -332,6 +344,11 @@ const hasMaps = existingTables.has('maps');
 const hasNpcs = existingTables.has('npcs') && existingTables.has('npc_locations');
 const hasAchievements = existingTables.has('achievements');
 const hasEmotes = existingTables.has('emotes') && existingTables.has('emote_sources');
+const hasGathering = existingTables.has('gathering_points');
+const hasFishing = existingTables.has('fishing_spots');
+const hasRetainerTasks = existingTables.has('retainer_tasks');
+const hasCompanyCrafts = existingTables.has('company_crafts');
+const hasLeves = existingTables.has('leves');
 const hasQuestLinks = existingTables.has('quest_links');
 const hasQuestDialogues = existingTables.has('quest_dialogues');
 const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
@@ -439,6 +456,11 @@ const relationRegistry = createRelationRegistry({
   hasAchievements,
   hasDuties: hasQuestDuties,
   hasNpcs,
+  hasGathering,
+  hasFishing,
+  hasRetainerTasks,
+  hasCompanyCrafts,
+  hasLeves,
   sectionShort: SECTION_SHORT,
   lookup,
   toItemRef,

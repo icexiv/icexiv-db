@@ -35,11 +35,14 @@ flowchart TB
 | 元数据与字典 | `lookups` | 游戏枚举与名称字典（分类、部位、职业、染料、地点、NPC 等） | [lookups](database/lookups.md) |
 | 物品 | `items` | 全部国服有名物品的基础属性、装备字段、消耗品、肖像与 3D 预览配方 | [items](database/items.md) |
 | 制作与配方 | `recipes` | 生产配方主表（成品、生产职业、产量） | [recipes](database/recipes.md) |
+| 部队合建 | `company_crafts` | 部队工坊合建序列（分阶段材料清单与解锁设计图） | [company_crafts](database/company_crafts.md) |
+| 采集与钓鱼 | `gathering_points` / `fishing_spots` | 采矿/园艺采集点（坐标、限时窗与传承录）及常规/刺鱼/海钓钓场 | [gathering_points](database/gathering_points.md)、[fishing_spots](database/fishing_spots.md) |
+| 雇员与理符 | `retainer_tasks` / `leves` | 雇员筹集委托（5 档产出与属性阈值）及理符任务奖励与制作交纳 | [retainer_tasks](database/retainer_tasks.md)、[leves](database/leves.md) |
 | 商店与兑换 | `shops` / `shop_npcs` / `shop_trades` | 全量 NPC 商店、交互点位坐标与原子兑换规则（金币/神典石/工票/军票/收藏品/回收/鉴定等） | [shops](database/shops.md) |
 | NPC | `npcs` / `npc_locations` | 全部有名交互 NPC（ENpc）的身份、种族体型、外观穿搭、气泡台词、九宫幻卡、老主顾与地图坐标 | [npcs](database/npcs.md) |
 | 情感动作 | `emotes` / `emote_sources` | 全部有效玩家情感动作的分类、中英文斜杠指令、演出日志、时间轴变体与原生获取途径（初始/演技教材/任务/成就/提示） | [emotes](database/emotes.md) |
 | 地图 | `maps` | 游戏地图缩放参数、底图纹理标识与以太之光/都市传送网标注 | [maps](database/maps.md) |
-| 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、商店购买、NPC 兑换、任务奖励/货币/神典石/交纳、成就奖励、九宫幻卡、幻化套装打包） | [item_relations](database/item_relations.md) |
+| 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、部队合建、采集、钓鱼/刺鱼、雇员筹集、理符奖励/交纳、商店购买、NPC 兑换、任务奖励/货币/神典石/交纳、成就奖励、九宫幻卡、幻化套装打包） | [item_relations](database/item_relations.md) |
 | 成就 | `achievements` | 全量有名成就基础元数据（名称、描述、点数、分类、大类与称号引用） | [achievements](database/achievements.md) |
 | 关联装备 | `gear_groups` / `gear_group_members` | 同套装、幻化套装成员、同模型装备分组 | [gear_groups](database/gear_groups.md) |
 | 任务 | `quests` | 国服任务主表（完成目标与每步坐标、接取条件、昔日重现、非物品/解锁奖励、流程文本与剧情排序） | [quests](database/quests.md) |

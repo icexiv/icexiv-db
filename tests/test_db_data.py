@@ -682,7 +682,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "7")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "8")
                 # Prices stored on items table
                 self.assertEqual(conn.execute("SELECT price_mid, price_low FROM items WHERE id = 4551").fetchone(), (28, 2))
 
@@ -1342,7 +1342,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "7")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "8")
                 # 1. Zero dangling item_id in item_relations (33138 filtered out)
                 dangling = conn.execute(
                     "SELECT COUNT(*) FROM item_relations ir LEFT JOIN items i ON i.id = ir.item_id WHERE i.id IS NULL"
@@ -1393,3 +1393,268 @@ class DbDataTests(unittest.TestCase):
                 self.assertEqual(m_use, [(2642, 45094, "pack_material"), (2965, 45094, "pack_material")])
             finally:
                 conn.close()
+
+    def test_phase2_gathering_fishing_retainer_company_craft_and_leves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            csv_dir.mkdir()
+            out_dir = root / "data"
+
+            _write_csv(csv_dir / "Item.csv", [
+                "#", "Name", "Description", "Icon", "ItemUICategory", "ItemSearchCategory",
+                "LevelEquip", "LevelItem", "Rarity", "StackSize", "IsUnique", "IsUntradable",
+                "CanBeHq", "EquipSlotCategory", "ClassJobCategory", "ItemAction", "AdditionalData",
+                "ModelMain", "ModelSub",
+            ], [
+                [12238, "矿物传承录·库尔札斯篇", "", 26001, 61, 0, 1, 1, 1, 1, "True", "True", "False", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [16724, "钨华", "", 21201, 48, 47, 1, 160, 1, 999, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [7715, "红辣椒种子", "", 27401, 61, 56, 1, 1, 1, 999, "False", "False", "False", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [13728, "库尔札斯海若螺", "", 29001, 47, 46, 1, 160, 1, 999, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [20144, "旋螺", "", 29002, 47, 46, 1, 200, 1, 999, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [20003, "瞪羚的粗皮", "", 22001, 52, 51, 1, 200, 1, 999, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [5066, "绿金锭", "", 20801, 49, 48, 1, 50, 1, 999, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [12923, "斑铜矿", "", 21202, 48, 47, 1, 50, 1, 999, "False", "False", "False", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [10372, "无敌级船体", "", 26002, 90, 80, 1, 1, 1, 1, "False", "False", "False", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [6141, "强心剂", "", 20601, 44, 43, 1, 50, 1, 999, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [1823, "双蛇党训练长枪", "", 31001, 5, 13, 1, 1, 1, 1, "False", "False", "True", 0, 0, 0, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+            ])
+            _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [
+                [2110, "库尔札斯西部高地"],
+                [2111, "库尔札斯不冻池"],
+                [2511, "红玉炮台附近"],
+                [2500, "红玉海"],
+                [39, "格里达尼亚"],
+            ])
+            _write_csv(csv_dir / "Map.csv", [
+                "#", "MapMarkerRange", "Id", "SizeFactor", "OffsetX", "OffsetY",
+                "PlaceNameRegion", "PlaceName", "PlaceNameSub",
+            ], [
+                [211, 0, "r2f1/00", 95, 0, 0, 2110, 2110, 0],
+                [371, 0, "e3f2/00", 100, 0, 0, 2500, 2500, 0],
+            ])
+            _write_csv(csv_dir / "TerritoryType.csv", ["#", "Map"], [[397, 211], [613, 371]])
+
+            # 1. Gathering (timed rare node + folklore + orphan item + dangling item filtered)
+            _write_csv(csv_dir / "GatheringItemLevelConvertTable.csv", ["#", "GatheringItemLevel", "Stars"], [
+                [160, 60, 2],
+                [1, 1, 0],
+            ])
+            _write_csv(csv_dir / "GatheringSubCategory.csv", ["#", "Item"], [[2000, 12238]])
+            _write_csv(csv_dir / "GatheringItem.csv", [
+                "#", "Item", "GatheringItemLevel", "PerceptionReq", "RequiredQuest", "IsHidden",
+            ], [
+                [501, 16724, 160, 600, 0, "True"],
+                [502, 7715, 1, 0, 0, "False"],
+                [503, 999999, 1, 0, 0, "False"],
+            ])
+            _write_csv(csv_dir / "GatheringPointBase.csv", [
+                "#", "GatheringType", "GatheringLevel",
+                "Item0", "Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7",
+            ], [
+                [300, 0, 60, 501, 0, 0, 0, 0, 0, 0, 0],
+                [464, 5, 65, 20000, 0, 0, 0, 0, 0, 0, 0],
+            ])
+            _write_csv(csv_dir / "GatheringPoint.csv", [
+                "#", "Type", "GatheringPointBase", "TerritoryType", "PlaceName", "GatheringSubCategory",
+            ], [
+                [31001, 2, 300, 1, 0, 0],        # dummy TerritoryType=1 placeholder
+                [31002, 2, 300, 397, 2110, 2000],
+            ])
+            _write_csv(csv_dir / "GatheringRarePopTimeTable.csv", [
+                "#", "StartTime0", "Duration0", "StartTime1", "Duration1", "StartTime2", "Duration2",
+            ], [
+                [10, 200, 160, 1400, 160, 65535, 0],
+            ])
+            _write_csv(csv_dir / "GatheringPointTransient.csv", [
+                "#", "EphemeralStartTime", "EphemeralEndTime", "GatheringRarePopTimeTable",
+            ], [
+                [31002, 65535, 65535, 10],
+            ])
+            _write_csv(csv_dir / "ExportedGatheringPoint.csv", ["#", "X", "Y", "Radius"], [
+                [300, -540.0, -580.0, 40],
+            ])
+
+            # 2. Fishing (regular spot + FishingNoteInfo + SpearfishingNotebook row #=0!)
+            _write_csv(csv_dir / "FishingSpot.csv", [
+                "#", "GatheringLevel", "FishingSpotCategory", "TerritoryType",
+                "PlaceName", "X", "Z", "Radius",
+                *(f"Item{i}" for i in range(10)),
+            ], [
+                [1, 15, 1, 0, 0, 0, 0, 0, 13728, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                [101, 52, 2, 397, 2111, 1300, 800, 100, 13728, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ])
+            _write_csv(csv_dir / "FishParameter.csv", [
+                "#", "Item", "GatheringItemLevel", "OceanStars", "IsHidden",
+                "FishingSpot", "GatheringSubCategory",
+            ], [
+                [1001, 13728, 160, 0, "False", 101, 2000],
+            ])
+            _write_csv(csv_dir / "SpearfishingNotebook.csv", [
+                "#", "GatheringLevel", "IsShadowNode", "TerritoryType",
+                "X", "Y", "Radius", "PlaceName", "GatheringPointBase",
+            ], [
+                [0, 65, "True", 613, 1578, 1434, 800, 2511, 464],
+            ])
+            _write_csv(csv_dir / "SpearfishingItem.csv", [
+                "#", "Item", "GatheringItemLevel", "IsHidden",
+                "SpearfishingNotebook", "GatheringSubCategory",
+            ], [
+                [20000, 20144, 160, "False", 0, 0],
+            ])
+            _write_csv(csv_dir / "FishingNoteInfo.csv", [
+                "#", "TimeRestriction", "WeatherRestriction", "SpecialConditions", "Item",
+            ], [
+                [1, 1, 1, 0, 13728],
+            ])
+
+            # 3. RetainerTask (non-random + random ignored)
+            _write_csv(csv_dir / "RetainerTaskParameter.csv", [
+                "#",
+                *(f"ItemLevelDoW{i}" for i in range(4)),
+                *(f"PerceptionDoL{i}" for i in range(4)),
+                *(f"PerceptionFSH{i}" for i in range(4)),
+            ], [
+                [50, 285, 300, 305, 310, 0, 0, 0, 0, 0, 0, 0, 0],
+            ])
+            _write_csv(csv_dir / "RetainerTaskNormal.csv", [
+                "#", "Item", *(f"Quantity{i}" for i in range(5)),
+            ], [
+                [77, 20003, 5, 7, 10, 12, 15],
+            ])
+            _write_csv(csv_dir / "RetainerTask.csv", [
+                "#", "IsRandom", "ClassJobCategory", "RetainerLevel",
+                "RetainerTaskParameter", "VentureCost", "MaxTimemin", "Experience",
+                "RequiredItemLevel", "RequiredGathering", "Task",
+            ], [
+                [201, "False", 34, 70, 50, 1, 60, 50000, 270, 0, 77],
+                [202, "True", 34, 70, 50, 2, 1080, 0, 0, 0, 77],
+            ])
+
+            # 4. CompanyCraft (with draft # = 0!)
+            _write_csv(csv_dir / "CompanyCraftType.csv", ["#", "Name"], [[1, "船体"]])
+            _write_csv(csv_dir / "CompanyCraftDraftCategory.csv", ["#", "Name"], [[1, "飞空艇"]])
+            _write_csv(csv_dir / "CompanyCraftDraft.csv", [
+                "#", "Name", "CompanyCraftDraftCategory",
+                "RequiredItem0", "RequiredItemCount0",
+                "RequiredItem1", "RequiredItemCount1",
+                "RequiredItem2", "RequiredItemCount2",
+            ], [
+                [0, "飞空艇设计图2", 1, 12923, 6, 0, 0, 0, 0],
+            ])
+            _write_csv(csv_dir / "CompanyCraftSupplyItem.csv", ["#", "Item"], [[10, 5066]])
+            _write_csv(csv_dir / "CompanyCraftProcess.csv", [
+                "#", "SupplyItem0", "SetQuantity0", "SetsRequired0",
+            ], [
+                [1, 10, 3, 4],
+            ])
+            _write_csv(csv_dir / "CompanyCraftPart.csv", [
+                "#", "CompanyCraftType", "CompanyCraftProcess0", "CompanyCraftProcess1", "CompanyCraftProcess2",
+            ], [
+                [1, 1, 1, 0, 0],
+            ])
+            _write_csv(csv_dir / "CompanyCraftSequence.csv", [
+                "#", "ResultItem", "CompanyCraftDraftCategory", "CompanyCraftType", "CompanyCraftDraft",
+                *(f"CompanyCraftPart{i}" for i in range(8)),
+            ], [
+                [501, 10372, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+            ])
+
+            # 5. Leve (reward + CraftLeve turn-in)
+            _write_csv(csv_dir / "LeveAssignmentType.csv", ["#", "Name"], [[5, "刻木匠"]])
+            _write_csv(csv_dir / "LeveRewardItemGroup.csv", [
+                "#", "Item0", "Count0", "IsHQ0", "Item1", "Count1", "IsHQ1",
+            ], [
+                [1, 6141, 2, "True", 5066, 3, "False"],
+            ])
+            _write_csv(csv_dir / "LeveRewardItem.csv", [
+                "#", "LeveRewardItemGroup0", "ProbabilityPercent0",
+            ], [
+                [2, 1, 50],
+            ])
+            _write_csv(csv_dir / "Leve.csv", [
+                "#", "Name", "LeveAssignmentType", "Town", "ClassJobLevel",
+                "AllowanceCost", "PlaceNameStart", "PlaceNameIssued", "PlaceNameStartZone",
+                "ClassJobCategory", "ExpReward", "GilReward", "LeveRewardItem",
+            ], [
+                [21, "制作委托：长枪", 5, 39, 10, 1, 39, 39, 39, 9, 1000, 200, 2],
+            ])
+            _write_csv(csv_dir / "CraftLeve.csv", [
+                "#", "Leve", "Repeats", "Item0", "ItemCount0",
+            ], [
+                [917505, 21, 2, 1823, 1],
+            ])
+
+            manifest = db_data.build(csv_dir, out_dir)
+            db_meta = manifest["files"]["database"]
+            self.assertEqual(db_meta["gatheringPoints"], 1)
+            self.assertEqual(db_meta["fishingSpots"], 2)
+            self.assertEqual(db_meta["retainerTasks"], 1)
+            self.assertEqual(db_meta["companyCrafts"], 1)
+            self.assertEqual(db_meta["leves"], 1)
+
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "8")
+                dangling = conn.execute(
+                    "SELECT COUNT(*) FROM item_relations ir LEFT JOIN items i ON i.id = ir.item_id WHERE i.id IS NULL"
+                ).fetchone()[0]
+                self.assertEqual(dangling, 0)
+
+                # Gathering point + timed + folklore + orphan
+                gp = conn.execute(
+                    "SELECT gathering_type, level, map_id, folklore_item_id, timed_json, map_x, map_y FROM gathering_points WHERE id = 300"
+                ).fetchone()
+                self.assertEqual(gp[:4], (0, 60, 211, 12238))
+                self.assertEqual(json.loads(gp[4]), {"kind": "rare", "windows": [["02:00", "04:00"], ["14:00", "16:00"]]})
+                self.assertIsNotNone(gp[5])
+                orphan = conn.execute(
+                    "SELECT target_id, role FROM item_relations WHERE item_id = 7715 AND direction = 'source' AND kind = 'gathering'"
+                ).fetchone()
+                self.assertEqual(orphan, (0, "orphan"))
+
+                # Fishing spot + SpearfishingNotebook row 0 (offset 100000)
+                f_spot = conn.execute("SELECT kind, name, map_id, map_x, map_y FROM fishing_spots WHERE id = 101").fetchone()
+                self.assertEqual(f_spot[:3], ("spot", "库尔札斯不冻池", 211))
+                self.assertIsNotNone(f_spot[3])
+                sp_spot = conn.execute("SELECT kind, name, is_shadow FROM fishing_spots WHERE id = 100000").fetchone()
+                self.assertEqual(sp_spot, ("spear", "红玉炮台附近", 1))
+                sp_rel = conn.execute(
+                    "SELECT target_id, role FROM item_relations WHERE item_id = 20144 AND direction = 'source' AND kind = 'fishing'"
+                ).fetchone()
+                self.assertEqual(sp_rel, (100000, "spear"))
+
+                # RetainerTask
+                rt = conn.execute("SELECT level, venture_cost, req_ilvl, qtys_json, thresholds_json FROM retainer_tasks WHERE id = 201").fetchone()
+                self.assertEqual(rt[:3], (70, 1, 270))
+                self.assertEqual(json.loads(rt[3]), [5, 7, 10, 12, 15])
+                self.assertEqual(json.loads(rt[4]), {"stat": "ilvl", "values": [285, 300, 305, 310]})
+
+                # CompanyCraft draft # = 0 + product/material/draft edges
+                cc = conn.execute("SELECT draft_id, draft_name, draft_items_json FROM company_crafts WHERE id = 501").fetchone()
+                self.assertEqual(cc[:2], (0, "飞空艇设计图2"))
+                self.assertEqual(json.loads(cc[2]), [[12923, 6]])
+                cc_use = conn.execute(
+                    "SELECT item_id, role, qty, group_id FROM item_relations WHERE direction = 'use' AND kind = 'company_craft' ORDER BY item_id"
+                ).fetchall()
+                self.assertEqual(cc_use, [(5066, "material", 12, 10372), (12923, "draft", 6, 10372)])
+
+                # Leve reward probability (50% / 2 slots = 25.0%) + CraftLeve turn-in
+                lv_src = conn.execute(
+                    "SELECT qty, hq, meta_json FROM item_relations WHERE item_id = 6141 AND direction = 'source' AND kind = 'leve'"
+                ).fetchone()
+                self.assertEqual((lv_src[0], lv_src[1], json.loads(lv_src[2])), (2, 1, {"prob": 25.0}))
+                lv_use = conn.execute(
+                    "SELECT target_id, role, qty, meta_json FROM item_relations WHERE item_id = 1823 AND direction = 'use' AND kind = 'leve'"
+                ).fetchone()
+                self.assertEqual((lv_use[0], lv_use[1], lv_use[2], json.loads(lv_use[3])), (21, "turn_in", 1, {"repeats": 2}))
+            finally:
+                conn.close()
+
+            # Market profile includes lightweight Phase 2 source flags
+            market = json.loads((out_dir / "profiles/market.json").read_text(encoding="utf-8"))
+            self.assertEqual(market["16724"]["s"]["ga"], 1)
+            self.assertEqual(market["13728"]["s"]["fi"], 1)
+            self.assertEqual(market["20003"]["s"]["rt"], 1)
+            self.assertEqual(market["10372"]["s"]["cc"], 1)
+            self.assertEqual(market["6141"]["s"]["lv"], 1)

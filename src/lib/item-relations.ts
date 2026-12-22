@@ -124,6 +124,110 @@ export interface MirageOutfitUseEntry {
   partCount: number;
 }
 
+export interface GatheringNodePin {
+  place: string;
+  coord: string;
+  level: number;
+  mapId?: number;
+  mapX?: number;
+  mapY?: number;
+}
+
+export interface GatheringSourceEntry {
+  role: string;
+  typeLabel: string;
+  zoneName: string;
+  levelLabel: string;
+  nodes: GatheringNodePin[];
+  timedKind?: 'rare' | 'ephemeral';
+  timedLabel?: string;
+  hidden?: boolean;
+  perceptionReq?: number;
+  folklore?: ItemRef;
+  reqQuest?: QuestRef;
+}
+
+export interface FishingSourceEntry {
+  role: 'spot' | 'spear' | 'ocean';
+  kindLabel: string;
+  spotName: string;
+  zoneName: string;
+  categoryLabel?: string;
+  levelLabel: string;
+  coord: string;
+  mapId?: number;
+  mapX?: number;
+  mapY?: number;
+  isShadow?: boolean;
+  oceanStars?: number;
+  timeRestr?: boolean;
+  weatherRestr?: number;
+  hidden?: boolean;
+  folklore?: ItemRef;
+}
+
+export interface RetainerTier {
+  qty: number;
+  threshold?: string;
+}
+
+export interface RetainerSourceEntry {
+  taskId: number;
+  jobLabel: string;
+  level: number;
+  ventureCost: number;
+  durationMin: number;
+  durationLabel: string;
+  reqLabel?: string;
+  statLabel?: string;
+  tiers: RetainerTier[];
+}
+
+export interface CompanyCraftMatEntry {
+  item: ItemRef;
+  setQty: number;
+  sets: number;
+  total: number;
+}
+
+export interface CompanyCraftPartEntry {
+  typeName: string;
+  processes: CompanyCraftMatEntry[][];
+}
+
+export interface CompanyCraftSourceEntry {
+  seqId: number;
+  craftType: string;
+  draftCategory: string;
+  draftName?: string;
+  draftItems: { item: ItemRef; qty: number }[];
+  parts: CompanyCraftPartEntry[];
+}
+
+export interface CompanyCraftUseEntry {
+  seqId: number;
+  product: ItemRef;
+  craftType: string;
+  role: 'material' | 'draft';
+  qty: number;
+  draftName?: string;
+}
+
+export interface LeveRelationEntry {
+  leveId: number;
+  name: string;
+  level: number;
+  categoryLabel: string;
+  typeName: string;
+  placeLabel: string;
+  qty: number;
+  hq: boolean;
+  probLabel?: string;
+  repeats?: number;
+  gilReward?: number;
+  allowanceCost?: number;
+}
+
 export interface ShopUseEntry {
   tradeKind: string;
   kindLabel: string;
@@ -157,6 +261,12 @@ export type RelationEntry =
   | TripleTriadRelationEntry
   | MirageOutfitPartEntry
   | MirageOutfitUseEntry
+  | GatheringSourceEntry
+  | FishingSourceEntry
+  | RetainerSourceEntry
+  | CompanyCraftSourceEntry
+  | CompanyCraftUseEntry
+  | LeveRelationEntry
   | GenericRelationEntry;
 
 export interface RelationGroup {
@@ -195,6 +305,11 @@ export interface RelationContext {
   hasAchievements?: boolean;
   hasDuties?: boolean;
   hasNpcs?: boolean;
+  hasGathering?: boolean;
+  hasFishing?: boolean;
+  hasRetainerTasks?: boolean;
+  hasCompanyCrafts?: boolean;
+  hasLeves?: boolean;
   sectionShort: Record<string, string>;
   lookup: <T>(kind: string, id: string | number) => T | undefined;
   toItemRef: (id: number, name: string | null, icon: number | null, category: number | null, version?: string | null) => ItemRef;
@@ -241,6 +356,58 @@ const TRIPLE_TRIAD_ROLE_LABEL: Record<string, string> = {
   default: '初始赠送',
   other: '其他途径',
 };
+
+const GATHERING_TYPE_LABEL: Record<number, string> = {
+  0: '采矿',
+  1: '碎石',
+  2: '采伐',
+  3: '割草',
+};
+
+const GATHERING_ROLE_LABEL: Record<string, string> = {
+  mining: '采矿',
+  quarrying: '碎石',
+  logging: '采伐',
+  harvesting: '割草',
+  orphan: '大地使者采集',
+};
+
+const FISHING_ROLE_LABEL: Record<string, string> = {
+  spot: '常规钓鱼',
+  spear: '刺鱼',
+  ocean: '海钓',
+};
+
+const FISHING_CATEGORY_LABEL: Record<number, string> = {
+  1: '沿岸',
+  2: '淡水',
+  3: '沙海',
+  4: '云海',
+  5: '苍天云海',
+  6: '熔岩',
+  7: '魔泉',
+  8: '盐湖',
+  9: '星空',
+};
+
+function formatLeveCategory(assignType: number): string {
+  if (assignType === 1) return '战斗理符';
+  if (assignType >= 2 && assignType <= 4) return '采集理符';
+  if (assignType >= 5 && assignType <= 12) return '制作理符';
+  if (assignType >= 13 && assignType <= 15) return '军队理符';
+  return '理符';
+}
+
+function formatStars(stars: number): string {
+  if (!stars || stars <= 0) return '';
+  return ` ${'★'.repeat(Math.min(4, stars))}`;
+}
+
+function formatRetainerDuration(mins: number): string {
+  if (mins <= 0) return '';
+  if (mins >= 60 && mins % 60 === 0) return `${mins / 60} 小时`;
+  return `${mins} 分钟`;
+}
 
 export function formatAchievementCategory(
   lookup: <T>(kind: string, id: string | number) => T | undefined,
@@ -314,6 +481,11 @@ export function createRelationRegistry(ctx: RelationContext) {
     hasAchievements = false,
     hasDuties = false,
     hasNpcs = false,
+    hasGathering = false,
+    hasFishing = false,
+    hasRetainerTasks = false,
+    hasCompanyCrafts = false,
+    hasLeves = false,
     sectionShort,
     lookup,
     toItemRef,
@@ -468,6 +640,110 @@ export function createRelationRegistry(ctx: RelationContext) {
           ORDER BY ir.pos, ir.target_id
           LIMIT ? OFFSET ?
         `),
+        ...(hasGathering
+          ? {
+              gatheringSources: db.prepare(`
+                SELECT ir.target_id AS point_id, ir.role, ir.meta_json,
+                       gp.gathering_type, gp.level, gp.map_id, gp.place_id, gp.zone_place_id,
+                       gp.map_x, gp.map_y, gp.folklore_item_id, gp.timed_json
+                FROM item_relations ir
+                LEFT JOIN gathering_points gp ON gp.id = ir.target_id AND ir.target_id > 0
+                WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = 'gathering'
+                ORDER BY COALESCE(gp.level, 999), COALESCE(gp.map_id, 999999), ir.pos
+              `),
+            }
+          : {}),
+        ...(hasFishing
+          ? {
+              fishingCount: db.prepare(`
+                SELECT COUNT(*) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'source' AND kind = 'fishing'
+              `),
+              fishingPage: db.prepare(`
+                SELECT ir.target_id AS spot_id, ir.role, ir.meta_json,
+                       fs.kind AS spot_kind, fs.name AS spot_name, fs.level, fs.category,
+                       fs.map_id, fs.place_id, fs.zone_place_id, fs.map_x, fs.map_y, fs.is_shadow
+                FROM item_relations ir
+                LEFT JOIN fishing_spots fs ON fs.id = ir.target_id AND ir.target_id > 0
+                WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = 'fishing'
+                ORDER BY CASE ir.role WHEN 'spot' THEN 0 WHEN 'spear' THEN 1 ELSE 2 END,
+                         COALESCE(fs.level, 999), COALESCE(fs.id, 999999), ir.pos
+                LIMIT ? OFFSET ?
+              `),
+            }
+          : {}),
+        ...(hasRetainerTasks
+          ? {
+              retainerCount: db.prepare(`
+                SELECT COUNT(*) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'source' AND kind = 'retainer'
+              `),
+              retainerPage: db.prepare(`
+                SELECT rt.id, rt.level, rt.job_cat, rt.venture_cost, rt.duration_min,
+                       rt.req_ilvl, rt.req_gathering, rt.qtys_json, rt.thresholds_json
+                FROM item_relations ir
+                JOIN retainer_tasks rt ON rt.id = ir.target_id
+                WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = 'retainer'
+                ORDER BY rt.level, rt.job_cat, rt.id
+                LIMIT ? OFFSET ?
+              `),
+            }
+          : {}),
+        ...(hasCompanyCrafts
+          ? {
+              companyCraftSourceCount: db.prepare(`
+                SELECT COUNT(*) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'source' AND kind = 'company_craft'
+              `),
+              companyCraftSourcePage: db.prepare(`
+                SELECT cc.id, cc.craft_type, cc.draft_category, cc.draft_id, cc.draft_name,
+                       cc.draft_items_json, cc.parts_json
+                FROM item_relations ir
+                JOIN company_crafts cc ON cc.id = ir.target_id
+                WHERE ir.item_id = ? AND ir.direction = 'source' AND ir.kind = 'company_craft'
+                ORDER BY ir.pos, cc.id
+                LIMIT ? OFFSET ?
+              `),
+              companyCraftUseCount: db.prepare(`
+                SELECT COUNT(*) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = 'use' AND kind = 'company_craft'
+              `),
+              companyCraftUsePage: db.prepare(`
+                SELECT ir.target_id AS seq_id, ir.group_id AS product_id, ir.role, ir.qty,
+                       cc.craft_type, cc.draft_name,
+                       i.name, i.icon, i.category
+                FROM item_relations ir
+                JOIN company_crafts cc ON cc.id = ir.target_id
+                LEFT JOIN items i ON i.id = ir.group_id
+                WHERE ir.item_id = ? AND ir.direction = 'use' AND ir.kind = 'company_craft'
+                ORDER BY CASE ir.role WHEN 'material' THEN 0 ELSE 1 END, ir.qty DESC, ir.group_id
+                LIMIT ? OFFSET ?
+              `),
+            }
+          : {}),
+        ...(hasLeves
+          ? {
+              leveCount: db.prepare(`
+                SELECT COUNT(*) AS cnt
+                FROM item_relations
+                WHERE item_id = ? AND direction = ? AND kind = 'leve'
+              `),
+              levePage: db.prepare(`
+                SELECT ir.target_id AS leve_id, ir.qty, ir.hq, ir.meta_json,
+                       l.name, l.level, l.assignment_type, l.type_name,
+                       l.place_id, l.zone_place_id, l.allowance_cost, l.gil_reward, l.repeats
+                FROM item_relations ir
+                JOIN leves l ON l.id = ir.target_id
+                WHERE ir.item_id = ? AND ir.direction = ? AND ir.kind = 'leve'
+                ORDER BY l.level, l.id, ir.pos
+                LIMIT ? OFFSET ?
+              `),
+            }
+          : {}),
       }
     : {
         // v1 fallback while an older icexiv.sqlite is still served before update-data publishes v2.
@@ -1325,7 +1601,418 @@ export function createRelationRegistry(ctx: RelationContext) {
     return { total, entries };
   }
 
-  // Extensible provider registry: adding shops / gathering / activities / drops
+  function fetchGatheringSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasGathering) return { total: 0, entries: [] };
+    const rows = stmts.gatheringSources.all<{
+      point_id: number;
+      role: string;
+      meta_json: string | null;
+      gathering_type: number | null;
+      level: number | null;
+      map_id: number | null;
+      place_id: number | null;
+      zone_place_id: number | null;
+      map_x: number | null;
+      map_y: number | null;
+      folklore_item_id: number | null;
+      timed_json: string | null;
+    }>(itemId);
+    if (!rows.length) return { total: 0, entries: [] };
+
+    // Aggregate nodes in the same map/zone with matching type, timing, folklore, hidden & quest.
+    type Bucket = {
+      role: string;
+      typeLabel: string;
+      zoneName: string;
+      mapId: number;
+      levels: number[];
+      stars: number;
+      nodes: GatheringNodePin[];
+      seenNodes: Set<string>;
+      timedKind?: 'rare' | 'ephemeral';
+      timedLabel?: string;
+      hidden: boolean;
+      perceptionReq: number;
+      folkloreItemId: number;
+      questId: number;
+    };
+    const buckets: Bucket[] = [];
+    const byKey = new Map<string, Bucket>();
+
+    for (const r of rows) {
+      const meta = r.meta_json ? (JSON.parse(r.meta_json) as Record<string, unknown>) : null;
+      const itemLevel = Number(meta?.itemLevel ?? 0);
+      const stars = Number(meta?.stars ?? 0);
+      const hidden = Boolean(meta?.hidden);
+      const questId = Number(meta?.quest ?? 0);
+      const perceptionReq = Number(meta?.perception ?? 0);
+      const gtype = r.gathering_type !== null && r.gathering_type !== undefined ? Number(r.gathering_type) : -1;
+      const typeLabel = GATHERING_TYPE_LABEL[gtype] ?? GATHERING_ROLE_LABEL[r.role] ?? '采集';
+      const mapId = Number(r.map_id ?? 0);
+      const placeId = Number(r.place_id ?? 0);
+      const zonePlaceId = Number(r.zone_place_id ?? 0);
+      const zoneName = (zonePlaceId > 0 ? lookup<string>('places', zonePlaceId) : undefined)
+        ?? (placeId > 0 ? lookup<string>('places', placeId) : undefined)
+        ?? (r.role === 'orphan' ? '野外 / 特殊采集' : '未知区域');
+      const placeName = (placeId > 0 ? lookup<string>('places', placeId) : undefined) ?? zoneName;
+      const level = Number(r.level || itemLevel || 0);
+      const folkloreItemId = Number(r.folklore_item_id ?? 0);
+
+      let timedKind: 'rare' | 'ephemeral' | undefined;
+      let timedLabel: string | undefined;
+      if (r.timed_json) {
+        try {
+          const t = JSON.parse(r.timed_json) as { kind?: string; windows?: [string, string][] };
+          if (Array.isArray(t.windows) && t.windows.length) {
+            timedKind = t.kind === 'ephemeral' ? 'ephemeral' : 'rare';
+            const prefix = timedKind === 'ephemeral' ? '精选 ET ' : '限时 ET ';
+            timedLabel = prefix + t.windows.map(([s, e]) => `${s}–${e}`).join(' / ');
+          }
+        } catch {
+          timedKind = undefined;
+          timedLabel = undefined;
+        }
+      }
+
+      const key = `${mapId}|${zoneName}|${typeLabel}|${timedLabel ?? ''}|${folkloreItemId}|${hidden ? 1 : 0}|${questId}`;
+      let b = byKey.get(key);
+      if (!b) {
+        b = {
+          role: r.role,
+          typeLabel,
+          zoneName,
+          mapId,
+          levels: [],
+          stars,
+          nodes: [],
+          seenNodes: new Set(),
+          timedKind,
+          timedLabel,
+          hidden,
+          perceptionReq,
+          folkloreItemId,
+          questId,
+        };
+        byKey.set(key, b);
+        buckets.push(b);
+      }
+      if (level > 0) b.levels.push(level);
+      if (stars > b.stars) b.stars = stars;
+      if (perceptionReq > b.perceptionReq) b.perceptionReq = perceptionReq;
+
+      if (r.point_id > 0) {
+        const hasCoord = r.map_x !== null && r.map_x !== undefined && r.map_y !== null && r.map_y !== undefined;
+        const coord = hasCoord ? `(${Number(r.map_x).toFixed(1)}, ${Number(r.map_y).toFixed(1)})` : '';
+        const nodeKey = `${placeName}|${coord}|${level}`;
+        if (!b.seenNodes.has(nodeKey)) {
+          b.seenNodes.add(nodeKey);
+          b.nodes.push({
+            place: placeName,
+            coord,
+            level,
+            ...(mapId > 0 && hasCoord ? { mapId, mapX: Number(r.map_x), mapY: Number(r.map_y) } : {}),
+          });
+        }
+      }
+    }
+
+    const total = buckets.length;
+    const slice = buckets.slice(offset, offset + limit);
+    if (!slice.length) return { total, entries: [] };
+
+    const folkloreIds = new Set<number>();
+    const questIds = new Set<number>();
+    for (const b of slice) {
+      if (b.folkloreItemId > 0) folkloreIds.add(b.folkloreItemId);
+      if (b.questId > 0) questIds.add(b.questId);
+    }
+    const itemsById = batchLoadItems(folkloreIds);
+    const questRefs = batchLoadQuestRefs(questIds);
+
+    const entries: GatheringSourceEntry[] = slice.map(b => {
+      let levelLabel = '';
+      if (b.levels.length) {
+        const minL = Math.min(...b.levels);
+        const maxL = Math.max(...b.levels);
+        levelLabel = minL === maxL ? `Lv.${minL}` : `Lv.${minL}~${maxL}`;
+        if (b.stars > 0) levelLabel += formatStars(b.stars);
+      }
+      const folklore = b.folkloreItemId > 0 ? itemsById.get(b.folkloreItemId) : undefined;
+      const reqQuest = b.questId > 0 ? questRefs.get(b.questId) : undefined;
+      return {
+        role: b.role,
+        typeLabel: b.typeLabel,
+        zoneName: b.zoneName,
+        levelLabel,
+        nodes: b.nodes,
+        ...(b.timedKind ? { timedKind: b.timedKind, timedLabel: b.timedLabel } : {}),
+        ...(b.hidden ? { hidden: true } : {}),
+        ...(b.perceptionReq > 0 ? { perceptionReq: b.perceptionReq } : {}),
+        ...(folklore ? { folklore } : {}),
+        ...(reqQuest ? { reqQuest } : {}),
+      };
+    });
+    return { total, entries };
+  }
+
+  function fetchFishingSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasFishing) return { total: 0, entries: [] };
+    const total = Number(stmts.fishingCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.fishingPage.all<{
+      spot_id: number;
+      role: string;
+      meta_json: string | null;
+      spot_kind: string | null;
+      spot_name: string | null;
+      level: number | null;
+      category: number | null;
+      map_id: number | null;
+      place_id: number | null;
+      zone_place_id: number | null;
+      map_x: number | null;
+      map_y: number | null;
+      is_shadow: number | null;
+    }>(itemId, limit, offset);
+    if (!rows.length) return { total, entries: [] };
+
+    const parsed = rows.map(r => ({
+      row: r,
+      meta: r.meta_json ? (JSON.parse(r.meta_json) as Record<string, unknown>) : null,
+    }));
+    const folkloreIds = new Set<number>();
+    for (const p of parsed) {
+      const fid = Number(p.meta?.folklore ?? 0);
+      if (fid > 0) folkloreIds.add(fid);
+    }
+    const itemsById = batchLoadItems(folkloreIds);
+
+    const entries: FishingSourceEntry[] = parsed.map(({ row: r, meta }) => {
+      const role: 'spot' | 'spear' | 'ocean' =
+        r.role === 'spear' ? 'spear' : r.role === 'ocean' ? 'ocean' : 'spot';
+      const kindLabel = FISHING_ROLE_LABEL[role] ?? '钓鱼';
+      const itemLevel = Number(meta?.itemLevel ?? 0);
+      const stars = Number(meta?.stars ?? 0);
+      const level = Number(r.level || itemLevel || 0);
+      const levelLabel = level > 0 ? `Lv.${level}${formatStars(stars)}` : '';
+      const spotName = r.spot_name || (role === 'spear' ? '刺鱼（未绑定具体刺鱼点）' : '钓鱼（未绑定具体钓场）');
+      const zonePlaceId = Number(r.zone_place_id ?? 0);
+      const zoneName = zonePlaceId > 0 ? (lookup<string>('places', zonePlaceId) ?? '') : '';
+      const mapId = Number(r.map_id ?? 0);
+      const hasCoord = mapId > 0 && r.map_x !== null && r.map_x !== undefined && r.map_y !== null && r.map_y !== undefined;
+      const coord = hasCoord ? `(${Number(r.map_x).toFixed(1)}, ${Number(r.map_y).toFixed(1)})` : '';
+      const catId = Number(r.category ?? 0);
+      const categoryLabel = catId > 0 ? FISHING_CATEGORY_LABEL[catId] : undefined;
+      const folkloreId = Number(meta?.folklore ?? 0);
+      const folklore = folkloreId > 0 ? itemsById.get(folkloreId) : undefined;
+      const timeRestr = Number(meta?.timeRestr ?? 0) > 0;
+      const weatherRestr = Number(meta?.weatherRestr ?? 0);
+      const oceanStars = Number(meta?.oceanStars ?? 0);
+      const hidden = Boolean(meta?.hidden);
+      return {
+        role,
+        kindLabel,
+        spotName,
+        zoneName: zoneName && zoneName !== spotName ? zoneName : '',
+        ...(categoryLabel ? { categoryLabel } : {}),
+        levelLabel,
+        coord,
+        ...(hasCoord ? { mapId, mapX: Number(r.map_x), mapY: Number(r.map_y) } : {}),
+        ...(r.is_shadow ? { isShadow: true } : {}),
+        ...(oceanStars > 0 ? { oceanStars } : {}),
+        ...(timeRestr ? { timeRestr: true } : {}),
+        ...(weatherRestr > 0 ? { weatherRestr } : {}),
+        ...(hidden ? { hidden: true } : {}),
+        ...(folklore ? { folklore } : {}),
+      };
+    });
+    return { total, entries };
+  }
+
+  function fetchRetainerSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasRetainerTasks) return { total: 0, entries: [] };
+    const total = Number(stmts.retainerCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.retainerPage.all<{
+      id: number;
+      level: number;
+      job_cat: number;
+      venture_cost: number;
+      duration_min: number;
+      req_ilvl: number;
+      req_gathering: number;
+      qtys_json: string;
+      thresholds_json: string | null;
+    }>(itemId, limit, offset);
+
+    const entries: RetainerSourceEntry[] = rows.map(r => {
+      const jobCat = Number(r.job_cat || 0);
+      const jobLabel = jobCat > 0
+        ? (lookup<{ label: string }>('job_categories', jobCat)?.label ?? `职业组 #${jobCat}`)
+        : '雇员';
+      const qtys = JSON.parse(r.qtys_json) as number[];
+      const thresh = r.thresholds_json
+        ? (JSON.parse(r.thresholds_json) as { stat?: string; values?: number[] })
+        : null;
+      const statLabel = thresh?.stat === 'ilvl' ? '装等' : thresh?.stat === 'perception' ? '鉴别力' : undefined;
+      const values = Array.isArray(thresh?.values) ? thresh.values : [];
+      const tiers: RetainerTier[] = qtys.map((q, idx) => {
+        if (idx === 0) return { qty: Number(q), threshold: '基础' };
+        const tv = Number(values[idx - 1] ?? 0);
+        return {
+          qty: Number(q),
+          threshold: tv > 0 ? `${tv}+` : `档位 ${idx + 1}`,
+        };
+      });
+      let reqLabel: string | undefined;
+      if (Number(r.req_ilvl) > 0) reqLabel = `需装等 ${r.req_ilvl}+`;
+      else if (Number(r.req_gathering) > 0) reqLabel = `需获得力 ${r.req_gathering}+`;
+
+      return {
+        taskId: Number(r.id),
+        jobLabel,
+        level: Number(r.level || 0),
+        ventureCost: Number(r.venture_cost || 0),
+        durationMin: Number(r.duration_min || 0),
+        durationLabel: formatRetainerDuration(Number(r.duration_min || 0)),
+        ...(reqLabel ? { reqLabel } : {}),
+        ...(statLabel ? { statLabel } : {}),
+        tiers,
+      };
+    });
+    return { total, entries };
+  }
+
+  function fetchCompanyCraftSources(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasCompanyCrafts) return { total: 0, entries: [] };
+    const total = Number(stmts.companyCraftSourceCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.companyCraftSourcePage.all<{
+      id: number;
+      craft_type: string;
+      draft_category: string;
+      draft_id: number;
+      draft_name: string;
+      draft_items_json: string | null;
+      parts_json: string;
+    }>(itemId, limit, offset);
+    if (!rows.length) return { total, entries: [] };
+
+    type RawPart = { type: string; processes: { item: number; setQty: number; sets: number; total: number }[][] };
+    const parsed = rows.map(r => ({
+      row: r,
+      draftItems: r.draft_items_json ? (JSON.parse(r.draft_items_json) as [number, number][]) : [],
+      parts: JSON.parse(r.parts_json) as RawPart[],
+    }));
+
+    const itemIds = new Set<number>();
+    for (const p of parsed) {
+      for (const [iid] of p.draftItems) if (iid > 0) itemIds.add(Number(iid));
+      for (const part of p.parts) {
+        for (const proc of part.processes) {
+          for (const m of proc) if (m.item > 0) itemIds.add(Number(m.item));
+        }
+      }
+    }
+    const itemsById = batchLoadItems(itemIds);
+
+    const entries: CompanyCraftSourceEntry[] = parsed.map(({ row: r, draftItems, parts }) => ({
+      seqId: Number(r.id),
+      craftType: r.craft_type || '',
+      draftCategory: r.draft_category || '',
+      ...(r.draft_name ? { draftName: r.draft_name } : {}),
+      draftItems: draftItems
+        .map(([iid, qty]) => {
+          const item = itemsById.get(Number(iid));
+          return item ? { item, qty: Number(qty) } : null;
+        })
+        .filter((x): x is { item: ItemRef; qty: number } => x !== null),
+      parts: parts.map(part => ({
+        typeName: part.type || '',
+        processes: part.processes.map(proc =>
+          proc.map(m => ({
+            item: itemsById.get(Number(m.item)) ?? toItemRef(m.item, `物品 #${m.item}`, 0, null),
+            setQty: Number(m.setQty),
+            sets: Number(m.sets),
+            total: Number(m.total),
+          })),
+        ),
+      })),
+    }));
+    return { total, entries };
+  }
+
+  function fetchCompanyCraftUses(itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasCompanyCrafts) return { total: 0, entries: [] };
+    const total = Number(stmts.companyCraftUseCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.companyCraftUsePage.all<{
+      seq_id: number;
+      product_id: number;
+      role: string;
+      qty: number;
+      craft_type: string;
+      draft_name: string;
+      name: string | null;
+      icon: number | null;
+      category: number | null;
+    }>(itemId, limit, offset);
+    const entries: CompanyCraftUseEntry[] = rows.map(r => ({
+      seqId: Number(r.seq_id),
+      product: toItemRef(r.product_id, r.name, r.icon, r.category),
+      craftType: r.craft_type || '',
+      role: r.role === 'draft' ? 'draft' : 'material',
+      qty: Number(r.qty || 0),
+      ...(r.role === 'draft' && r.draft_name ? { draftName: r.draft_name } : {}),
+    }));
+    return { total, entries };
+  }
+
+  function fetchLeveRelations(direction: RelationDirection, itemId: number, offset: number, limit: number): RelationPage {
+    if (!hasItemRelations || !hasLeves) return { total: 0, entries: [] };
+    const total = Number(stmts.leveCount.get<{ cnt: number }>(itemId, direction)?.cnt ?? 0);
+    if (!total || offset >= total) return { total, entries: [] };
+    const rows = stmts.levePage.all<{
+      leve_id: number;
+      qty: number;
+      hq: number;
+      meta_json: string | null;
+      name: string;
+      level: number;
+      assignment_type: number;
+      type_name: string;
+      place_id: number;
+      zone_place_id: number;
+      allowance_cost: number;
+      gil_reward: number;
+      repeats: number;
+    }>(itemId, direction, limit, offset);
+
+    const entries: LeveRelationEntry[] = rows.map(r => {
+      const meta = r.meta_json ? (JSON.parse(r.meta_json) as Record<string, unknown>) : null;
+      const place = r.place_id > 0 ? (lookup<string>('places', r.place_id) ?? '') : '';
+      const zone = r.zone_place_id > 0 ? (lookup<string>('places', r.zone_place_id) ?? '') : '';
+      const placeLabel = zone && place && zone !== place ? `${zone} · ${place}` : (place || zone);
+      const prob = typeof meta?.prob === 'number' && meta.prob > 0 ? meta.prob : 0;
+      const probLabel = prob > 0 ? `${Number.isInteger(prob) ? prob : prob.toFixed(1)}%` : undefined;
+      const repeats = Number(meta?.repeats ?? r.repeats ?? 0);
+      return {
+        leveId: Number(r.leve_id),
+        name: r.name,
+        level: Number(r.level || 0),
+        categoryLabel: formatLeveCategory(Number(r.assignment_type || 0)),
+        typeName: r.type_name || '',
+        placeLabel,
+        qty: Number(r.qty || 0),
+        hq: Boolean(r.hq),
+        ...(probLabel ? { probLabel } : {}),
+        ...(direction === 'use' && repeats > 0 ? { repeats } : {}),
+        ...(Number(r.gil_reward) > 0 ? { gilReward: Number(r.gil_reward) } : {}),
+        ...(Number(r.allowance_cost) > 1 ? { allowanceCost: Number(r.allowance_cost) } : {}),
+      };
+    });
+    return { total, entries };
+  }
   // only requires adding a provider here and writing edges to item_relations.
   const providers: RelationProvider[] = [
     {
@@ -1360,6 +2047,46 @@ export function createRelationRegistry(ctx: RelationContext) {
     },
     {
       direction: 'source',
+      kind: 'company_craft',
+      label: '部队合建',
+      countUnit: '套合建',
+      order: 22,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: fetchCompanyCraftSources,
+    },
+    {
+      direction: 'source',
+      kind: 'gathering',
+      label: '采集',
+      countUnit: '处区域',
+      order: 25,
+      initialLimit: 12,
+      pageSize: 12,
+      fetchPage: fetchGatheringSources,
+    },
+    {
+      direction: 'source',
+      kind: 'fishing',
+      label: '钓鱼/刺鱼',
+      countUnit: '处钓场',
+      order: 26,
+      initialLimit: 12,
+      pageSize: 12,
+      fetchPage: fetchFishingSources,
+    },
+    {
+      direction: 'source',
+      kind: 'retainer',
+      label: '雇员筹集',
+      countUnit: '项委托',
+      order: 28,
+      initialLimit: 10,
+      pageSize: 10,
+      fetchPage: fetchRetainerSources,
+    },
+    {
+      direction: 'source',
       kind: 'quest',
       label: '任务奖励',
       countUnit: '个任务',
@@ -1367,6 +2094,16 @@ export function createRelationRegistry(ctx: RelationContext) {
       initialLimit: 10,
       pageSize: 10,
       fetchPage: (id, offset, limit) => fetchQuestRelations('source', id, offset, limit),
+    },
+    {
+      direction: 'source',
+      kind: 'leve',
+      label: '理符奖励',
+      countUnit: '个理符',
+      order: 32,
+      initialLimit: 6,
+      pageSize: 6,
+      fetchPage: (id, offset, limit) => fetchLeveRelations('source', id, offset, limit),
     },
     {
       direction: 'source',
@@ -1420,6 +2157,16 @@ export function createRelationRegistry(ctx: RelationContext) {
     },
     {
       direction: 'use',
+      kind: 'company_craft',
+      label: '部队合建材料',
+      countUnit: '种成品',
+      order: 22,
+      initialLimit: 12,
+      pageSize: 12,
+      fetchPage: fetchCompanyCraftUses,
+    },
+    {
+      direction: 'use',
       kind: 'shop_gil',
       label: '商店购买',
       countUnit: '种商品',
@@ -1447,6 +2194,16 @@ export function createRelationRegistry(ctx: RelationContext) {
       initialLimit: 10,
       pageSize: 10,
       fetchPage: (id, offset, limit) => fetchQuestRelations('use', id, offset, limit),
+    },
+    {
+      direction: 'use',
+      kind: 'leve',
+      label: '理符交纳',
+      countUnit: '个理符',
+      order: 32,
+      initialLimit: 6,
+      pageSize: 6,
+      fetchPage: (id, offset, limit) => fetchLeveRelations('use', id, offset, limit),
     },
     {
       direction: 'use',
