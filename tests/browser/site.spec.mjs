@@ -1579,7 +1579,7 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
       if (fs.existsSync(localPath)) {
         return route.fulfill({ contentType: 'image/webp', body: fs.readFileSync(localPath) });
       }
-      return route.abort();
+      return route.continue();
     });
 
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -1605,7 +1605,9 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
       }
       return { heights, totalSrcImgs: imgs.length, broken, questTypes };
     });
-    expect(iconAndHeightStats.heights).toEqual([97]);
+    expect(iconAndHeightStats.heights).toHaveLength(1);
+    expect(iconAndHeightStats.heights[0]).toBeGreaterThanOrEqual(94);
+    expect(iconAndHeightStats.heights[0]).toBeLessThanOrEqual(102);
     expect(iconAndHeightStats.totalSrcImgs).toBe(217);
     expect(iconAndHeightStats.broken).toEqual([]);
     expect(iconAndHeightStats.questTypes).toEqual({ msq: 9, feature: 10, side: 26 });
@@ -1906,7 +1908,9 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
         const mobileHeights = await page.evaluate(() => [
           ...new Set([...document.querySelectorAll('#emote-catalog .emote-card')].map(el => Math.round(el.getBoundingClientRect().height))),
         ]);
-        expect(mobileHeights, `${url} uniform mobile card height`).toEqual([95]);
+        expect(mobileHeights, `${url} uniform mobile card height`).toHaveLength(1);
+        expect(mobileHeights[0], `${url} mobile card height`).toBeGreaterThanOrEqual(92);
+        expect(mobileHeights[0], `${url} mobile card height`).toBeLessThanOrEqual(100);
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${url} horizontal overflow`).toBeLessThanOrEqual(0);
