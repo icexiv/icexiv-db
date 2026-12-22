@@ -82,6 +82,12 @@ export interface EmoteFlagMeta {
 
 export type EmoteVersionProvenance = 'native' | 'item' | 'quest' | 'fallback';
 
+export interface EmoteCatalogPrimarySource {
+  item?: { id: string; name: string };
+  quest?: { id: string; name: string };
+  achievement?: { id: string; name: string; description: string };
+}
+
 export interface EmoteCatalogRow {
   id: string;
   name: string;
@@ -97,6 +103,7 @@ export interface EmoteCatalogRow {
   flagItems: EmoteFlagMeta[];
   patch: number;
   patchLabel: string;
+  primarySource?: EmoteCatalogPrimarySource;
 }
 
 export interface EmoteDetail {
@@ -256,12 +263,15 @@ export function createEmoteRegistry(opts: {
           ORDER BY category, sort_order, id
         `),
         allSourceMasks: db.prepare(`
-          SELECT es.emote_id, es.kind, es.target_id, i.patch AS item_patch,
-                 q.expansion AS quest_expansion, q.festival AS quest_festival
+          SELECT es.emote_id, es.kind, es.target_id, es.meta_json,
+                 i.name AS item_name, i.patch AS item_patch,
+                 q.name AS quest_name, q.expansion AS quest_expansion, q.festival AS quest_festival
+                 ${hasAchievements ? ', a.name AS ach_name, a.description AS ach_desc' : ''}
           FROM emote_sources es
           LEFT JOIN items i ON es.kind = 'item' AND i.id = es.target_id
           LEFT JOIN quests q ON es.kind = 'quest' AND q.id = es.target_id
-          ORDER BY es.emote_id, es.pos
+          ${hasAchievements ? "LEFT JOIN achievements a ON es.kind = 'achievement' AND a.id = es.target_id" : ''}
+          ORDER BY es.emote_id, es.pos, es.target_id
         `),
         emoteById: db.prepare('SELECT * FROM emotes WHERE id = ?'),
         emoteRefById: db.prepare(
@@ -355,29 +365,67 @@ export function createEmoteRegistry(opts: {
     const itemPatchesByEmote = new Map<number, string[]>();
     const hasQuestByEmote = new Set<number>();
     const nonSeasonQuestExps = new Map<number, number[]>();
+    const primarySources = new Map<number, EmoteCatalogPrimarySource>();
     for (const s of stmts.allSourceMasks.all<{
       emote_id: number;
       kind: string;
       target_id: number;
+      meta_json: string | null;
+      item_name: string | null;
       item_patch: string | null;
+      quest_name: string | null;
       quest_expansion: number | null;
       quest_festival: number | null;
+      ach_name?: string | null;
+      ach_desc?: string | null;
     }>()) {
       const eid = Number(s.emote_id);
+      const targetId = Number(s.target_id);
       const bit = SOURCE_KIND_BIT[s.kind] ?? 0;
       if (bit) {
         masks.set(eid, (masks.get(eid) ?? 0) | bit);
       }
-      if (s.kind === 'item' && s.item_patch) {
-        const list = itemPatchesByEmote.get(eid) ?? [];
-        list.push(s.item_patch);
-        itemPatchesByEmote.set(eid, list);
+      if (s.kind === 'item') {
+        if (s.item_patch) {
+          const list = itemPatchesByEmote.get(eid) ?? [];
+          list.push(s.item_patch);
+          itemPatchesByEmote.set(eid, list);
+        }
+        if (s.item_name) {
+          const ps = primarySources.get(eid) ?? {};
+          if (!ps.item) {
+            ps.item = { id: String(targetId), name: s.item_name };
+            primarySources.set(eid, ps);
+          }
+        }
       } else if (s.kind === 'quest') {
         hasQuestByEmote.add(eid);
         if (s.quest_expansion !== null && Number(s.quest_festival || 0) === 0) {
           const list = nonSeasonQuestExps.get(eid) ?? [];
           list.push(Number(s.quest_expansion));
           nonSeasonQuestExps.set(eid, list);
+        }
+        if (s.quest_name) {
+          const cleanName = s.quest_name.replace(/[\ue000-\uf8ff]\s*/g, '').trim();
+          if (cleanName) {
+            const ps = primarySources.get(eid) ?? {};
+            if (!ps.quest) {
+              ps.quest = { id: String(targetId), name: cleanName };
+              primarySources.set(eid, ps);
+            }
+          }
+        }
+      } else if (s.kind === 'achievement') {
+        const ps = primarySources.get(eid) ?? {};
+        if (!ps.achievement) {
+          const meta = s.meta_json ? (JSON.parse(s.meta_json) as Record<string, unknown>) : null;
+          const achName = s.ach_name
+            || (typeof meta?.name === 'string' && meta.name ? meta.name : '')
+            || (lookup<string>('achievements', targetId) ?? `成就 #${targetId}`);
+          const achDesc = s.ach_desc
+            || (typeof meta?.description === 'string' ? meta.description : '');
+          ps.achievement = { id: String(targetId), name: achName, description: achDesc };
+          primarySources.set(eid, ps);
         }
       }
     }
@@ -406,6 +454,7 @@ export function createEmoteRegistry(opts: {
         hasQuestByEmote.has(id),
         nonSeasonQuestExps.get(id) ?? [],
       );
+      const primarySource = primarySources.get(id);
       return {
         id: String(id),
         name: r.name,
@@ -421,6 +470,7 @@ export function createEmoteRegistry(opts: {
         flagItems: emoteFlagItems(flags),
         patch,
         patchLabel: version.label,
+        ...(primarySource ? { primarySource } : {}),
       };
     });
   }

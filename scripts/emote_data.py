@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 
@@ -45,6 +46,11 @@ EXPANSION_LABELS = {
 
 _VERSION_NUM_RE = re.compile(r"^(\d+)\.(\d+)(.*)$")
 _VERSION_EXP_RE = re.compile(r"^(\d+)\.x$")
+_PUA_PREFIX_RE = re.compile(r"[\ue000-\uf8ff]\s*")
+
+
+def _clean_quest_name(name: str) -> str:
+    return _PUA_PREFIX_RE.sub("", name).strip()
 
 
 def format_native_emote_patch(patch: int) -> str:
@@ -144,12 +150,13 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
     src_masks: dict[int, int] = {}
     emote_item_ids: dict[int, list[int]] = {}
     emote_quest_ids: dict[int, list[int]] = {}
+    emote_ach_raw: dict[int, tuple[int, str, str]] = {}
     has_sources = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'emote_sources'"
     ).fetchone()
     if has_sources:
-        for emote_id, kind, target_id in conn.execute(
-            "SELECT emote_id, kind, target_id FROM emote_sources ORDER BY emote_id, pos"
+        for emote_id, kind, target_id, meta_json in conn.execute(
+            "SELECT emote_id, kind, target_id, meta_json FROM emote_sources ORDER BY emote_id, pos, target_id"
         ):
             eid = int(emote_id)
             kind_s = str(kind)
@@ -160,7 +167,13 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
                 emote_item_ids.setdefault(eid, []).append(int(target_id))
             elif kind_s == "quest":
                 emote_quest_ids.setdefault(eid, []).append(int(target_id))
+            elif kind_s == "achievement" and eid not in emote_ach_raw:
+                meta = json.loads(meta_json) if meta_json else {}
+                m_name = str(meta.get("name") or "") if isinstance(meta, dict) else ""
+                m_desc = str(meta.get("description") or "") if isinstance(meta, dict) else ""
+                emote_ach_raw[eid] = (int(target_id), m_name, m_desc)
 
+    item_names: dict[int, str] = {}
     item_patches: dict[int, str] = {}
     has_items = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'items'"
@@ -168,12 +181,15 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
     if has_items and emote_item_ids:
         all_iids = sorted({iid for iids in emote_item_ids.values() for iid in iids})
         placeholders = ",".join("?" for _ in all_iids)
-        for iid, patch_str in conn.execute(
-            f"SELECT id, patch FROM items WHERE id IN ({placeholders})", all_iids
+        for iid, iname, patch_str in conn.execute(
+            f"SELECT id, name, patch FROM items WHERE id IN ({placeholders})", all_iids
         ):
+            if iname:
+                item_names[int(iid)] = str(iname)
             if patch_str:
                 item_patches[int(iid)] = str(patch_str)
 
+    quest_names: dict[int, str] = {}
     quest_meta: dict[int, tuple[int, int]] = {}
     has_quests = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quests'"
@@ -181,10 +197,27 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
     if has_quests and emote_quest_ids:
         all_qids = sorted({qid for qids in emote_quest_ids.values() for qid in qids})
         placeholders = ",".join("?" for _ in all_qids)
-        for qid, exp, fest in conn.execute(
-            f"SELECT id, expansion, festival FROM quests WHERE id IN ({placeholders})", all_qids
+        for qid, qname, exp, fest in conn.execute(
+            f"SELECT id, name, expansion, festival FROM quests WHERE id IN ({placeholders})", all_qids
         ):
+            if qname:
+                cleaned = _clean_quest_name(str(qname))
+                if cleaned:
+                    quest_names[int(qid)] = cleaned
             quest_meta[int(qid)] = (int(exp), int(fest))
+
+    ach_info: dict[int, tuple[str, str]] = {}
+    has_achievements = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'achievements'"
+    ).fetchone()
+    if has_achievements and emote_ach_raw:
+        all_aids = sorted({aid for aid, _, _ in emote_ach_raw.values()})
+        placeholders = ",".join("?" for _ in all_aids)
+        for aid, aname, adesc in conn.execute(
+            f"SELECT id, name, description FROM achievements WHERE id IN ({placeholders})", all_aids
+        ):
+            ach_info[int(aid)] = (str(aname or ""), str(adesc or ""))
+    ach_lookup = lookups.get("achievements") or {}
 
     raw_categories = lookups.get("emote_categories") or {"1": "通常", "2": "特别", "3": "表情"}
     categories = {str(k): str(v) for k, v in sorted(raw_categories.items(), key=lambda kv: int(kv[0]))}
@@ -244,7 +277,25 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
         if mask & SRC_OTHER:
             counts["other"] += 1
 
-        index_rows.append([
+        src_info: dict[str, list] = {}
+        for iid in emote_item_ids.get(eid, ()):
+            iname = item_names.get(iid, "")
+            if iname:
+                src_info["i"] = [iid, iname]
+                break
+        for qid in q_ids:
+            qname = quest_names.get(qid, "")
+            if qname:
+                src_info["q"] = [qid, qname]
+                break
+        if eid in emote_ach_raw:
+            aid, m_name, m_desc = emote_ach_raw[eid]
+            a_name, a_desc = ach_info.get(aid, ("", ""))
+            a_name = a_name or m_name or str(ach_lookup.get(str(aid)) or f"成就 #{aid}")
+            a_desc = a_desc or m_desc
+            src_info["a"] = [aid, a_name, a_desc]
+
+        row_data: list = [
             eid,
             name,
             category,
@@ -258,7 +309,10 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
             patch,
             sort_order,
             version_label,
-        ])
+        ]
+        if src_info:
+            row_data.append(src_info)
+        index_rows.append(row_data)
 
     version_order = sorted(version_counts, key=emote_version_sort_key)
     versions_desc = [[v, version_counts[v]] for v in reversed(version_order)]
@@ -267,7 +321,7 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
         for maj in sorted(expansion_counts, key=int, reverse=True)
     ]
 
-    asset_path = f"generated/emotes-{sha256(b'emote-catalog-v2\0' + digest.encode())[:16]}"
+    asset_path = f"generated/emotes-{sha256(b'emote-catalog-v3\0' + digest.encode())[:16]}"
     assets = root / "static" / asset_path
     emit_json(assets / "index.json", index_rows)
     emit_json(assets / "filters.json", {

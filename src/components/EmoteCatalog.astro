@@ -12,14 +12,12 @@ const filtersUrl = emotes.assetPath ? siteUrl(`${emotes.assetPath}/filters.json`
 const bootTabs = ['全部动作', '通常', '特别', '表情'];
 const bootCards = Array.from({ length: 12 });
 
-function sourceTags(mask: number): string[] {
-  const out: string[] = [];
-  if (mask & 1) out.push('初始自带');
-  if (mask & 2) out.push('演技教材');
-  if (mask & 4) out.push('任务奖励');
-  if (mask & 8) out.push('成就');
-  if (mask & 16) out.push('其他');
-  return out;
+function fallbackSourceLabel(mask: number): string {
+  if (mask & 2) return '演技教材';
+  if (mask & 4) return '任务奖励';
+  if (mask & 8) return '成就';
+  if (mask & 1) return '初始自带';
+  return '特殊解锁';
 }
 ---
 <Site title="情感动作图鉴" section="emotes" path="emotes/index.html" description="浏览最终幻想 XIV 国服全部玩家情感动作，支持按分类、版本、获取方式、动作特性及中英文斜杠指令检索。">
@@ -36,6 +34,8 @@ function sourceTags(mask: number): string[] {
     data-index-url={indexUrl}
     data-filters-url={filtersUrl}
     data-detail-base={siteUrl('emotes/')}
+    data-item-base={siteUrl('items/')}
+    data-quest-url={catalogUrl('quests')}
     data-catalog-url={catalogUrl('emotes')}>
     {indexUrl && (
       <div class="catalog-boot-chrome" aria-hidden="true">
@@ -81,28 +81,56 @@ function sourceTags(mask: number): string[] {
       <ul class="emote-grid">
         {rows.map(row => {
           const cardFlags = row.flagItems.filter(f => f.card);
+          const headMeta = row.patchLabel && row.patchLabel !== '5.5 以前'
+            ? `${row.patchLabel} · ${row.categoryName}`
+            : row.categoryName;
+          const ps = row.primarySource;
+          const achTitle = ps?.achievement
+            ? (ps.achievement.description
+                ? `成就「${ps.achievement.name}」：${ps.achievement.description}`
+                : `成就「${ps.achievement.name}」`)
+            : '';
           return (
             <li>
-              <a class="emote-card" href={detailUrl('emotes', row.id)}>
+              <article class="emote-card" data-emote-id={row.id}>
                 <img class="emote-card-icon" src={iconUrl(row.icon)} width="40" height="40" loading="lazy" decoding="async" alt=""/>
-                <span class="emote-card-body">
-                  <span class="emote-card-head">
-                    <span class="emote-card-name">{row.name}</span>
-                    <span class="emote-card-cat">{row.categoryName}</span>
-                  </span>
-                  <span class="emote-card-cmds">
+                <div class="emote-card-body">
+                  <div class="emote-card-head">
+                    <a class="emote-card-link" href={detailUrl('emotes', row.id)}>{row.name}</a>
+                    <span class="emote-card-cat">{headMeta}</span>
+                  </div>
+                  <div class="emote-card-cmds">
                     {row.cmdZh && <span>{row.cmdZh}</span>}
                     {row.cmdEn && <span>{row.cmdEn}</span>}
-                  </span>
-                  <span class="emote-card-meta">
-                    <span class="emote-card-tags">
-                      {sourceTags(row.srcMask).map(tag => (
-                        <span class="emote-badge emote-badge-accent">{tag}</span>
-                      ))}
-                      {row.patchLabel && row.patchLabel !== '5.5 以前' && (
-                        <span class="emote-badge">{row.patchLabel}</span>
+                  </div>
+                  <div class="emote-card-meta">
+                    <div class="emote-card-tags">
+                      {ps?.item ? (
+                        <>
+                          <a class="emote-src-link emote-src-item" href={detailUrl('items', ps.item.id)} title={`前往物品：${ps.item.name}`}>
+                            <span class="emote-src-label">{ps.item.name}</span>
+                            <span class="emote-src-arrow" aria-hidden="true">↗</span>
+                          </a>
+                          {ps.quest && (
+                            <a class="emote-src-link emote-src-quest-sub" href={detailUrl('quests', ps.quest.id)} title={`前往任务：${ps.quest.name}`}>
+                              <span class="emote-src-label">任务</span>
+                              <span class="emote-src-arrow" aria-hidden="true">↗</span>
+                            </a>
+                          )}
+                        </>
+                      ) : ps?.quest ? (
+                        <a class="emote-src-link emote-src-quest" href={detailUrl('quests', ps.quest.id)} title={`前往任务：${ps.quest.name}`}>
+                          <span class="emote-src-label">{`任务 · ${ps.quest.name}`}</span>
+                          <span class="emote-src-arrow" aria-hidden="true">↗</span>
+                        </a>
+                      ) : ps?.achievement ? (
+                        <span class="emote-badge emote-badge-accent emote-badge-ach" title={achTitle}>
+                          <span class="emote-badge-text">{`成就 · ${ps.achievement.name}`}</span>
+                        </span>
+                      ) : (
+                        <span class="emote-badge emote-badge-static">{fallbackSourceLabel(row.srcMask)}</span>
                       )}
-                    </span>
+                    </div>
                     {cardFlags.length > 0 && (
                       <span class="emote-card-flags" aria-label="动作特性">
                         {cardFlags.map(f => (
@@ -116,9 +144,9 @@ function sourceTags(mask: number): string[] {
                         ))}
                       </span>
                     )}
-                  </span>
-                </span>
-              </a>
+                  </div>
+                </div>
+              </article>
             </li>
           );
         })}

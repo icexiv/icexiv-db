@@ -9,6 +9,14 @@ if (page && root && page.dataset.indexUrl) {
   const indexUrl = new URL(page.dataset.indexUrl, location.href);
   const filtersUrl = new URL(page.dataset.filtersUrl, location.href);
   const detailBase = new URL(page.dataset.detailBase || 'emotes/', location.href);
+  const itemBase = new URL(page.dataset.itemBase || 'items/', assets);
+  const questCatalogUrl = new URL(page.dataset.questUrl || 'quests/index.html', assets);
+
+  function questHref(questId) {
+    const u = new URL(questCatalogUrl);
+    u.searchParams.set('quest', String(questId));
+    return u.href;
+  }
 
   const FALLBACK_VERSION = '5.5 以前';
 
@@ -108,14 +116,27 @@ if (page && root && page.dataset.indexUrl) {
     return node;
   }
 
-  function sourceLabels(mask) {
-    const out = [];
-    if (mask & 1) out.push('初始自带');
-    if (mask & 2) out.push('演技教材');
-    if (mask & 4) out.push('任务奖励');
-    if (mask & 8) out.push('成就');
-    if (mask & 16) out.push('其他');
-    return out;
+  function fallbackSourceLabel(mask) {
+    if (mask & 2) return '演技教材';
+    if (mask & 4) return '任务奖励';
+    if (mask & 8) return '成就';
+    if (mask & 1) return '初始自带';
+    return '特殊解锁';
+  }
+
+  function makeSourceLink(href, label, title, className) {
+    const a = el('a', null, className);
+    a.href = href;
+    a.title = title;
+    a.append(
+      el('span', label, 'emote-src-label'),
+      (() => {
+        const arrow = el('span', '↗', 'emote-src-arrow');
+        arrow.setAttribute('aria-hidden', 'true');
+        return arrow;
+      })(),
+    );
+    return a;
   }
 
   Promise.all([
@@ -399,9 +420,10 @@ if (page && root && page.dataset.indexUrl) {
     function buildCard(row) {
       const [id, name, cat, icon, cmdZh, , cmdEn, , srcMask, flags] = row;
       const versionLabel = versionLabelOf(row);
+      const srcInfo = row[13] && typeof row[13] === 'object' ? row[13] : null;
       const li = document.createElement('li');
-      const a = el('a', null, 'emote-card');
-      a.href = new URL(`${id}.html`, detailBase).href;
+      const card = el('article', null, 'emote-card');
+      card.dataset.emoteId = String(id);
 
       const img = document.createElement('img');
       img.className = 'emote-card-icon';
@@ -412,24 +434,58 @@ if (page && root && page.dataset.indexUrl) {
       img.decoding = 'async';
       img.alt = '';
 
-      const body = el('span', null, 'emote-card-body');
-      const head = el('span', null, 'emote-card-head');
+      const body = el('div', null, 'emote-card-body');
+      const head = el('div', null, 'emote-card-head');
+      const titleLink = el('a', name, 'emote-card-link');
+      titleLink.href = new URL(`${id}.html`, detailBase).href;
+      const catLabel = categories[String(cat)] || '';
+      const headMeta = !state.byPatch && versionLabel && versionLabel !== FALLBACK_VERSION
+        ? `${versionLabel} · ${catLabel}`
+        : catLabel;
       head.append(
-        el('span', name, 'emote-card-name'),
-        el('span', categories[String(cat)] || '', 'emote-card-cat'),
+        titleLink,
+        el('span', headMeta, 'emote-card-cat'),
       );
 
-      const cmds = el('span', null, 'emote-card-cmds');
+      const cmds = el('div', null, 'emote-card-cmds');
       if (cmdZh) cmds.append(el('span', cmdZh));
       if (cmdEn) cmds.append(el('span', cmdEn));
 
-      const meta = el('span', null, 'emote-card-meta');
-      const tags = el('span', null, 'emote-card-tags');
-      for (const tag of sourceLabels(srcMask)) {
-        tags.append(el('span', tag, 'emote-badge emote-badge-accent'));
-      }
-      if (!state.byPatch && versionLabel && versionLabel !== FALLBACK_VERSION) {
-        tags.append(el('span', versionLabel, 'emote-badge'));
+      const meta = el('div', null, 'emote-card-meta');
+      const tags = el('div', null, 'emote-card-tags');
+      if (srcInfo?.i) {
+        const [itemId, itemName] = srcInfo.i;
+        tags.append(makeSourceLink(
+          new URL(`${itemId}.html`, itemBase).href,
+          itemName,
+          `前往物品：${itemName}`,
+          'emote-src-link emote-src-item',
+        ));
+        if (srcInfo.q) {
+          const [questId, questName] = srcInfo.q;
+          tags.append(makeSourceLink(
+            questHref(questId),
+            '任务',
+            `前往任务：${questName}`,
+            'emote-src-link emote-src-quest-sub',
+          ));
+        }
+      } else if (srcInfo?.q) {
+        const [questId, questName] = srcInfo.q;
+        tags.append(makeSourceLink(
+          questHref(questId),
+          `任务 · ${questName}`,
+          `前往任务：${questName}`,
+          'emote-src-link emote-src-quest',
+        ));
+      } else if (srcInfo?.a) {
+        const [, achName, achDesc] = srcInfo.a;
+        const badge = el('span', null, 'emote-badge emote-badge-accent emote-badge-ach');
+        badge.title = achDesc ? `成就「${achName}」：${achDesc}` : `成就「${achName}」`;
+        badge.append(el('span', `成就 · ${achName}`, 'emote-badge-text'));
+        tags.append(badge);
+      } else {
+        tags.append(el('span', fallbackSourceLabel(srcMask), 'emote-badge emote-badge-static'));
       }
       meta.append(tags);
 
@@ -449,8 +505,8 @@ if (page && root && page.dataset.indexUrl) {
       }
 
       body.append(head, cmds, meta);
-      a.append(img, body);
-      li.append(a);
+      card.append(img, body);
+      li.append(card);
       return li;
     }
 
@@ -485,6 +541,7 @@ if (page && root && page.dataset.indexUrl) {
           }
         }
         if (q) {
+          const srcInfo = row[13] && typeof row[13] === 'object' ? row[13] : null;
           const hay = [
             name.toLowerCase(),
             String(id),
@@ -492,6 +549,9 @@ if (page && root && page.dataset.indexUrl) {
             (cmdZhShort || '').toLowerCase(),
             (cmdEn || '').toLowerCase(),
             (cmdEnShort || '').toLowerCase(),
+            (srcInfo?.i?.[1] || '').toLowerCase(),
+            (srcInfo?.q?.[1] || '').toLowerCase(),
+            (srcInfo?.a?.[1] || '').toLowerCase(),
           ];
           const hit = hay.some(v => v && (v.includes(q) || (bareQ && v.includes(bareQ))));
           if (!hit) continue;

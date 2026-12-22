@@ -152,7 +152,7 @@ class EmotePipelineTests(unittest.TestCase):
             _write_csv(csv_dir / "Quest.csv", q_cols, [
                 q_row(66045, "拂晓血盟", 0),
                 q_row(66967, "遗失的挑战笔记", 0),
-                q_row(67114, "天长地久", 0),
+                q_row(67114, "\ue0be 天长地久", 0),
                 q_row(67955, "恋人节的祝福", 146),
             ])
             _write_csv(csv_dir / "Achievement.csv", ["#", "Name", "Description"], [
@@ -252,6 +252,14 @@ class EmotePipelineTests(unittest.TestCase):
             self.assertEqual(by_id[296][12], "7.2")
             self.assertEqual(by_id[113][12], "2.x")
             self.assertEqual(by_id[1][12], "5.5 以前")
+
+            # Compact primary source metadata on index rows (PUA prefix cleaned from quest names)
+            self.assertEqual(len(by_id[1]), 13)
+            self.assertEqual(len(by_id[151]), 13)
+            self.assertEqual(by_id[207][13], {"i": [30111, "演技教材·看书"]})
+            self.assertEqual(by_id[113][13], {"q": [67114, "天长地久"]})
+            self.assertEqual(by_id[146][13], {"i": [21307, "演技教材·表达爱意"], "q": [67955, "恋人节的祝福"]})
+            self.assertEqual(by_id[158][13], {"a": [1966, "可靠的队长1", "完成10次分队攻略任务。"]})
 
     def test_emote_version_resolution_and_ordering(self):
         from scripts.emote_data import (
