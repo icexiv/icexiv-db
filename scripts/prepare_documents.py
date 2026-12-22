@@ -118,9 +118,9 @@ def prepare():
         extra_assets[Path("item-routes.json.gz")] = routes_gz
     # A dev refresh and a site build can compile the same sources at the same time.
     with tempfile.TemporaryDirectory(prefix="icexiv-notist-") as output:
-        cmd = [notist, "build", "-j", "2", "--out-dir", output]
+        cmd = [notist, "ssg", "build", "-j", "2", "--out-dir", output]
         if os.environ.get("NOTIST_OFFLINE") == "1" or os.environ.get("CI"):
-            cmd.insert(2, "--offline")
+            cmd.insert(3, "--offline")
         subprocess.run(cmd, cwd=ROOT, check=True)
         publish_documents(
             Path(output),
