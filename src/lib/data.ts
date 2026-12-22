@@ -19,6 +19,7 @@ import {
   type UseProductEntry,
 } from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
+import { resolveQuestIcon, type QuestIconKey } from './quest-icons';
 import {
   createEmoteRegistry,
   type EmoteAchievementSource,
@@ -159,7 +160,7 @@ export interface MapDetail {
   markers: MapMarker[];
 }
 
-export type QuestLink = [id: string, name: string, level?: string];
+export type QuestLink = [id: string, name: string, level?: string, questIcon?: QuestIconKey];
 export interface QuestTodo {
   text: string;
   qty: number;
@@ -232,6 +233,7 @@ export interface Quest {
   name: string;
   level: string;
   icon: string;
+  questIcon: QuestIconKey;
   genreName: string;
   sectionShort: string;
   categoryName: string;
@@ -283,10 +285,20 @@ export interface Page {
   pagination: [string, string][];
 }
 
+export interface SeriesQuestRow {
+  id: string;
+  name: string;
+  level: string;
+  place: string;
+  sort: string;
+  category: string;
+  questIcon: QuestIconKey;
+}
+
 export interface Series {
   name: string;
   total: number;
-  rows: string[][];
+  rows: SeriesQuestRow[];
 }
 
 export const PAGE_SIZE = 100;
@@ -491,7 +503,7 @@ const stmts: Record<string, SqliteStatement> = {
       `),
   questById: db.prepare('SELECT * FROM quests WHERE id = ?'),
   questPage: db.prepare(`
-    SELECT id, name, category, level, place
+    SELECT id, name, category, level, place, event_icon, repeatable
     FROM quests
     WHERE story_rank >= ? AND story_rank < ?
     ORDER BY story_rank
@@ -500,7 +512,7 @@ const stmts: Record<string, SqliteStatement> = {
     ? db.prepare('SELECT name, total, member_ids_json FROM quest_series WHERE slug = ?')
     : db.prepare('SELECT name, total FROM quest_series WHERE slug = ?'),
   questsInSeries: db.prepare(`
-    SELECT id, name, level, place, sort, category
+    SELECT id, name, level, place, sort, category, event_icon, repeatable
     FROM quests
     WHERE series_slug = ?
     ORDER BY series_index
@@ -508,14 +520,14 @@ const stmts: Record<string, SqliteStatement> = {
   ...(hasQuestLinks
     ? {
         questLinksForward: db.prepare(`
-          SELECT ql.kind, q.id, q.name, q.level
+          SELECT ql.kind, q.id, q.name, q.level, q.event_icon, q.repeatable
           FROM quest_links ql
           JOIN quests q ON q.id = ql.target_quest_id
           WHERE ql.quest_id = ?
           ORDER BY ql.kind, ql.pos
         `),
         questLinksNext: db.prepare(`
-          SELECT q.id, q.name, q.level
+          SELECT q.id, q.name, q.level, q.event_icon, q.repeatable
           FROM quest_links ql
           JOIN quests q ON q.id = ql.quest_id
           WHERE ql.kind = 'prev' AND ql.target_quest_id = ?
@@ -757,9 +769,19 @@ function fetchQuestNodes(ids: number[]): Map<number, QuestNodeRow> {
   if (!ids.length) return new Map();
   const unique = [...new Set(ids)];
   const placeholders = unique.map(() => '?').join(',');
-  const rows = db.prepare(`SELECT id, name, level FROM quests WHERE id IN (${placeholders})`)
-    .all<{ id: number; name: string; level: number }>(...unique);
-  return new Map(rows.map(r => [Number(r.id), { id: Number(r.id), name: r.name, level: Number(r.level) }]));
+  const rows = db.prepare(`SELECT id, name, level, event_icon, repeatable FROM quests WHERE id IN (${placeholders})`)
+    .all<{ id: number; name: string; level: number; event_icon: number; repeatable: number }>(...unique);
+  return new Map(
+    rows.map(r => [
+      Number(r.id),
+      {
+        id: Number(r.id),
+        name: r.name,
+        level: Number(r.level),
+        questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
+      },
+    ]),
+  );
 }
 
 function fetchLegacyRewardItems(entries: [number, number][], role: string): QuestItemEntry[] {
@@ -804,16 +826,26 @@ export function questDetail(questId: number): Quest | null {
   const seriesIndex = Number(row.series_index);
   const seriesTotal = Number(row.series_total);
 
+  const questIcon = resolveQuestIcon(Number(row.event_icon ?? 0), Number(row.repeatable ?? 0));
+
   let seriesWindowRows: QuestNodeRow[];
   if (seriesSlug === 'c0') {
-    seriesWindowRows = [{ id, name, level }];
+    seriesWindowRows = [{ id, name, level, questIcon }];
   } else {
-    const allSeries = stmts.questsInSeries.all<{ id: number; name: string; level: number }>(seriesSlug);
+    const allSeries = stmts.questsInSeries.all<{
+      id: number; name: string; level: number; event_icon: number; repeatable: number;
+    }>(seriesSlug);
+    const toNode = (r: { id: number; name: string; level: number; event_icon: number; repeatable: number }): QuestNodeRow => ({
+      id: Number(r.id),
+      name: r.name,
+      level: Number(r.level),
+      questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
+    });
     if (allSeries.length <= 12) {
-      seriesWindowRows = allSeries.map(r => ({ id: Number(r.id), name: r.name, level: Number(r.level) }));
+      seriesWindowRows = allSeries.map(toNode);
     } else {
       const start = Math.max(0, seriesIndex - 2);
-      seriesWindowRows = allSeries.slice(start, start + 5).map(r => ({ id: Number(r.id), name: r.name, level: Number(r.level) }));
+      seriesWindowRows = allSeries.slice(start, start + 5).map(toNode);
     }
   }
 
@@ -821,14 +853,28 @@ export function questDetail(questId: number): Quest | null {
   let lockRows: QuestNodeRow[] = [];
   let nextRows: QuestNodeRow[] = [];
   if (hasQuestLinks) {
-    const fwd = stmts.questLinksForward.all<{ kind: string; id: number; name: string; level: number }>(id);
+    const fwd = stmts.questLinksForward.all<{
+      kind: string; id: number; name: string; level: number; event_icon: number; repeatable: number;
+    }>(id);
     for (const r of fwd) {
-      const node = { id: Number(r.id), name: r.name, level: Number(r.level) };
+      const node: QuestNodeRow = {
+        id: Number(r.id),
+        name: r.name,
+        level: Number(r.level),
+        questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
+      };
       if (r.kind === 'prev') prevRows.push(node);
       else if (r.kind === 'lock') lockRows.push(node);
     }
-    const nxt = stmts.questLinksNext.all<{ id: number; name: string; level: number }>(id);
-    nextRows = nxt.map(r => ({ id: Number(r.id), name: r.name, level: Number(r.level) }));
+    const nxt = stmts.questLinksNext.all<{
+      id: number; name: string; level: number; event_icon: number; repeatable: number;
+    }>(id);
+    nextRows = nxt.map(r => ({
+      id: Number(r.id),
+      name: r.name,
+      level: Number(r.level),
+      questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
+    }));
   } else {
     const prevIds = JSON.parse(String(row.prev_json)) as number[];
     const nextIds = JSON.parse(String(row.next_json)) as number[];
@@ -994,7 +1040,7 @@ export function questDetail(questId: number): Quest | null {
   let deliveryQuest: QuestLink | null = null;
   if (rawReqs.deliveryQuest) {
     const dq = fetchQuestNodes([Number(rawReqs.deliveryQuest)]).get(Number(rawReqs.deliveryQuest));
-    if (dq) deliveryQuest = [String(dq.id), dq.name, String(dq.level)];
+    if (dq) deliveryQuest = [String(dq.id), dq.name, String(dq.level), dq.questIcon];
   }
   const issuerParsed = parseCoord(rawReqs.issuerCoord);
   const issuerCoord = issuerParsed?.text ?? '';
@@ -1114,6 +1160,7 @@ export function questDetail(questId: number): Quest | null {
     name,
     level: String(level),
     icon: String(Number(row.icon ?? 0)),
+    questIcon,
     genreName: genre?.name ?? '未分类',
     sectionShort: SECTION_SHORT[section] ?? '未',
     categoryName: category?.name ?? '未分类',
@@ -1132,12 +1179,12 @@ export function questDetail(questId: number): Quest | null {
       index: seriesIndex,
       total: seriesTotal,
     },
-    seriesWindow: seriesWindowRows.map(r => [String(r.id), r.name, String(r.level)]),
-    prev: prevRows.map(r => [String(r.id), r.name, String(r.level)]),
+    seriesWindow: seriesWindowRows.map(r => [String(r.id), r.name, String(r.level), r.questIcon]),
+    prev: prevRows.map(r => [String(r.id), r.name, String(r.level), r.questIcon]),
     prevJoin: prevJoin === 2 ? 'or' : 'and',
-    nextShow: nextRows.slice(0, 8).map(r => [String(r.id), r.name, String(r.level)]),
+    nextShow: nextRows.slice(0, 8).map(r => [String(r.id), r.name, String(r.level), r.questIcon]),
     nextMore: Math.max(0, nextRows.length - 8),
-    lock: lockRows.map(r => [String(r.id), r.name]),
+    lock: lockRows.map(r => [String(r.id), r.name, String(r.level), r.questIcon]),
     graph,
     summary: steps[0] ?? '',
     steps: steps.slice(1),
@@ -1168,15 +1215,17 @@ export function questSeries(slug: string): Series | null {
   if (!row) return null;
   const members = stmts.questsInSeries.all<{
     id: number; name: string; level: number; place: number; sort: number; category: number;
+    event_icon: number; repeatable: number;
   }>(slug);
-  const rows = members.map(m => [
-    String(m.id),
-    m.name,
-    String(m.level),
-    lookup<string>('places', m.place) ?? '',
-    String(m.sort),
-    lookup<{ name: string }>('quest_categories', m.category)?.name ?? '未分类',
-  ]);
+  const rows: SeriesQuestRow[] = members.map(m => ({
+    id: String(m.id),
+    name: m.name,
+    level: String(m.level),
+    place: lookup<string>('places', m.place) ?? '',
+    sort: String(m.sort),
+    category: lookup<{ name: string }>('quest_categories', m.category)?.name ?? '未分类',
+    questIcon: resolveQuestIcon(m.event_icon, m.repeatable),
+  }));
   return { name: row.name, total: Number(row.total), rows };
 }
 
@@ -1209,13 +1258,17 @@ export function catalogPage(section: Section, page: number): Page | null {
         : stmts.itemPage.all<{ id: number; name: string; category: number; icon: number }>(info.pageSize, offset)
       ).map(r => [String(r.id), r.name, categoryName(Number(r.category)), String(r.icon)])
     : section === 'quests'
-      ? stmts.questPage.all<{ id: number; name: string; category: number; level: number; place: number }>(offset, offset + info.pageSize)
+      ? stmts.questPage.all<{
+          id: number; name: string; category: number; level: number; place: number;
+          event_icon: number; repeatable: number;
+        }>(offset, offset + info.pageSize)
           .map(r => [
             String(r.id),
             r.name,
             lookup<{ name: string }>('quest_categories', Number(r.category))?.name ?? '未分类',
             String(r.level),
             lookup<string>('places', Number(r.place)) ?? '',
+            resolveQuestIcon(r.event_icon, r.repeatable),
           ])
       : npcRegistry.npcPageRows(info.pageSize, offset);
   return {

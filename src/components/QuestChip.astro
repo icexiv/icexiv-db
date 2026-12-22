@@ -1,0 +1,49 @@
+---
+import QuestIcon from './QuestIcon.astro';
+import { normalizeQuestIcon, type QuestIconKey } from '../lib/quest-icons';
+import { detailUrl } from '../lib/urls';
+
+interface Props {
+  questId: string;
+  questName: string;
+  questIcon: QuestIconKey | string;
+  label?: string;
+  prefix?: string;
+  suffix?: string;
+  tag?: string;
+  variant?: 'tag' | 'pill' | 'source';
+  size?: number;
+  title?: string;
+  class?: string;
+}
+
+const {
+  questId,
+  questName,
+  questIcon,
+  label,
+  prefix,
+  suffix,
+  tag,
+  variant = 'tag',
+  size = 16,
+  title,
+  class: className,
+} = Astro.props;
+
+const key = normalizeQuestIcon(questIcon);
+const displayLabel = label ?? questName;
+const tooltip = title ?? (prefix ? `${prefix}${questName}` : `前往任务：${questName}`);
+---
+<a
+  class:list={['quest-chip', `quest-chip-${variant}`, className]}
+  data-quest-icon={key}
+  href={detailUrl('quests', questId)}
+  title={tooltip}
+>
+  <QuestIcon questIcon={key} size={size} showTitle={false}/>
+  {prefix && <span class="quest-chip-prefix">{prefix}</span>}
+  <span class="quest-chip-name">{displayLabel}</span>
+  {tag && <span class="quest-chip-meta">{tag}</span>}
+  {suffix && <span class="quest-chip-suffix" aria-hidden="true">{suffix}</span>}
+</a>

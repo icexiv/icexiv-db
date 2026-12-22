@@ -1,4 +1,4 @@
-import { resolveQuestIcon, type QuestIconKey } from './quest-icons';
+import { resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
 import type { SqliteDatabase, SqliteStatement } from './sqlite';
 
 export type RelationDirection = 'source' | 'use';
@@ -54,7 +54,7 @@ export interface ShopNpcInfo {
   mapX?: number;
   mapY?: number;
   tabName: string;
-  unlockQuest?: { id: string; name: string };
+  unlockQuest?: QuestRef;
 }
 
 export interface ShopItemEntry {
@@ -66,6 +66,13 @@ export interface ShopItemEntry {
   collectabilityLabel?: string;
 }
 
+export interface ShopRequirementEntry {
+  label: string;
+  questId?: string;
+  questName?: string;
+  questIcon?: QuestIconKey;
+}
+
 export interface ShopSourceEntry {
   tradeKind: string;
   kindLabel: string;
@@ -73,7 +80,7 @@ export interface ShopSourceEntry {
   receives: ShopItemEntry[];
   costs: ShopItemEntry[];
   free: boolean;
-  requirements: { label: string; questId?: string }[];
+  requirements: ShopRequirementEntry[];
   npcs: ShopNpcInfo[];
 }
 
@@ -104,7 +111,7 @@ export interface TripleTriadRelationEntry {
   href?: string;
   item?: ItemRef;
   npc?: TripleTriadNpcInfo;
-  unlockQuest?: { id: string; name: string };
+  unlockQuest?: QuestRef;
   tags: string[];
 }
 
@@ -125,7 +132,7 @@ export interface ShopUseEntry {
   productHq?: boolean;
   extraReceives: ShopItemEntry[];
   costs: ShopItemEntry[];
-  requirements: { label: string; questId?: string }[];
+  requirements: ShopRequirementEntry[];
   npcSummary: string;
   npcs: ShopNpcInfo[];
 }
@@ -711,16 +718,20 @@ export function createRelationRegistry(ctx: RelationContext) {
     return out;
   }
 
-  function batchLoadQuestNames(ids: Set<number>): Map<number, string> {
-    const out = new Map<number, string>();
+  function batchLoadQuestRefs(ids: Set<number>): Map<number, QuestRef> {
+    const out = new Map<number, QuestRef>();
     if (!ids.size) return out;
     const list = [...ids];
     const placeholders = list.map(() => '?').join(',');
     const rows = db.prepare(
-      `SELECT id, name FROM quests WHERE id IN (${placeholders})`,
-    ).all<{ id: number; name: string }>(...list);
+      `SELECT id, name, repeatable${hasQuestEventIcon ? ', event_icon' : ', 0 AS event_icon'} FROM quests WHERE id IN (${placeholders})`,
+    ).all<{ id: number; name: string; repeatable: number; event_icon: number }>(...list);
     for (const r of rows) {
-      out.set(Number(r.id), r.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim());
+      out.set(Number(r.id), {
+        id: String(r.id),
+        name: r.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim(),
+        questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
+      });
     }
     return out;
   }
@@ -773,7 +784,7 @@ export function createRelationRegistry(ctx: RelationContext) {
   function resolveNpcsForShops(
     shopIds: number[],
     npcsByShop: Map<number, { actorType: 'npc' | 'eobj'; actorId: number; mapId: number; placeId: number; mapX: number | null; mapY: number | null; tabName: string; unlockQuest: number }[]>,
-    questNames: Map<number, string>,
+    questRefs: Map<number, QuestRef>,
   ): ShopNpcInfo[] {
     const out: ShopNpcInfo[] = [];
     const seen = new Set<string>();
@@ -787,7 +798,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         const dedupKey = `${n.actorType}:${name}:${n.mapId}:${place}:${coord}:${n.tabName}:${n.unlockQuest}`;
         if (seen.has(dedupKey)) continue;
         seen.add(dedupKey);
-        const qName = n.unlockQuest > 0 ? questNames.get(n.unlockQuest) : undefined;
+        const qRef = n.unlockQuest > 0 ? questRefs.get(n.unlockQuest) : undefined;
         out.push({
           actorType: n.actorType,
           actorId: n.actorId,
@@ -796,7 +807,7 @@ export function createRelationRegistry(ctx: RelationContext) {
           coord,
           ...(n.mapId > 0 && n.mapX !== null && n.mapY !== null ? { mapId: n.mapId, mapX: n.mapX, mapY: n.mapY } : {}),
           tabName: n.tabName,
-          ...(qName ? { unlockQuest: { id: String(n.unlockQuest), name: qName } } : {}),
+          ...(qRef ? { unlockQuest: qRef } : {}),
         });
       }
     }
@@ -807,19 +818,19 @@ export function createRelationRegistry(ctx: RelationContext) {
   function formatShopRequirements(
     req: RawShopReq | null,
     shopUnlockQuest: number,
-    questNames: Map<number, string>,
-  ): { label: string; questId?: string }[] {
-    const out: { label: string; questId?: string }[] = [];
+    questRefs: Map<number, QuestRef>,
+  ): ShopRequirementEntry[] {
+    const out: ShopRequirementEntry[] = [];
     const questIds = new Set<number>();
     if (shopUnlockQuest > 0) questIds.add(shopUnlockQuest);
     for (const qid of req?.quests ?? []) {
       if (qid > 0) questIds.add(qid);
     }
     for (const qid of questIds) {
-      const qname = questNames.get(qid);
+      const qRef = questRefs.get(qid);
       out.push({
-        label: qname ? `前置任务：${qname}` : `前置任务 #${qid}`,
-        ...(qname ? { questId: String(qid) } : {}),
+        label: qRef ? `前置任务：${qRef.name}` : `前置任务 #${qid}`,
+        ...(qRef ? { questId: qRef.id, questName: qRef.name, questIcon: qRef.questIcon } : {}),
       });
     }
     if (req?.achievement && req.achievement > 0) {
@@ -938,10 +949,10 @@ export function createRelationRegistry(ctx: RelationContext) {
     const itemsById = batchLoadItems(itemIds);
     const { byShop: npcsByShop, questIds: npcQuestIds } = batchLoadShopNpcs(shopIds, shopNames);
     for (const qid of npcQuestIds) questIds.add(qid);
-    const questNames = batchLoadQuestNames(questIds);
+    const questRefs = batchLoadQuestRefs(questIds);
 
     const entries: ShopSourceEntry[] = slice.map(g => {
-      const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questNames);
+      const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questRefs);
       const fallbackShopName = !npcs.length
         ? g.shopIds.map(sid => normalizeShopDisplayName(g.shopNames.get(sid) ?? '')).find(Boolean)
         : undefined;
@@ -952,7 +963,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         receives: toShopItemEntries(g.receives, itemsById),
         costs: toShopItemEntries(g.costs, itemsById),
         free: g.costs.length === 0,
-        requirements: formatShopRequirements(g.req, g.shopUnlockQuest, questNames),
+        requirements: formatShopRequirements(g.req, g.shopUnlockQuest, questRefs),
         npcs,
       };
     });
@@ -1032,7 +1043,7 @@ export function createRelationRegistry(ctx: RelationContext) {
     const itemsById = batchLoadItems(itemIds);
     const { byShop: npcsByShop, questIds: npcQuestIds } = batchLoadShopNpcs(shopIds, shopNames);
     for (const qid of npcQuestIds) questIds.add(qid);
-    const questNames = batchLoadQuestNames(questIds);
+    const questRefs = batchLoadQuestRefs(questIds);
 
     const entries: ShopUseEntry[] = [];
     for (const gid of groupIds) {
@@ -1040,7 +1051,7 @@ export function createRelationRegistry(ctx: RelationContext) {
       if (!g) continue;
       const recvEntries = toShopItemEntries(g.receives, itemsById);
       const primaryRecv = recvEntries[0];
-      const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questNames);
+      const npcs = resolveNpcsForShops(g.shopIds, npcsByShop, questRefs);
       entries.push({
         tradeKind: g.primary.kind,
         kindLabel: SHOP_KIND_LABEL[g.primary.kind] ?? g.primary.kind,
@@ -1049,7 +1060,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         ...(primaryRecv?.hq ? { productHq: true } : {}),
         extraReceives: recvEntries.slice(1),
         costs: toShopItemEntries(g.costs, itemsById),
-        requirements: formatShopRequirements(g.req, Number(g.primary.shop_unlock_quest || 0), questNames),
+        requirements: formatShopRequirements(g.req, Number(g.primary.shop_unlock_quest || 0), questRefs),
         npcSummary: summarizeNpcs(npcs),
         npcs: npcs.slice(0, 6),
       });
@@ -1110,7 +1121,7 @@ export function createRelationRegistry(ctx: RelationContext) {
     }
 
     const dutiesById = new Map<number, { name: string; typeName: string; levelReq: number }>();
-    const dutyUnlockQuest = new Map<number, { id: number; name: string }>();
+    const dutyUnlockQuest = new Map<number, QuestRef>();
     if (hasDuties && dutyIds.size) {
       const list = [...dutyIds];
       const placeholders = list.map(() => '?').join(',');
@@ -1124,15 +1135,19 @@ export function createRelationRegistry(ctx: RelationContext) {
         });
       }
       for (const qd of db.prepare(`
-        SELECT qd.duty_id, q.id AS quest_id, q.name
+        SELECT qd.duty_id, q.id AS quest_id, q.name, q.repeatable${hasQuestEventIcon ? ', q.event_icon' : ', 0 AS event_icon'}
         FROM quest_duties qd
         JOIN quests q ON q.id = qd.quest_id
         WHERE qd.duty_id IN (${placeholders}) AND qd.role IN ('unlock', 'unlock_and_clear')
         ORDER BY qd.duty_id, q.id
-      `).all<{ duty_id: number; quest_id: number; name: string }>(...list)) {
+      `).all<{ duty_id: number; quest_id: number; name: string; repeatable: number; event_icon: number }>(...list)) {
         const did = Number(qd.duty_id);
         if (!dutyUnlockQuest.has(did)) {
-          dutyUnlockQuest.set(did, { id: Number(qd.quest_id), name: qd.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim() });
+          dutyUnlockQuest.set(did, {
+            id: String(qd.quest_id),
+            name: qd.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim(),
+            questIcon: resolveQuestIcon(qd.event_icon, qd.repeatable),
+          });
         }
       }
     }
@@ -1174,7 +1189,7 @@ export function createRelationRegistry(ctx: RelationContext) {
     }
 
     const itemsById = batchLoadItems(packItemIds);
-    const questNames = batchLoadQuestNames(questIds);
+    const questRefs = batchLoadQuestRefs(questIds);
 
     const achsById = new Map<number, { name: string; points: number }>();
     if (hasAchievements && achIds.size) {
@@ -1200,7 +1215,7 @@ export function createRelationRegistry(ctx: RelationContext) {
           role: r.role,
           roleLabel,
           title: d?.name ?? `副本 #${r.targetId}`,
-          ...(uq ? { unlockQuest: { id: String(uq.id), name: uq.name } } : {}),
+          ...(uq ? { unlockQuest: uq } : {}),
           tags,
         };
       }
@@ -1267,12 +1282,12 @@ export function createRelationRegistry(ctx: RelationContext) {
 
       if (r.role === 'default') {
         const note = typeof r.meta?.note === 'string' && r.meta.note ? r.meta.note : '解锁九宫幻卡初始赠送';
-        const qName = r.targetId > 0 ? questNames.get(r.targetId) : undefined;
+        const qRef = r.targetId > 0 ? questRefs.get(r.targetId) : undefined;
         return {
           role: r.role,
           roleLabel,
           title: note,
-          ...(qName ? { unlockQuest: { id: String(r.targetId), name: qName } } : {}),
+          ...(qRef ? { unlockQuest: qRef } : {}),
           tags,
         };
       }

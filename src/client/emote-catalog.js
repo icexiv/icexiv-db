@@ -1,5 +1,6 @@
 // Instant client-side filtering, version grouping & sorting for the Emote catalog (/emotes/).
 import { iconUrl } from './assets.js';
+import { createQuestIcon, questDetailHref } from './quest-ui.js';
 
 const page = document.querySelector('#emote-catalog-page');
 const root = document.querySelector('#emote-catalog');
@@ -10,12 +11,9 @@ if (page && root && page.dataset.indexUrl) {
   const filtersUrl = new URL(page.dataset.filtersUrl, location.href);
   const detailBase = new URL(page.dataset.detailBase || 'emotes/', location.href);
   const itemBase = new URL(page.dataset.itemBase || 'items/', assets);
-  const questCatalogUrl = new URL(page.dataset.questUrl || 'quests/index.html', assets);
 
   function questHref(questId) {
-    const u = new URL(questCatalogUrl);
-    u.searchParams.set('quest', String(questId));
-    return u.href;
+    return questDetailHref(questId, assets);
   }
 
   const FALLBACK_VERSION = '5.5 以前';
@@ -122,11 +120,6 @@ if (page && root && page.dataset.indexUrl) {
     if (mask & 8) return '成就';
     if (mask & 1) return '初始自带';
     return '特殊解锁';
-  }
-
-  function questIconHref(key) {
-    const safe = typeof key === 'string' && /^[a-z-]+$/.test(key) ? key : 'side';
-    return new URL(`quest-icons/${safe}.png`, assets).href;
   }
 
   function achievementIconHref(key) {
@@ -488,7 +481,7 @@ if (page && root && page.dataset.indexUrl) {
             '任务',
             `前往任务：${questName}`,
             'emote-src-link emote-src-quest-sub',
-            makeSourceImg(questIconHref(questIcon), 18, 'emote-src-img-quest'),
+            createQuestIcon(questIcon, { size: 18, imgClass: 'emote-src-img emote-src-img-quest', showTitle: false, omitDataAttr: true, assetRoot: assets }),
             questIcon,
           ));
         }
@@ -499,7 +492,7 @@ if (page && root && page.dataset.indexUrl) {
           questName,
           `前往任务：${questName}`,
           'emote-src-link emote-src-quest',
-          makeSourceImg(questIconHref(questIcon), 18, 'emote-src-img-quest'),
+          createQuestIcon(questIcon, { size: 18, imgClass: 'emote-src-img emote-src-img-quest', showTitle: false, omitDataAttr: true, assetRoot: assets }),
           questIcon,
         ));
       } else if (srcInfo?.a) {

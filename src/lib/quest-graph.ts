@@ -1,3 +1,5 @@
+import type { QuestIconKey } from './quest-icons';
+
 const NODE_W = 158;
 const NODE_H = 56;
 const NODE_STEP = 185;
@@ -7,6 +9,7 @@ export interface QuestNodeRow {
   id: number;
   name: string;
   level: number;
+  questIcon?: QuestIconKey;
 }
 
 export interface QuestGraphData {

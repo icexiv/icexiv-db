@@ -1,44 +1,43 @@
 ---
-import { questIconUrl } from '../lib/media';
-import { questIconLabel, type QuestIconKey } from '../lib/quest-icons';
+import QuestIcon from './QuestIcon.astro';
+import { normalizeQuestIcon, type QuestIconKey } from '../lib/quest-icons';
 import { detailUrl } from '../lib/urls';
 
 interface Props {
   questId: string;
   questName: string;
   level: string | number;
-  sectionShort?: string;
-  questIcon?: QuestIconKey;
+  questIcon: QuestIconKey | string;
   genreName?: string;
   roleLabel?: string;
   qtyLabel?: string;
   tags?: string[];
+  anchorId?: string;
+  stepNumber?: string | number;
 }
 
 const {
   questId,
   questName,
   level,
-  sectionShort,
   questIcon,
   genreName,
   roleLabel,
   qtyLabel,
   tags = [],
+  anchorId,
+  stepNumber,
 } = Astro.props;
+
+const iconKey = normalizeQuestIcon(questIcon);
 const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
 ---
-<li class="relation-row relation-row-linkable">
-  {questIcon ? (
-    <span class="relation-quest-icon" data-quest-icon={questIcon} title={questIconLabel(questIcon)}>
-      <img src={questIconUrl(questIcon)} width="22" height="22" loading="lazy" decoding="async" alt=""/>
-    </span>
-  ) : (
-    sectionShort && <span class="relation-mark">{sectionShort}</span>
-  )}
+<li class="relation-row relation-row-linkable quest-row-item">
+  {stepNumber !== undefined && <span class="quest-row-step">{stepNumber}</span>}
+  <QuestIcon questIcon={iconKey} size={22} class="relation-quest-icon"/>
   <span class="relation-level">Lv.{level}</span>
   <div class="relation-main">
-    <a class="relation-row-link" href={detailUrl('quests', questId)}>{questName}</a>
+    <a id={anchorId} class="relation-row-link" href={detailUrl('quests', questId)}>{questName}</a>
     {genreName && <span class="relation-sub">{genreName}</span>}
   </div>
   {hasMeta && (

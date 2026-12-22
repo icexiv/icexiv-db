@@ -54,8 +54,10 @@ function runLookupHarness() {
     'https://example.test/generated/items/filters.json': {
       categories: { '61': ['杂货', '其他'], '44': ['药品', '药品与食品'] },
     },
-    'https://example.test/generated/quests/index.json': [],
-    'https://example.test/generated/quests/filters.json': { categories: {} },
+    'https://example.test/generated/quests/index.json': [
+      [65882, '释放破坏的冲动', 'job', 10, 10, 1, 0, 1, 1, 8, 115, 400, 1, 'feature'],
+    ],
+    'https://example.test/generated/quests/filters.json': { categories: { '10': ['咒术师任务', 'job', 10] } },
     'https://example.test/generated/npcs/index.json': [],
     'https://example.test/generated/npcs/filters.json': { places: {} },
     'https://example.test/generated/emotes/index.json': [
@@ -87,9 +89,12 @@ function runLookupHarness() {
   };
 
   vm.createContext(context);
+  const questUiCode = readFileSync(`${__dirname}/../src/client/quest-ui.js`, 'utf8')
+    .replace(/^export\s+/gm, '');
   const code = readFileSync(`${__dirname}/../src/client/lookup.js`, 'utf8')
-    .replace("import {iconUrl} from './assets.js';", 'function iconUrl(id) { return `/icons/${id}.webp`; }');
-  vm.runInContext(code, context);
+    .replace("import {iconUrl} from './assets.js';", 'function iconUrl(id) { return `/icons/${id}.webp`; }')
+    .replace(/import\s+\{[^}]+\}\s+from\s+'\.\/quest-ui\.js';/, '');
+  vm.runInContext(`${questUiCode}\n${code}`, context);
 
   async function query(text) {
     input.value = text;
@@ -99,7 +104,8 @@ function runLookupHarness() {
       headings: popup.children.filter(c => c.tag === 'h2').map(c => c.textContent),
       links: popup.children.filter(c => c.tag === 'a').map(a => ({
         href: a.href,
-        label: a.children.find(c => c.tag === 'span')?.textContent ?? '',
+        iconKey: a.children.find(c => c.className?.includes('quest-icon'))?.dataset?.questIcon ?? '',
+        label: a.children.find(c => c.tag === 'span' && !c.className?.includes('quest-icon'))?.textContent ?? '',
         meta: a.children.find(c => c.tag === 'small')?.textContent ?? '',
       })),
     };
@@ -129,7 +135,14 @@ test('lookup prioritizes emotes for /slash queries and matches zh/en/short alias
   assert.equal(resEn.headings[0], '情感动作 · 1');
   assert.equal(resEn.links[0].label, '俯卧撑');
 
+  // Quest lookup entries carry canonical FFXIV quest icon keys (no dot/square fallback)
+  const resQuest = await query('释放破坏的冲动');
+  assert.equal(resQuest.headings[0], '任务 · 1');
+  assert.equal(resQuest.links[0].label, '释放破坏的冲动');
+  assert.equal(resQuest.links[0].iconKey, 'feature');
+
   // Submitting a /query routes form action to /emotes/index.html
+  await query('/深呼吸');
   for (const fn of form.events.submit || []) fn({ preventDefault() {} });
   assert.equal(form.action, 'https://example.test/emotes/index.html');
 });

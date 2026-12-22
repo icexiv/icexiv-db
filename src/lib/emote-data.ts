@@ -10,6 +10,7 @@ import {
   resolveAchievementIcon,
   resolveQuestIcon,
   type QuestIconKey,
+  type QuestRef,
 } from './quest-icons';
 import type { SqliteDatabase } from './sqlite';
 
@@ -45,7 +46,7 @@ export interface EmoteQuestSource {
   questIcon: QuestIconKey;
   genreName: string;
   via: 'reward' | 'banner_condition';
-  prereqQuest?: { id: string; name: string };
+  prereqQuest?: QuestRef;
   hintText?: string;
 }
 
@@ -57,7 +58,7 @@ export interface EmoteAchievementSource {
   points: number;
   categoryLabel: string;
   titleName?: string;
-  prereqQuest?: { id: string; name: string };
+  prereqQuest?: QuestRef;
   hintText?: string;
 }
 
@@ -66,7 +67,7 @@ export interface EmoteHintSource {
   label: string;
   dutyId?: number;
   dutyName?: string;
-  prereqQuest?: { id: string; name: string };
+  prereqQuest?: QuestRef;
   hintText?: string;
 }
 
@@ -304,7 +305,7 @@ export function createEmoteRegistry(opts: {
         questById: db.prepare(
           'SELECT id, name, level, section, genre, category, expansion, festival, event_icon, repeatable FROM quests WHERE id = ?',
         ),
-        questNameById: db.prepare('SELECT id, name FROM quests WHERE id = ?'),
+        questRefById: db.prepare('SELECT id, name, event_icon, repeatable FROM quests WHERE id = ?'),
         achievementById: hasAchievements
           ? db.prepare('SELECT id, name, description, points, category_id, kind_id, title_id FROM achievements WHERE id = ?')
           : null,
@@ -315,10 +316,16 @@ export function createEmoteRegistry(opts: {
     return lookup<string>('emote_categories', catId) ?? DEFAULT_CATEGORY_LABELS[catId] ?? `分类 #${catId}`;
   }
 
-  function resolveQuestName(qid: number): { id: string; name: string } | undefined {
+  function resolveQuestRef(qid: number): QuestRef | undefined {
     if (!stmts || !Number.isSafeInteger(qid) || qid <= 0) return undefined;
-    const row = stmts.questNameById.get<{ id: number; name: string }>(qid);
-    return row ? { id: String(row.id), name: row.name } : undefined;
+    const row = stmts.questRefById.get<{ id: number; name: string; event_icon: number; repeatable: number }>(qid);
+    return row
+      ? {
+          id: String(row.id),
+          name: row.name,
+          questIcon: resolveQuestIcon(row.event_icon, row.repeatable),
+        }
+      : undefined;
   }
 
   function toEmoteRef(row: {
@@ -552,7 +559,7 @@ export function createEmoteRegistry(opts: {
       const targetId = Number(s.target_id);
       const meta = s.meta_json ? (JSON.parse(s.meta_json) as Record<string, unknown>) : null;
       const prereqQuestId = typeof meta?.prereqQuest === 'number' ? meta.prereqQuest : 0;
-      const prereqQuest = prereqQuestId > 0 ? resolveQuestName(prereqQuestId) : undefined;
+      const prereqQuest = prereqQuestId > 0 ? resolveQuestRef(prereqQuestId) : undefined;
       const hintText = typeof meta?.hintText === 'string' && meta.hintText ? meta.hintText : undefined;
 
       if (s.kind === 'default') {

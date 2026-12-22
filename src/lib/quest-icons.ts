@@ -13,7 +13,23 @@
  * - '510':          000510_hr1.tex (Achievement #1966 可靠的队长1, Achievement.Icon = 510)
  * - 'default':      000006_hr1.tex (MainCommand #6 成就, official Achievement trophy icon)
  */
-export type QuestIconKey = 'msq' | 'feature' | 'feature-repeat' | 'side' | 'side-repeat';
+export const QUEST_ICON_KEYS = [
+  'msq',
+  'feature',
+  'feature-repeat',
+  'side',
+  'side-repeat',
+] as const;
+
+export type QuestIconKey = (typeof QUEST_ICON_KEYS)[number];
+
+export interface QuestRef {
+  id: string;
+  name: string;
+  questIcon: QuestIconKey;
+}
+
+const QUEST_ICON_KEY_SET = new Set<string>(QUEST_ICON_KEYS);
 
 const QUEST_ICON_LABELS: Record<QuestIconKey, string> = {
   msq: '主线任务',
@@ -22,6 +38,14 @@ const QUEST_ICON_LABELS: Record<QuestIconKey, string> = {
   side: '支线任务',
   'side-repeat': '可重复支线任务',
 };
+
+export function isQuestIconKey(value: unknown): value is QuestIconKey {
+  return typeof value === 'string' && QUEST_ICON_KEY_SET.has(value);
+}
+
+export function normalizeQuestIcon(key: unknown): QuestIconKey {
+  return isQuestIconKey(key) ? key : 'side';
+}
 
 export function resolveQuestIcon(
   eventIcon: number | null | undefined,
@@ -35,8 +59,8 @@ export function resolveQuestIcon(
   return 'side';
 }
 
-export function questIconLabel(key: QuestIconKey): string {
-  return QUEST_ICON_LABELS[key] ?? '任务';
+export function questIconLabel(key: QuestIconKey | string): string {
+  return QUEST_ICON_LABELS[normalizeQuestIcon(key)];
 }
 
 const BUNDLED_ACHIEVEMENT_ICONS: Record<number, string> = {

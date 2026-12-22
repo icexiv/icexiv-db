@@ -1,8 +1,9 @@
 ---
 import NotFound from '../../../components/NotFound.astro';
+import QuestRow from '../../../components/QuestRow.astro';
 import Site from '../../../layouts/Site.astro';
 import { questSeries } from '../../../lib/data';
-import { catalogUrl, detailUrl, headingId } from '../../../lib/urls';
+import { catalogUrl, headingId } from '../../../lib/urls';
 import '../../../styles/quest.css';
 
 const raw = Astro.params.slug ?? '';
@@ -14,8 +15,20 @@ if (!series) Astro.response.status = 404;
 {!series ? <NotFound message={`未找到任务系列 ${raw}。`}/> : <Site title={`${series.name} · 任务系列`} section="quests" path={`quests/series/${slug}.html`}>
   <main id="quest-series">
     <p class="back-link"><a href={catalogUrl('quests')}>← 任务目录</a></p>
-    <h1 id={headingId(`${series.name} · 任务系列`)}>{series.name} · 任务系列</h1><p class="muted">{series.total} 个任务 · 点击任务查看详情</p>
-    <ol class="quest-series-list">{series.rows.map(([id, name, level, place]) =>
-      <li><a id={`q${id}`} href={detailUrl('quests', id)}>{name}</a> · {level} 级 · {place}</li>)}</ol>
+    <h1 id={headingId(`${series.name} · 任务系列`)}>{series.name} · 任务系列</h1>
+    <p class="muted" style="margin-bottom:14px">{series.total} 个任务 · 点击任务查看详情</p>
+    <ol class="relation-rows quest-series-rows">
+      {series.rows.map((row, idx) => (
+        <QuestRow
+          questId={row.id}
+          questName={row.name}
+          level={row.level}
+          questIcon={row.questIcon}
+          genreName={row.place}
+          anchorId={`q${row.id}`}
+          stepNumber={idx + 1}
+        />
+      ))}
+    </ol>
   </main>
 </Site>}

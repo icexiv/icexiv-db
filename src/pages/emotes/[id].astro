@@ -4,6 +4,7 @@ import Fields, { type FieldRow } from '../../components/Fields.astro';
 import ItemInline from '../../components/ItemInline.astro';
 import MapCoordButton, { type MapPinItem } from '../../components/MapCoordButton.astro';
 import NotFound from '../../components/NotFound.astro';
+import QuestChip from '../../components/QuestChip.astro';
 import QuestRow from '../../components/QuestRow.astro';
 import SectionAnchor from '../../components/SectionAnchor.astro';
 import { emoteDetail, type QuestRelationEntry, type ShopSourceEntry } from '../../lib/data';
@@ -223,7 +224,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                     <div class="relation-meta">
                                       {group.kind === 'shop_exchange' && <span class="relation-badge">{entry.kindLabel}</span>}
                                       {entry.requirements.map(req => req.questId ? (
-                                        <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                                        <QuestChip
+                                          questId={req.questId}
+                                          questName={req.questName ?? req.label.replace(/^前置任务：/, '')}
+                                          questIcon={req.questIcon ?? 'side'}
+                                          prefix="前置任务："
+                                          variant="tag"
+                                        />
                                       ) : (
                                         <span class="relation-tag">{req.label}</span>
                                       ))}
@@ -262,9 +269,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                                     <span class="shop-npc-loc">{loc}</span>
                                                   ))}
                                                   {npc.unlockQuest && (
-                                                    <a href={detailUrl('quests', npc.unlockQuest.id)} class="relation-tag relation-tag-link">
-                                                      解锁：{npc.unlockQuest.name}
-                                                    </a>
+                                                    <QuestChip
+                                                      questId={npc.unlockQuest.id}
+                                                      questName={npc.unlockQuest.name}
+                                                      questIcon={npc.unlockQuest.questIcon}
+                                                      prefix="解锁："
+                                                      variant="tag"
+                                                    />
                                                   )}
                                                 </div>
                                               )}
@@ -290,7 +301,6 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                 questId={q.questId}
                                 questName={q.questName}
                                 level={q.level}
-                                sectionShort={q.sectionShort}
                                 questIcon={q.questIcon}
                                 genreName={q.genreName}
                                 roleLabel={q.roleLabel}
@@ -345,7 +355,6 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                         questId={q.id}
                         questName={q.name}
                         level={q.level}
-                        sectionShort={q.sectionShort}
                         questIcon={q.questIcon}
                         genreName={q.genreName}
                         roleLabel={q.via === 'banner_condition' ? '任务解锁' : '情感动作奖励'}
@@ -357,9 +366,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                       {emote.sources.quests.map(q => (
                         <>
                           {q.prereqQuest && (
-                            <a href={detailUrl('quests', q.prereqQuest.id)} class="relation-tag relation-tag-link">
-                              前置任务：{q.prereqQuest.name}
-                            </a>
+                            <QuestChip
+                              questId={q.prereqQuest.id}
+                              questName={q.prereqQuest.name}
+                              questIcon={q.prereqQuest.questIcon}
+                              prefix="前置任务："
+                              variant="tag"
+                            />
                           )}
                           {q.hintText && <span class="relation-tag">{q.hintText}</span>}
                         </>
@@ -401,9 +414,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                       {emote.sources.achievements.map(ach => (
                         <>
                           {ach.prereqQuest && (
-                            <a href={detailUrl('quests', ach.prereqQuest.id)} class="relation-tag relation-tag-link">
-                              前置任务：{ach.prereqQuest.name}
-                            </a>
+                            <QuestChip
+                              questId={ach.prereqQuest.id}
+                              questName={ach.prereqQuest.name}
+                              questIcon={ach.prereqQuest.questIcon}
+                              prefix="前置任务："
+                              variant="tag"
+                            />
                           )}
                           {ach.hintText && <span class="relation-tag">{ach.hintText}</span>}
                         </>
@@ -426,9 +443,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                       <span class="relation-badge">{h.label}</span>
                       {h.dutyName && <span class="relation-tag">副本：{h.dutyName}</span>}
                       {h.prereqQuest && (
-                        <a href={detailUrl('quests', h.prereqQuest.id)} class="relation-tag relation-tag-link">
-                          前置任务：{h.prereqQuest.name}
-                        </a>
+                        <QuestChip
+                          questId={h.prereqQuest.id}
+                          questName={h.prereqQuest.name}
+                          questIcon={h.prereqQuest.questIcon}
+                          prefix="前置任务："
+                          variant="tag"
+                        />
                       )}
                       {h.hintText && <span class="muted" style="font-size:.82rem">{h.hintText}</span>}
                     </div>

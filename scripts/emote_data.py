@@ -8,8 +8,10 @@ import sqlite3
 
 if __package__:
     from .export_loader import sha256
+    from .quest_icons import resolve_quest_icon
 else:
     from export_loader import sha256
+    from quest_icons import resolve_quest_icon
 
 SRC_DEFAULT = 1
 SRC_ITEM = 2
@@ -53,19 +55,6 @@ _PUA_PREFIX_RE = re.compile(r"[\ue000-\uf8ff]\s*")
 _BUNDLED_ACHIEVEMENT_ICONS = {
     1966: "510",
 }
-
-
-def resolve_quest_icon(event_icon: int, repeatable: int = 0) -> str:
-    """Map Quest.EventIconType + IsRepeatable to static/quest-icons/<key>.png."""
-    ev = int(event_icon or 0)
-    rep = bool(repeatable)
-    if ev == 3:
-        return "msq"
-    if ev in (8, 10):
-        return "feature-repeat" if rep else "feature"
-    if rep:
-        return "side-repeat"
-    return "side"
 
 
 def resolve_achievement_icon(achievement_id: int) -> str:

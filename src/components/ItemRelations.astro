@@ -1,6 +1,7 @@
 ---
 import ItemInline from './ItemInline.astro';
 import MapCoordButton, { type MapPinItem } from './MapCoordButton.astro';
+import QuestChip from './QuestChip.astro';
 import QuestRow from './QuestRow.astro';
 import RelationPager from './RelationPager.astro';
 import SectionAnchor from './SectionAnchor.astro';
@@ -269,7 +270,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                       <div class="relation-meta">
                         {group.kind === 'shop_exchange' && <span class="relation-badge">{entry.kindLabel}</span>}
                         {entry.requirements.map(req => req.questId ? (
-                          <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                          <QuestChip
+                            questId={req.questId}
+                            questName={req.questName ?? req.label.replace(/^前置任务：/, '')}
+                            questIcon={req.questIcon ?? 'side'}
+                            prefix="前置任务："
+                            variant="tag"
+                          />
                         ) : (
                           <span class="relation-tag">{req.label}</span>
                         ))}
@@ -309,9 +316,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                       <span class="shop-npc-loc">{loc}</span>
                                     ))}
                                     {npc.unlockQuest && (
-                                      <a href={detailUrl('quests', npc.unlockQuest.id)} class="relation-tag relation-tag-link">
-                                        解锁：{npc.unlockQuest.name}
-                                      </a>
+                                      <QuestChip
+                                        questId={npc.unlockQuest.id}
+                                        questName={npc.unlockQuest.name}
+                                        questIcon={npc.unlockQuest.questIcon}
+                                        prefix="解锁："
+                                        variant="tag"
+                                      />
                                     )}
                                   </div>
                                 )}
@@ -354,9 +365,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                           <span class="shop-npc-loc">{loc}</span>
                                         ))}
                                         {npc.unlockQuest && (
-                                          <a href={detailUrl('quests', npc.unlockQuest.id)} class="relation-tag relation-tag-link">
-                                            解锁：{npc.unlockQuest.name}
-                                          </a>
+                                          <QuestChip
+                                            questId={npc.unlockQuest.id}
+                                            questName={npc.unlockQuest.name}
+                                            questIcon={npc.unlockQuest.questIcon}
+                                            prefix="解锁："
+                                            variant="tag"
+                                          />
                                         )}
                                       </div>
                                     )}
@@ -454,7 +469,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                     </div>
                     {group.kind === 'shop_exchange' && entry.product && <span class="relation-badge">{entry.kindLabel}</span>}
                     {entry.requirements.map(req => req.questId ? (
-                      <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                      <QuestChip
+                        questId={req.questId}
+                        questName={req.questName ?? req.label.replace(/^前置任务：/, '')}
+                        questIcon={req.questIcon ?? 'side'}
+                        prefix="前置任务："
+                        variant="tag"
+                      />
                     ) : (
                       <span class="relation-tag">{req.label}</span>
                     ))}
@@ -480,7 +501,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                   questId={entry.questId}
                   questName={entry.questName}
                   level={entry.level}
-                  sectionShort={entry.sectionShort}
+                  questIcon={entry.questIcon}
                   genreName={entry.genreName}
                   roleLabel={entry.roleLabel}
                   qtyLabel={entry.qtyLabel}
@@ -564,9 +585,13 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                       <span class="relation-badge">{entry.roleLabel}</span>
                       {entry.tags.map(tag => <span class="relation-tag">{tag}</span>)}
                       {entry.unlockQuest && (
-                        <a href={detailUrl('quests', entry.unlockQuest.id)} class="relation-tag relation-tag-link">
-                          解锁：{entry.unlockQuest.name}
-                        </a>
+                        <QuestChip
+                          questId={entry.unlockQuest.id}
+                          questName={entry.unlockQuest.name}
+                          questIcon={entry.unlockQuest.questIcon}
+                          prefix="解锁："
+                          variant="tag"
+                        />
                       )}
                     </div>
                   </li>

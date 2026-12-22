@@ -5,6 +5,8 @@
 // Both views drive the same right-hand Game-Engine Inspector backed by /api/quests/[id].json.
 
 import { attachAtlasGestures } from './atlas-gestures.js';
+import { createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
+import { siteRoot } from './site.js';
 
 const root = document.querySelector('#quest-workspace');
 if (root) start();
@@ -100,13 +102,14 @@ function start() {
   const pagerBottom = document.querySelector('#qw-table-pager-bottom');
   const inspector = document.querySelector('#qw-inspector');
   const sheetHandle = document.querySelector('#qwi-sheet-handle');
-  const locateHeadBtn = document.querySelector('#qwi-locate-head');
+  const locateBtn = document.querySelector('#qwi-locate-atlas');
   const expandBtn = document.querySelector('#qwi-expand');
   const expandLabel = document.querySelector('#qwi-expand-label');
   const copyLinkBtn = document.querySelector('#qwi-copy-link');
   const liveRegion = document.querySelector('#qw-live');
   if (!shell || !canvas || !mini) return;
 
+  const assetRoot = siteRoot();
   let inspectorExpanded = false;
   let copyLinkTimer = null;
 
@@ -124,6 +127,7 @@ function start() {
     }
     if (expandLabel) expandLabel.textContent = inspectorExpanded ? '缩小' : '放大';
     if (sheetHandle) sheetHandle.setAttribute('aria-expanded', String(inspectorExpanded));
+    updateInspectorLocateButton();
   }
 
   const ctx = canvas.getContext('2d');
@@ -398,12 +402,13 @@ function start() {
     const indexById = new Map();
     for (let i = 0; i < indexRows.length; i += 1) {
       const r = indexRows[i];
-      // [qid, name, section, category, genre, level, expansion, place, sort, event_icon, gil, exp, item_reward_count]
+      // [qid, name, section, category, genre, level, expansion, place, sort, event_icon, gil, exp, item_reward_count, quest_icon]
       indexById.set(Number(r[0]), {
         storyIdx: i,
         gil: Number(r[10] || 0),
         expReward: Number(r[11] || 0),
         itemRewardCount: Number(r[12] || 0),
+        questIcon: r[13] || resolveQuestIcon(r[9], 0),
       });
     }
 
@@ -463,6 +468,7 @@ function start() {
         rawX: row[11], rawY: row[12], x: row[11], y: row[12], visible: true,
         prevJoin: row[13] ?? 1,
         eventIcon: row[14] ?? 0,
+        questIcon: row[19] || extra.questIcon || resolveQuestIcon(row[14], 0),
         structIn: row[15] ?? 0,
         structOut: row[16] ?? 0,
         soloBattleCount: Number(row[17] || 0),
@@ -1234,6 +1240,7 @@ function start() {
         btn.append(text, el('span', d.levelReq ? `Lv.${d.levelReq}` : '', 'qw-search-result-level'));
       } else {
         const node = cand.item;
+        const icon = createQuestIcon(node.questIcon, { size: 18, showTitle: false, assetRoot });
         const title = el('strong');
         title.append(document.createTextNode(node.name));
         if (node.hasSoloBattle) {
@@ -1242,7 +1249,7 @@ function start() {
         const subParts = [`#${node.id}`, node.section.name, node.group.name];
         if (node.soloBattleLabel) subParts.push(`单人任务：${node.soloBattleLabel}`);
         text.append(title, el('small', subParts.join(' · ')));
-        btn.append(text, el('span', `Lv.${node.level}`, 'qw-search-result-level'));
+        btn.append(icon, text, el('span', `Lv.${node.level}`, 'qw-search-result-level'));
       }
       btn.addEventListener('mousedown', event => event.preventDefault());
       btn.addEventListener('mouseenter', () => {
@@ -1306,7 +1313,7 @@ function start() {
     tableView.hidden = isAtlas;
     if (!isAtlas) searchResults.hidden = true;
 
-    updateInspectorFooterButton();
+    updateInspectorLocateButton();
 
     if (isAtlas) {
       requestAnimationFrame(() => {
@@ -1393,8 +1400,7 @@ function start() {
 
       const tdName = el('td', null, 'col-name');
       const titleWrap = el('div', null, 'qw-row-title');
-      const dot = el('span', null, 'qw-row-dot');
-      dot.style.background = node.section.color;
+      const icon = createQuestIcon(node.questIcon, { size: 18, assetRoot });
       const link = el('a', node.name, 'qw-row-link');
       link.href = node.href;
       // Normal left-click selects into right Inspector; Ctrl/Cmd/Shift/Middle opens permalink natively!
@@ -1402,7 +1408,7 @@ function start() {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
         event.preventDefault();
       });
-      titleWrap.append(dot, link);
+      titleWrap.append(icon, link);
       if (node.hasSoloBattle) {
         titleWrap.append(el(
           'span',
@@ -1470,10 +1476,15 @@ function start() {
 
   // ---------- Shared Game-Engine Right Inspector ----------
 
-  function updateInspectorFooterButton() {
-    const locateBtn = document.querySelector('#qwi-locate-atlas');
+  function updateInspectorLocateButton() {
     if (!locateBtn) return;
-    locateBtn.textContent = state.mode === 'table' ? '在星图中定位' : '定位到剧情图';
+    const label = inspectorExpanded
+      ? '返回剧情图并定位'
+      : state.mode === 'table'
+        ? '在星图中定位'
+        : '定位到剧情图';
+    locateBtn.title = label;
+    locateBtn.setAttribute('aria-label', label);
   }
 
   function setInspectorTab(tab) {
@@ -1598,12 +1609,15 @@ function start() {
 
   function renderDutyInspector(duty) {
     inspector.hidden = false;
+    document.querySelector('#qwi-series-wrap').hidden = true;
     document.querySelector('#qwi-tabs').hidden = true;
     document.querySelector('#qwi-quest-body').hidden = true;
-    document.querySelector('#qwi-series-link').hidden = true;
 
     const secEl = document.querySelector('#qwi-section');
-    secEl.textContent = duty.typeName || '副本';
+    secEl.classList.remove('is-quest');
+    secEl.classList.add('is-duty');
+    delete secEl.dataset.questIcon;
+    secEl.replaceChildren(el('span', duty.typeName || '副本', 'quest-section-label'));
     secEl.style.setProperty('--inspector-color', duty.color);
     document.querySelector('#qwi-title').textContent = duty.name;
     const metaParts = duty.isSolo ? [] : [`#${duty.id}`];
@@ -1672,11 +1686,17 @@ function start() {
       sec.append(el('h3', title));
       const box = el('div', null, 'qw-related-list');
       for (const q of list) {
-        const btn = el('button', null, 'qw-related-link');
-        btn.type = 'button';
-        btn.append(document.createTextNode(q.name), el('span', `Lv.${q.level}`, 'qw-related-tag'));
-        btn.addEventListener('click', () => selectNode(q, { focusAtlas: true, scrollTable: true }));
-        box.append(btn);
+        box.append(createQuestChip({
+          questId: q.id,
+          questName: q.name,
+          questIcon: q.questIcon,
+          tag: `Lv.${q.level}`,
+          variant: 'pill',
+          asButton: true,
+          className: 'qw-related-link',
+          onClick: () => selectNode(q, { focusAtlas: true, scrollTable: true }),
+          assetRoot,
+        }));
       }
       sec.append(box);
       dutyBody.append(sec);
@@ -1686,12 +1706,16 @@ function start() {
     addQuestSection('完成即可解锁此副本的任务', duty.unlockQuests);
     addQuestSection('以此副本为前置通关条件的任务', duty.requireQuests);
 
-    const locateBtn = document.querySelector('#qwi-locate-atlas');
-    locateBtn.textContent = '在星图中定位';
-    locateBtn.onclick = () => {
-      if (inspectorExpanded) setInspectorExpanded(false);
-      focusDuty(duty, true);
-    };
+    updateInspectorLocateButton();
+    if (locateBtn) {
+      locateBtn.onclick = () => {
+        if (inspectorExpanded) setInspectorExpanded(false);
+        if (state.mode === 'table') {
+          setMode('atlas', { focusSelected: false });
+        }
+        focusDuty(duty, true);
+      };
+    }
   }
 
   function clearSelection({ sync = true } = {}) {
@@ -1717,8 +1741,12 @@ function start() {
     questBody.scrollTop = 0;
     document.querySelector('#qwi-duty-body').hidden = true;
     const secEl = document.querySelector('#qwi-section');
-    secEl.textContent = node.section.name;
-    secEl.style.setProperty('--inspector-color', node.section.color);
+    setQuestSectionBadge(secEl, {
+      questIcon: node.questIcon,
+      label: node.section.name,
+      color: node.section.color,
+      assetRoot,
+    });
     document.querySelector('#qwi-title').textContent = node.name;
     document.querySelector('#qwi-meta').textContent = `#${node.id} · Lv. ${node.level} · ${node.expansion}`;
 
@@ -1744,8 +1772,10 @@ function start() {
 
     renderInspectorFacts(node, null);
 
-    // Series stepper
+    // Series navigation strip pinned cleanly at top (below title, above tabs)
+    const seriesOuter = document.querySelector('#qwi-series-wrap');
     const seriesWrap = document.querySelector('#qwi-series');
+    seriesOuter.hidden = false;
     seriesWrap.replaceChildren();
     const hasStructNav = node.structPrev.length > 0 || node.structNext.length > 0;
     const head = el('div', null, 'qw-series-head');
@@ -1757,38 +1787,81 @@ function start() {
       headMeta.append(inlineLink);
     }
     head.append(el('span', node.group.name), headMeta);
+    seriesWrap.append(head);
     if (node.group.hasDag && hasStructNav) {
       const stepper = el('div', null, 'qw-series-stepper');
       const prevNode = node.structPrev[0]?.node || null;
       const nextNode = node.structNext[0]?.node || null;
-      const prevBtn = el('button', prevNode ? `← ${prevNode.name}` : '已到脉络起点');
-      prevBtn.type = 'button';
-      prevBtn.disabled = !prevNode;
-      prevBtn.title = prevNode?.name || '已到脉络起点';
-      prevBtn.addEventListener('click', () => selectNode(prevNode, { focusAtlas: true, scrollTable: true }));
-      const nextBtn = el('button', nextNode ? `${nextNode.name} →` : '已到脉络终点');
-      nextBtn.type = 'button';
-      nextBtn.disabled = !nextNode;
-      nextBtn.title = nextNode?.name || '已到脉络终点';
-      nextBtn.addEventListener('click', () => selectNode(nextNode, { focusAtlas: true, scrollTable: true }));
+      const prevBtn = prevNode
+        ? createQuestChip({
+            questId: prevNode.id,
+            questName: prevNode.name,
+            questIcon: prevNode.questIcon,
+            lead: '←',
+            variant: 'pill',
+            asButton: true,
+            title: `上一环：${prevNode.name}`,
+            className: 'qw-series-btn is-prev',
+            onClick: () => selectNode(prevNode, { focusAtlas: true, scrollTable: true }),
+            assetRoot,
+          })
+        : createQuestChip({
+            questName: '已到脉络起点',
+            variant: 'pill',
+            asButton: true,
+            disabled: true,
+            title: '已到脉络起点',
+            className: 'qw-series-btn is-prev',
+            assetRoot,
+          });
+      const nextBtn = nextNode
+        ? createQuestChip({
+            questId: nextNode.id,
+            questName: nextNode.name,
+            questIcon: nextNode.questIcon,
+            suffix: '→',
+            variant: 'pill',
+            asButton: true,
+            title: `下一环：${nextNode.name}`,
+            className: 'qw-series-btn is-next',
+            onClick: () => selectNode(nextNode, { focusAtlas: true, scrollTable: true }),
+            assetRoot,
+          })
+        : createQuestChip({
+            questName: '已到脉络终点',
+            variant: 'pill',
+            asButton: true,
+            disabled: true,
+            title: '已到脉络终点',
+            className: 'qw-series-btn is-next',
+            assetRoot,
+          });
       stepper.append(prevBtn, nextBtn);
-      seriesWrap.append(head, stepper);
-    } else {
-      seriesWrap.append(head, el('p', '本版本地区或类型分组，仅显示真实前置关系。', 'qw-series-note'));
+      seriesWrap.append(stepper);
     }
 
-    // Prev / Next clickable lists
+    // Prev / Next clickable lists (unified QuestChip controls with authentic FFXIV quest icons)
     const renderRelList = (container, list) => {
       container.replaceChildren();
       for (const { node: linked, kind } of list.slice(0, 8)) {
-        const btn = el('button', null, 'qw-related-link');
-        btn.type = 'button';
-        btn.append(document.createTextNode(linked.name));
-        if (kind === EDGE_OR) btn.append(el('span', 'OR', 'qw-related-tag'));
-        else if (kind === EDGE_RELAY) btn.append(el('span', '衔接', 'qw-related-tag'));
-        else if (kind === EDGE_CROSS) btn.append(el('span', '跨系列', 'qw-related-tag'));
-        btn.addEventListener('click', () => selectNode(linked, { focusAtlas: true, scrollTable: true }));
-        container.append(btn);
+        const tag = kind === EDGE_OR
+          ? 'OR'
+          : kind === EDGE_RELAY
+            ? '衔接'
+            : kind === EDGE_CROSS
+              ? '跨系列'
+              : '';
+        container.append(createQuestChip({
+          questId: linked.id,
+          questName: linked.name,
+          questIcon: linked.questIcon,
+          tag,
+          variant: 'pill',
+          asButton: true,
+          className: 'qw-related-link',
+          onClick: () => selectNode(linked, { focusAtlas: true, scrollTable: true }),
+          assetRoot,
+        }));
       }
       if (list.length > 8) container.append(el('span', `还有 ${list.length - 8} 个`, 'qw-related-more'));
       if (!list.length) container.append(el('span', '无', 'qw-related-empty'));
@@ -1796,19 +1869,18 @@ function start() {
     renderRelList(document.querySelector('#qwi-prev'), node.previous);
     renderRelList(document.querySelector('#qwi-next'), node.next);
 
-    // Footer actions
-    const seriesLink = document.querySelector('#qwi-series-link');
-    seriesLink.hidden = !node.seriesHref;
-    if (node.seriesHref) seriesLink.href = node.seriesHref;
-    updateInspectorFooterButton();
-    document.querySelector('#qwi-locate-atlas').onclick = () => {
-      if (inspectorExpanded) setInspectorExpanded(false);
-      if (state.mode === 'table') {
-        setMode('atlas', { focusSelected: true });
-      } else {
-        focusNode(node, true);
-      }
-    };
+    // Header crosshair locate action
+    updateInspectorLocateButton();
+    if (locateBtn) {
+      locateBtn.onclick = () => {
+        if (inspectorExpanded) setInspectorExpanded(false);
+        if (state.mode === 'table') {
+          setMode('atlas', { focusSelected: true });
+        } else {
+          focusNode(node, true);
+        }
+      };
+    }
 
     // Reset loading states for async fields if not cached yet
     if (!detailCache.has(node.id)) {
@@ -1901,7 +1973,7 @@ function start() {
       ...(req?.instances?.length ? [['前置副本', req.instances.join(' / ')]] : []),
       ...(req?.mountRequired ? [['前置坐骑', req.mountRequired]] : []),
       ...(req?.houseRequired ? [['房屋要求', '需拥有个人或部队房屋']] : []),
-      ...(req?.deliveryQuest ? [['前置邮差', req.deliveryQuest[1]]] : []),
+      ...(req?.deliveryQuest ? [['前置邮差', req.deliveryQuest[1], null, '', req.deliveryQuest]] : []),
       ...(req?.bellLabel ? [['时间限制', req.bellLabel]] : []),
       ...(detail?.redoChapter ? [['昔日重现', detail.redoChapter]] : []),
       ...(detail?.festivalName ? [['季节活动', detail.festivalName]] : []),
@@ -1909,7 +1981,7 @@ function start() {
       ['类型', detail?.genreName || node.genre],
       ...(detail ? [['重复周期', req?.repeatLabel || (detail.repeatable ? '可重复' : '不可重复')]] : []),
     ];
-    for (const [label, value, mapCoord, href] of rows) {
+    for (const [label, value, mapCoord, href, questLink] of rows) {
       if (!value) continue;
       const item = el('div', null, 'qw-fact');
       const valEl = el('strong');
@@ -1921,6 +1993,17 @@ function start() {
           '',
           pinsFor(mapCoord.mapId, 'issuer'),
         ));
+      } else if (Array.isArray(questLink) && questLink[0]) {
+        const targetNode = nodeById.get(Number(questLink[0]));
+        valEl.append(createQuestChip({
+          questId: questLink[0],
+          questName: questLink[1] || value,
+          questIcon: questLink[3] || targetNode?.questIcon || 'side',
+          variant: 'tag',
+          asButton: Boolean(targetNode),
+          onClick: targetNode ? () => selectNode(targetNode, { focusAtlas: true, scrollTable: true }) : undefined,
+          assetRoot,
+        }));
       } else if (href) {
         const link = el('a', value, 'qw-npc-link');
         link.href = href;
@@ -3768,7 +3851,6 @@ function start() {
     modeTableBtn.addEventListener('click', () => setMode('table'));
 
     document.querySelector('#qwi-close').addEventListener('click', clearSelection);
-    locateHeadBtn?.addEventListener('click', () => document.querySelector('#qwi-locate-atlas')?.click());
     expandBtn?.addEventListener('click', () => setInspectorExpanded(!inspectorExpanded));
 
     // Mobile bottom-sheet grabber: tap handle to toggle full-screen, swipe up to expand, swipe down to shrink/dismiss

@@ -1,0 +1,33 @@
+---
+import { questIconUrl } from '../lib/media';
+import { normalizeQuestIcon, questIconLabel, type QuestIconKey } from '../lib/quest-icons';
+
+interface Props {
+  questIcon: QuestIconKey | string;
+  size?: number;
+  class?: string;
+  imgClass?: string;
+  showTitle?: boolean;
+  omitDataAttr?: boolean;
+}
+
+const {
+  questIcon,
+  size = 22,
+  class: className,
+  imgClass,
+  showTitle = true,
+  omitDataAttr = false,
+} = Astro.props;
+
+const key = normalizeQuestIcon(questIcon);
+const title = showTitle ? questIconLabel(key) : undefined;
+---
+<span
+  class:list={['quest-icon', className]}
+  data-quest-icon={omitDataAttr ? undefined : key}
+  title={title}
+  style={size !== 22 ? `--quest-icon-size:${size}px` : undefined}
+>
+  <img class={imgClass} src={questIconUrl(key)} width={size} height={size} loading="lazy" decoding="async" alt=""/>
+</span>

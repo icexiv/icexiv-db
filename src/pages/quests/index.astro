@@ -1,6 +1,7 @@
 ---
 import Site from '../../layouts/Site.astro';
 import Fields, { type FieldRow } from '../../components/Fields.astro';
+import QuestIcon from '../../components/QuestIcon.astro';
 import QuestLinks from '../../components/QuestLinks.astro';
 import QuestRewards from '../../components/QuestRewards.astro';
 import { catalogPage, questDetail, quests } from '../../lib/data';
@@ -79,7 +80,7 @@ const bootExpansions: Array<[string, string]> = [
         <article id="quest-detail" class="qw-ssr-quest">
           <p class="back-link"><a href={catalogUrl('quests')}>← 任务目录</a></p>
           <div class="detail-heading quest-detail-head">
-            <p class="quest-mark">{selectedQuest.sectionShort}</p>
+            <QuestIcon questIcon={selectedQuest.questIcon} size={36} class="quest-detail-icon"/>
             <div>
               <h1 id={headingId(selectedQuest.name)}>{selectedQuest.name}</h1>
               <p class="muted">#{selectedQuest.id} · {selectedQuest.genreName} · {selectedQuest.level} 级</p>
@@ -149,10 +150,10 @@ const bootExpansions: Array<[string, string]> = [
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.map(([id, name, kind, level, place]) => (
+                  {data.items.map(([id, name, kind, level, place, questIcon]) => (
                     <tr>
                       <td>{id}</td>
-                      <td><a href={detailUrl('quests', id)}>{name}</a></td>
+                      <td><QuestIcon questIcon={questIcon ?? 'side'} size={18} class="quest-table-icon"/> <a href={detailUrl('quests', id)}>{name}</a></td>
                       <td>{kind}</td>
                       <td>{level}</td>
                       <td>{place}</td>
@@ -424,14 +425,14 @@ const bootExpansions: Array<[string, string]> = [
               <span id="qwi-section" class="qw-inspector-section">主线</span>
             </div>
             <div class="qw-inspector-head-actions">
-              <button id="qwi-locate-head" type="button" class="qw-permalink-btn qw-locate-head-btn" aria-label="在星图中居中定位" title="居中定位">
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="8" cy="8" r="3.5"/>
-                  <path d="M8 1.75v2M8 12.25v2M1.75 8h2M12.25 8h2"/>
-                </svg>
-                <span>定位</span>
-              </button>
               <button id="qwi-copy-link" type="button" class="qw-permalink-btn" title="复制当前任务直链">复制链接</button>
+              <button id="qwi-locate-atlas" type="button" class="qw-permalink-btn qw-locate-btn" aria-label="定位到剧情图" title="定位到剧情图">
+                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="4"/>
+                  <circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/>
+                  <path d="M8 1.5v2.2M8 12.3v2.2M1.5 8h2.2M12.3 8h2.2"/>
+                </svg>
+              </button>
               <button id="qwi-expand" type="button" class="qw-permalink-btn qw-expand-btn" aria-expanded="false" title="放大展开阅读">
                 <svg class="qw-icon-expand" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5 9.25 6.75M2.5 13.5l4.25-4.25"/>
@@ -449,6 +450,10 @@ const bootExpansions: Array<[string, string]> = [
             <h2 id="qwi-title">任务名称</h2>
             <p id="qwi-meta" class="qw-inspector-meta"></p>
             <div id="qwi-badges" class="qw-inspector-badges"></div>
+          </div>
+
+          <div id="qwi-series-wrap" class="qw-inspector-series" hidden>
+            <div id="qwi-series"></div>
           </div>
 
           <div id="qwi-tabs" class="qw-inspector-tabs" role="tablist" aria-label="详情分页">
@@ -491,10 +496,6 @@ const bootExpansions: Array<[string, string]> = [
                 </div>
               </section>
 
-              <section id="qwi-series-wrap" class="qw-detail-section">
-                <div id="qwi-series"></div>
-              </section>
-
               <div class="qw-relations-grid">
                 <section>
                   <h3>前置</h3>
@@ -521,11 +522,6 @@ const bootExpansions: Array<[string, string]> = [
           </div>
 
           <div id="qwi-duty-body" class="qw-inspector-body" hidden></div>
-
-          <div class="qw-inspector-foot">
-            <button id="qwi-locate-atlas" type="button" class="qw-btn-primary">在星图中定位</button>
-            <a id="qwi-series-link" class="qw-btn-secondary" hidden>完整系列</a>
-          </div>
         </aside>
       </div>
 

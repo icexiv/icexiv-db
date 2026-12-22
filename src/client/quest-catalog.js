@@ -1,6 +1,7 @@
 // Quest catalog: static pages remain the no-JS fallback; this module filters,
 // groups and paginates the full index in the browser.
-export {};
+import { createQuestIcon, questDetailHref, resolveQuestIcon } from './quest-ui.js';
+
 const root = document.querySelector('#quest-catalog');
 const pageRoot = document.querySelector('#quest-catalog-page');
 const status = document.querySelector('#quest-catalog-status');
@@ -52,9 +53,9 @@ function start() {
   const staticPager = root.querySelector('.pagination');
   const pageSize = Number(pageRoot.dataset.pageSize) || 100;
   const documentUrl = location.href;
+  const assetRoot = new URL(pageRoot.dataset.assetRoot || './', documentUrl);
   const indexUrl = pageRoot.dataset.indexUrl;
   const filtersUrl = pageRoot.dataset.filtersUrl;
-  const detailBase = new URL(pageRoot.dataset.detailBase || '', documentUrl);
   const catalogUrl = pageRoot.dataset.catalogUrl || 'index.html';
 
   status.textContent = '正在加载任务索引…';
@@ -69,7 +70,7 @@ function start() {
     const categories = filters.categories;
     const places = filters.places;
     const expansions = filters.expansions;
-    const detailHref = id => new URL(`${id}.html`, detailBase).href;
+    const detailHref = id => questDetailHref(id, assetRoot);
 
     const form = el('section', null, 'search-form');
     status.before(form);
@@ -283,10 +284,12 @@ function start() {
         head.append(el('small', `${categories[String(category)]?.[2] ?? members.length} 个任务`));
         const list = el('div', null, 'quest-rows');
         for (const row of members) {
-          const [id, name, , , , level, , place, , , gil, exp, itemCount] = row;
+          const [id, name, , , , level, , place, , eventIcon, gil, exp, itemCount, questIcon] = row;
+          const iconKey = questIcon || resolveQuestIcon(eventIcon, 0);
           const link = el('a', null, 'quest-row');
           link.href = detailHref(id);
           link.append(el('span', String(stepById.get(id) || '–'), 'quest-step'));
+          link.append(createQuestIcon(iconKey, { size: 20, assetRoot }));
           link.append(el('span', String(level), 'quest-level'));
           link.append(el('span', name, 'quest-name'));
           link.append(el('span', places[String(place)] || '', 'quest-place'));

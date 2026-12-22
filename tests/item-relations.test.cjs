@@ -107,7 +107,7 @@ test('createRelationRegistry loads achievement, triple_triad, mirage_outfit and 
   assert.equal(card.sources[0].kind, 'triple_triad');
   assert.equal(card.sources[0].entries.length, 4);
   assert.equal(card.sources[0].entries[0].title, '地下灵殿塔姆·塔拉墓园');
-  assert.deepEqual(card.sources[0].entries[0].unlockQuest, { id: '65781', name: '挑战地下灵殿' });
+  assert.deepEqual(card.sources[0].entries[0].unlockQuest, { id: '65781', name: '挑战地下灵殿', questIcon: 'side' });
   assert.equal(card.sources[0].entries[1].npc.name, '对战 NPC');
   assert.equal(card.sources[0].entries[1].npc.place, '格里达尼亚新街');
   assert.deepEqual(card.sources[0].entries[1].tags, ['对战费 30 金碟币']);

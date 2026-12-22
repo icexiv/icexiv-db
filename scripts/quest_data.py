@@ -8,6 +8,11 @@ import json
 import math
 import sqlite3
 
+if __package__:
+    from .quest_icons import resolve_quest_icon
+else:
+    from quest_icons import resolve_quest_icon
+
 SECTION_ORDER = {
     "main": 0, "chronicle": 1, "side": 2, "job": 3,
     "beast": 4, "season": 5, "other": 6, "unknown": 7,
@@ -708,13 +713,15 @@ def build_quest_atlas(
 
     all_nodes: list[dict] = []
     for row in rows:
-        # Support both 14-column legacy tuple and extended (16-column) tuple with prev_join + event_icon.
+        # Support 14-column legacy tuple, 16-column tuple (+ prev_join, event_icon),
+        # and 17-column tuple (+ repeatable).
         (
             quest_id, name, section, category, genre, level, expansion, place, sort,
             series_slug, series_index, prev_json, next_json, lock_json,
         ) = row[:14]
         prev_join = int(row[14]) if len(row) > 14 and row[14] is not None else 1
         event_icon = int(row[15]) if len(row) > 15 and row[15] is not None else 0
+        repeatable = int(row[16]) if len(row) > 16 and row[16] is not None else 0
         section = section if section in SECTION_ORDER else "unknown"
         is_series = bool(series_slug and series_slug != "c0")
         raw_prev = [int(v) for v in json.loads(prev_json) if int(v) != int(quest_id)]
@@ -733,6 +740,8 @@ def build_quest_atlas(
             "place": int(place),
             "sort": int(sort),
             "event_icon": event_icon,
+            "repeatable": repeatable,
+            "quest_icon": resolve_quest_icon(event_icon, repeatable),
             "prev_join": prev_join if prev_join in (1, 2) else 1,
             "series_slug": str(series_slug),
             "series_index": int(series_index) if is_series else 0,
@@ -1276,6 +1285,7 @@ def build_quest_atlas(
             n["struct_out"],
             len(solo_by_quest.get(n["id"], ())),
             _solo_label_for(n),
+            n["quest_icon"],
         ]
         for n in ordered_nodes
     ]
@@ -1541,9 +1551,13 @@ def build_quest_atlas(
 
 
 def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], emit_json, digest: str) -> str:
+    quest_cols = {row[1] for row in conn.execute("PRAGMA table_info(quests)").fetchall()}
+    repeatable_expr = "repeatable" if "repeatable" in quest_cols else "0"
+    event_icon_expr = "event_icon" if "event_icon" in quest_cols else "0"
     rows = conn.execute(
-        """
-        SELECT id, name, section, category, genre, level, expansion, place, sort, event_icon, rewards_json
+        f"""
+        SELECT id, name, section, category, genre, level, expansion, place, sort,
+               {event_icon_expr}, {repeatable_expr}, rewards_json
         FROM quests
         ORDER BY id
         """
@@ -1583,15 +1597,17 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
             )
         }
 
-    for qid, name, section, category, genre, level, expansion, place, sort, event_icon, rewards_json in rows:
+    for qid, name, section, category, genre, level, expansion, place, sort, event_icon, repeatable, rewards_json in rows:
         rewards = json.loads(rewards_json)
         item_reward_count = reward_counts.get(qid, 0) if has_item_relations else len(rewards.get("items", []))
+        quest_icon = resolve_quest_icon(event_icon, repeatable)
         index_rows.append([
             qid, name, section, category, genre, level, expansion,
             place, sort, event_icon,
             rewards.get("gil") or 0,
             rewards.get("exp") or 0,
             item_reward_count,
+            quest_icon,
         ])
         section_counts[section] = section_counts.get(section, 0) + 1
         cat_key = str(category)
@@ -1623,7 +1639,7 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         "count": len(rows),
     }
 
-    payload = (b"quest-facets-graph-v13\0" + digest.encode() + json.dumps(filters, ensure_ascii=False, sort_keys=True).encode())
+    payload = (b"quest-facets-graph-v14\0" + digest.encode() + json.dumps(filters, ensure_ascii=False, sort_keys=True).encode())
     asset_path = "generated/quests-" + hashlib.sha256(payload).hexdigest()[:16]
     assets = root / "static" / asset_path
     emit_json(assets / "index.json", index_rows)
@@ -1660,9 +1676,7 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         """
     ).fetchall() if has_quest_battles else None
 
-    quest_cols = {row[1] for row in conn.execute("PRAGMA table_info(quests)").fetchall()}
     prev_join_expr = "prev_join" if "prev_join" in quest_cols else "1"
-    event_icon_expr = "event_icon" if "event_icon" in quest_cols else "0"
     prev_json_expr = "prev_json" if "prev_json" in quest_cols else "'[]'"
     next_json_expr = "next_json" if "next_json" in quest_cols else "'[]'"
     lock_json_expr = "lock_json" if "lock_json" in quest_cols else "'[]'"
@@ -1670,7 +1684,7 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         f"""
         SELECT id, name, section, category, genre, level, expansion, place, sort,
                series_slug, series_index, {prev_json_expr}, {next_json_expr}, {lock_json_expr},
-               {prev_join_expr}, {event_icon_expr}
+               {prev_join_expr}, {event_icon_expr}, {repeatable_expr}
         FROM quests
         ORDER BY id
         """

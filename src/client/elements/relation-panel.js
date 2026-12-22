@@ -1,5 +1,6 @@
 import * as mods from '../item-list.js';
 import {iconUrl} from '../assets.js';
+import {createQuestChip, createQuestRow} from '../quest-ui.js';
 import {siteRoot} from '../site.js';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -35,7 +36,6 @@ export default class GameRelationPanel extends HTMLElement {
     const pageCache = new Map([[1, [...list.children]]]);
     const assetRoot = siteRoot();
     const itemHref = itemId => new URL(`items/${itemId}.html`, assetRoot).href;
-    const questHref = questId => new URL(`quests/index.html?quest=${questId}`, assetRoot).href;
     const npcHref = npcId => new URL(`npcs/${npcId}.html`, assetRoot).href;
 
     const makeIcon = (src, size = 32, cls = 'item-icon') => {
@@ -66,9 +66,14 @@ export default class GameRelationPanel extends HTMLElement {
 
     const renderReqTag = req => {
       if (req.questId) {
-        const a = mods.element('a', req.label, 'relation-tag relation-tag-link');
-        a.href = questHref(req.questId);
-        return a;
+        return createQuestChip({
+          questId: req.questId,
+          questName: req.questName || String(req.label || '').replace(/^前置任务：/, ''),
+          questIcon: req.questIcon || 'side',
+          prefix: '前置任务：',
+          variant: 'tag',
+          assetRoot,
+        });
       }
       return mods.element('span', req.label, 'relation-tag');
     };
@@ -126,9 +131,14 @@ export default class GameRelationPanel extends HTMLElement {
           }
         }
         if (npc.unlockQuest) {
-          const a = mods.element('a', `解锁：${npc.unlockQuest.name}`, 'relation-tag relation-tag-link');
-          a.href = questHref(npc.unlockQuest.id);
-          meta.append(a);
+          meta.append(createQuestChip({
+            questId: npc.unlockQuest.id,
+            questName: npc.unlockQuest.name,
+            questIcon: npc.unlockQuest.questIcon || 'side',
+            prefix: '解锁：',
+            variant: 'tag',
+            assetRoot,
+          }));
         }
         li.append(meta);
       }
@@ -297,26 +307,7 @@ export default class GameRelationPanel extends HTMLElement {
       return box;
     };
 
-    const renderQuestRow = entry => {
-      const li = mods.element('li', null, 'relation-row relation-row-linkable');
-      li.append(
-        mods.element('span', entry.sectionShort ?? '', 'relation-mark'),
-        mods.element('span', `Lv.${entry.level ?? ''}`, 'relation-level'),
-      );
-      const main = mods.element('div', null, 'relation-main');
-      const link = mods.element('a', entry.questName ?? '', 'relation-row-link');
-      link.href = questHref(entry.questId);
-      main.append(link, mods.element('span', entry.genreName ?? '', 'relation-sub'));
-
-      const meta = mods.element('div', null, 'relation-meta');
-      meta.append(mods.element('span', entry.roleLabel ?? '', 'relation-badge'));
-      if (entry.qtyLabel) meta.append(mods.element('span', entry.qtyLabel, 'relation-qty'));
-      for (const tag of entry.tags ?? []) {
-        meta.append(mods.element('span', tag, 'relation-tag'));
-      }
-      li.append(main, meta);
-      return li;
-    };
+    const renderQuestRow = entry => createQuestRow(entry, { assetRoot });
 
     const renderGenericRow = entry => {
       const li = mods.element('li', null, entry.href ? 'relation-row relation-row-linkable' : 'relation-row');
@@ -389,9 +380,14 @@ export default class GameRelationPanel extends HTMLElement {
         meta.append(mods.element('span', tag, 'relation-tag'));
       }
       if (entry.unlockQuest) {
-        const qLink = mods.element('a', `解锁：${entry.unlockQuest.name}`, 'relation-tag relation-tag-link');
-        qLink.href = questHref(entry.unlockQuest.id);
-        meta.append(qLink);
+        meta.append(createQuestChip({
+          questId: entry.unlockQuest.id,
+          questName: entry.unlockQuest.name,
+          questIcon: entry.unlockQuest.questIcon || 'side',
+          prefix: '解锁：',
+          variant: 'tag',
+          assetRoot,
+        }));
       }
       li.append(main, meta);
       return li;

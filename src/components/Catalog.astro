@@ -1,5 +1,6 @@
 ---
 import Site from '../layouts/Site.astro';
+import QuestIcon from './QuestIcon.astro';
 import { catalogPage, items, quests } from '../lib/data';
 import { catalogUrl, detailUrl, siteRoot, siteUrl, type Section } from '../lib/urls';
 import { iconUrl } from '../lib/media';
@@ -75,8 +76,8 @@ const bootCards = Array.from({ length: 35 });
       <p id={`${prefix}-status`}>每页 {info.pageSize} {isItem ? '件' : '个任务'} · {data.label}</p>
       <div class="table-scroll"><table>
         <thead><tr>{(isItem ? ['编号', '物品名称', '类型'] : ['编号', '任务名称', '类型', '等级', '地点']).map(label => <th scope="col">{label}</th>)}</tr></thead>
-        <tbody>{data.items.map(([id, name, kind, fourth, place]) =>
-          <tr><td>{id}</td><td>{isItem && <img class="item-icon" src={iconUrl(fourth)} alt=""/>} <a href={detailUrl(section, id)}>{name}</a></td><td>{kind}</td>
+        <tbody>{data.items.map(([id, name, kind, fourth, place, questIcon]) =>
+          <tr><td>{id}</td><td>{isItem ? <img class="item-icon" src={iconUrl(fourth)} alt=""/> : <QuestIcon questIcon={questIcon ?? 'side'} size={18} class="quest-table-icon"/>} <a href={detailUrl(section, id)}>{name}</a></td><td>{kind}</td>
             {!isItem && <><td>{fourth}</td><td>{place}</td></>}</tr>
         )}</tbody>
       </table></div>

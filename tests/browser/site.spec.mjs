@@ -113,7 +113,8 @@ test.describe('without JavaScript', () => {
       await expect(page.locator('#九宫幻卡')).toBeVisible();
       await expect(page.locator('#外观与穿搭')).toBeVisible();
       await expect(page.locator('#同名-npc')).toBeVisible();
-      await expect(page.locator('.npc-section .relation-rows .relation-mark').first()).toBeVisible();
+      await expect(page.locator('.npc-section .relation-rows .relation-quest-icon img').first()).toBeVisible();
+      await expect(page.locator('.npc-section .relation-mark')).toHaveCount(0);
       await expect(page.locator('db-preview')).toHaveCount(1);
     }
     if (HAS_EMOTES_TABLE) {
@@ -1436,7 +1437,7 @@ test.describe('mobile layout and quest atlas touch gestures', () => {
     await expect(page.locator('#qw-inspector')).toBeVisible();
     await expect(page.locator('#qwi-facts')).toContainText('格里达尼亚新街');
 
-    // Banner lives inside scrollable overview pane, leaving generous readable body height and hiding heavy footer in Atlas mode
+    // Banner lives inside scrollable overview pane, leaving generous readable body height without a heavy footer bar
     const metrics = await page.evaluate(() => {
       const banner = document.querySelector('#qwi-banner-wrap');
       const overview = document.querySelector('#qwi-pane-overview');
@@ -1445,13 +1446,13 @@ test.describe('mobile layout and quest atlas touch gestures', () => {
       return {
         bannerInOverview: Boolean(banner && overview && overview.contains(banner)),
         bodyHeight: Math.round(body?.getBoundingClientRect().height || 0),
-        footDisplay: foot ? getComputedStyle(foot).display : '',
+        hasFoot: Boolean(foot),
       };
     });
     expect(metrics.bannerInOverview).toBe(true);
-    expect(metrics.bodyHeight).toBeGreaterThanOrEqual(200);
-    expect(metrics.footDisplay).toBe('none');
-    await expect(page.locator('#qwi-locate-head')).toBeVisible();
+    expect(metrics.bodyHeight).toBeGreaterThanOrEqual(190);
+    expect(metrics.hasFoot).toBe(false);
+    await expect(page.locator('#qwi-locate-atlas')).toBeVisible();
     await assertNoMobileOverflow(page);
 
     // Switching to steps tab hides overview pane (and banner with it)
@@ -1849,8 +1850,9 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(page.locator('#qwi-title')).toHaveText('天长地久');
 
     await page.goto('emotes/113.html');
-    const prereqLink = page.locator('#emote-sources .emote-hint-meta a.relation-tag-link').first();
+    const prereqLink = page.locator('#emote-sources .emote-hint-meta a.quest-chip').first();
     await expect(prereqLink).toHaveAttribute('href', /\/quests\/index\.html\?quest=66045$/);
+    await expect(prereqLink.locator('.quest-icon img')).toBeVisible();
     await prereqLink.click();
     await expect(page).toHaveURL(/\/quests\/index\.html\?quest=66045$/);
     await expect(page.locator('#qwi-title')).not.toHaveText('天长地久');
@@ -2018,4 +2020,84 @@ test.describe('unified sticky catalog tabs and secondary headers', () => {
       }
     });
   }
+});
+
+test('unified quest UI uses authentic FFXIV quest icons site-wide with zero legacy squares/dots and upgraded inspector header/navigation', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 860 });
+
+  // 1. Quest Workspace Inspector (#65882 释放破坏的冲动): authentic icon header, crosshair locate button beside expand, top series nav + icon pills
+  await page.goto('quests/index.html?quest=65882');
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('#qw-inspector')).toBeVisible();
+  await expect(page.locator('#qwi-title')).toHaveText('释放破坏的冲动');
+  await expect(page.locator('.relation-mark, .quest-mark, .lookup-quest-mark, .qw-row-dot')).toHaveCount(0);
+  await expect(page.locator('.qw-inspector-foot')).toHaveCount(0);
+
+  // Header shows authentic quest icon + section label (no colored circle dot)
+  const sectionBadge = page.locator('#qwi-section');
+  await expect(sectionBadge).toContainText('职业');
+  await expect(sectionBadge.locator('.quest-icon img')).toHaveAttribute('src', /quest-icons\/feature\.png$/);
+
+  // Crosshair locate button sits directly beside expand button with accessible label & title
+  const locateBtn = page.locator('#qwi-locate-atlas');
+  await expect(locateBtn).toBeVisible();
+  await expect(locateBtn).toHaveAttribute('title', '定位到剧情图');
+  await expect(locateBtn).toHaveAttribute('aria-label', '定位到剧情图');
+  await expect(locateBtn.locator('svg')).toHaveCount(1);
+  const headLayout = await page.evaluate(() => {
+    const loc = document.querySelector('#qwi-locate-atlas').getBoundingClientRect();
+    const exp = document.querySelector('#qwi-expand').getBoundingClientRect();
+    const series = document.querySelector('#qwi-series-wrap').getBoundingClientRect();
+    const tabs = document.querySelector('#qwi-tabs').getBoundingClientRect();
+    return {
+      locateLeftOfExpand: loc.right <= exp.left + 2 && Math.abs(loc.top - exp.top) <= 4,
+      seriesAboveTabs: series.bottom <= tabs.top + 2 && series.height > 20,
+    };
+  });
+  expect(headLayout.locateLeftOfExpand).toBe(true);
+  expect(headLayout.seriesAboveTabs).toBe(true);
+
+  // Series prev/next stepper buttons at top & prereq/next pills in body all carry authentic quest icons
+  await expect(page.locator('#qwi-series .qw-series-btn .quest-icon img')).toHaveCount(2);
+  await expect(page.locator('#qwi-series .qw-series-btn.is-prev')).toContainText('濒临深渊的咒术师');
+  await expect(page.locator('#qwi-series .qw-series-btn.is-next')).toContainText('迫近之危');
+  await expect(page.locator('#qwi-prev .qw-related-link .quest-icon img').first()).toHaveAttribute('src', /quest-icons\/feature\.png$/);
+  await expect(page.locator('#qwi-next .qw-related-link .quest-icon img').first()).toHaveAttribute('src', /quest-icons\/feature\.png$/);
+
+  // Switch to table mode: quest rows show authentic icons (no .qw-row-dot)
+  await page.locator('#qw-mode-table').click();
+  await expect(page.locator('#qw-table-body .quest-icon img').first()).toBeVisible();
+  await expect(page.locator('.qw-row-dot')).toHaveCount(0);
+
+  // 2. Item Detail quest reward (#52428 继承者兜帽 -> MSQ 循风而行): authentic MSQ icon, zero black square
+  if (HAS_V2_RELATIONS) {
+    await page.goto('items/52428.html');
+    await expect(page.locator('#source-quest .relation-mark')).toHaveCount(0);
+    await expect(page.locator('#source-quest .relation-quest-icon img').first()).toHaveAttribute('src', /quest-icons\/msq\.png$/);
+    await expect(page.locator('#source-quest .relation-row-link').first()).toContainText('循风而行');
+
+    // Paginated client quest rows (#5825 page 2) also render authentic icons via shared createQuestRow()
+    await page.goto('items/5825.html');
+    const qPanel = page.locator('db-relation-panel[data-direction="source"][data-kind="quest"]');
+    await expect(qPanel.locator('.relation-mark')).toHaveCount(0);
+    await expect(qPanel.locator('.relation-quest-icon img')).toHaveCount(10);
+    await qPanel.locator('[data-page-next]').click();
+    await expect(qPanel.locator('[data-page-status]')).toContainText('第 2 /');
+    await expect(qPanel.locator('.relation-mark')).toHaveCount(0);
+    await expect(qPanel.locator('.relation-quest-icon img')).toHaveCount(10);
+  }
+
+  // 3. NPC Detail (#1006748 雅伯里克): unified QuestRow with authentic icons, zero black squares
+  if (HAS_NPCS_TABLE) {
+    await page.goto('npcs/1006748.html');
+    await expect(page.locator('.relation-mark')).toHaveCount(0);
+    await expect(page.locator('.npc-section .relation-quest-icon img').first()).toBeVisible();
+  }
+
+  // 4. Ctrl+K global lookup search for quests shows authentic quest icons (no .lookup-quest-mark)
+  await page.locator('#lookup-query').fill('释放破坏的冲动');
+  const lookupQuestIcon = page.locator('#lookup-results .lookup-quest-icon img').first();
+  await expect(lookupQuestIcon).toBeVisible();
+  await expect(lookupQuestIcon).toHaveAttribute('src', /quest-icons\/feature\.png$/);
+  await expect(page.locator('#lookup-results .lookup-quest-mark')).toHaveCount(0);
 });

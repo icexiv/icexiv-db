@@ -2,6 +2,8 @@
 // Vertical expansion bands x horizontal series columns, with chronological
 // horizontal MSQ series lanes, smooth metro fork-join rails, and floating HUD.
 import { attachAtlasGestures } from './atlas-gestures.js';
+import { createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
+import { siteRoot } from './site.js';
 
 const root = document.querySelector('#quest-atlas');
 if (root) start();
@@ -33,6 +35,7 @@ function start() {
   const coordinateLabel = document.querySelector('#atlas-coordinates');
   const liveRegion = document.querySelector('#atlas-live');
   if (!canvas || !mini) return;
+  const assetRoot = siteRoot();
 
   const ctx = canvas.getContext('2d');
   const miniCtx = mini.getContext('2d');
@@ -134,6 +137,7 @@ function start() {
         x: row[11], y: row[12],
         prevJoin: row[13] ?? 1,
         eventIcon: row[14] ?? 0,
+        questIcon: row[19] || resolveQuestIcon(row[14], 0),
         structIn: row[15] ?? 0,
         structOut: row[16] ?? 0,
         category: lookups.categories.get(String(row[3])) || '未分类',
@@ -1187,8 +1191,12 @@ function start() {
   function renderInspector(node) {
     inspector.hidden = false;
     const section = document.querySelector('#inspector-section');
-    section.textContent = node.section.name;
-    section.style.setProperty('--inspector-color', node.section.color);
+    setQuestSectionBadge(section, {
+      questIcon: node.questIcon,
+      label: node.section.name,
+      color: node.section.color,
+      assetRoot,
+    });
     document.querySelector('#inspector-title').textContent = node.name;
     document.querySelector('#inspector-meta').textContent = `#${node.id} · Lv. ${node.level} · ${node.expansion}`;
 
@@ -1224,16 +1232,46 @@ function start() {
       const stepper = el('div', null, 'atlas-series-stepper');
       const primaryPrev = node.structPrev[0]?.node || null;
       const primaryNext = node.structNext[0]?.node || null;
-      const previous = el('button', primaryPrev ? `← ${primaryPrev.name}` : '已到脉络起点');
-      previous.type = 'button';
-      previous.disabled = !primaryPrev;
-      previous.title = primaryPrev?.name || '已到脉络起点';
-      previous.addEventListener('click', () => selectNode(primaryPrev, true));
-      const next = el('button', primaryNext ? `${primaryNext.name} →` : '已到脉络终点');
-      next.type = 'button';
-      next.disabled = !primaryNext;
-      next.title = primaryNext?.name || '已到脉络终点';
-      next.addEventListener('click', () => selectNode(primaryNext, true));
+      const previous = primaryPrev
+        ? createQuestChip({
+            questId: primaryPrev.id,
+            questName: primaryPrev.name,
+            questIcon: primaryPrev.questIcon,
+            lead: '←',
+            variant: 'pill',
+            asButton: true,
+            title: primaryPrev.name,
+            onClick: () => selectNode(primaryPrev, true),
+            assetRoot,
+          })
+        : createQuestChip({
+            questName: '已到脉络起点',
+            variant: 'pill',
+            asButton: true,
+            disabled: true,
+            title: '已到脉络起点',
+            assetRoot,
+          });
+      const next = primaryNext
+        ? createQuestChip({
+            questId: primaryNext.id,
+            questName: primaryNext.name,
+            questIcon: primaryNext.questIcon,
+            suffix: '→',
+            variant: 'pill',
+            asButton: true,
+            title: primaryNext.name,
+            onClick: () => selectNode(primaryNext, true),
+            assetRoot,
+          })
+        : createQuestChip({
+            questName: '已到脉络终点',
+            variant: 'pill',
+            asButton: true,
+            disabled: true,
+            title: '已到脉络终点',
+            assetRoot,
+          });
       stepper.append(previous, next);
       series.append(head, stepper);
     } else {
@@ -1245,14 +1283,24 @@ function start() {
     const renderLinks = (container, list) => {
       container.replaceChildren();
       for (const { node: linked, kind } of list.slice(0, 8)) {
-        const button = el('button', null, 'atlas-related-link');
-        button.type = 'button';
-        button.append(document.createTextNode(linked.name));
-        if (kind === EDGE_OR) button.append(el('span', 'OR', 'atlas-related-tag'));
-        else if (kind === EDGE_RELAY) button.append(el('span', '衔接', 'atlas-related-tag'));
-        else if (kind === EDGE_CROSS) button.append(el('span', '跨系列', 'atlas-related-tag'));
-        button.addEventListener('click', () => selectNode(linked, true));
-        container.append(button);
+        const tag = kind === EDGE_OR
+          ? 'OR'
+          : kind === EDGE_RELAY
+            ? '衔接'
+            : kind === EDGE_CROSS
+              ? '跨系列'
+              : '';
+        container.append(createQuestChip({
+          questId: linked.id,
+          questName: linked.name,
+          questIcon: linked.questIcon,
+          tag,
+          variant: 'pill',
+          asButton: true,
+          className: 'atlas-related-link',
+          onClick: () => selectNode(linked, true),
+          assetRoot,
+        }));
       }
       if (list.length > 8) container.append(el('span', `还有 ${list.length - 8} 个`, 'atlas-related-more'));
       if (!list.length) container.append(el('span', '无', 'atlas-related-empty'));
@@ -1301,10 +1349,11 @@ function start() {
       const button = el('button', null, 'atlas-search-result');
       button.type = 'button';
       button.setAttribute('role', 'option');
+      const icon = createQuestIcon(node.questIcon, { size: 18, showTitle: false, assetRoot });
       const text = el('span', null, 'atlas-search-result-text');
       text.append(el('strong', node.name), el('small', `#${node.id} · ${node.section.name} · ${node.group.name}`));
       const level = el('span', `Lv.${node.level}`, 'atlas-search-result-level');
-      button.append(text, level);
+      button.append(icon, text, level);
       button.addEventListener('click', () => {
         search.value = '';
         query = '';

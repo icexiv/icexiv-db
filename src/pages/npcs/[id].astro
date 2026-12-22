@@ -5,6 +5,7 @@ import ItemCard from '../../components/ItemCard.astro';
 import ItemInline from '../../components/ItemInline.astro';
 import MapCoordButton from '../../components/MapCoordButton.astro';
 import NotFound from '../../components/NotFound.astro';
+import QuestChip from '../../components/QuestChip.astro';
 import QuestRow from '../../components/QuestRow.astro';
 import SectionAnchor from '../../components/SectionAnchor.astro';
 import { npcDetail } from '../../lib/data';
@@ -120,9 +121,13 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                 <div class="npc-shop-body">
                   {shop.unlockQuest && (
                     <div class="npc-shop-unlock">
-                      <a href={detailUrl('quests', shop.unlockQuest.id)} class="relation-tag relation-tag-link">
-                        解锁：{shop.unlockQuest.name}
-                      </a>
+                      <QuestChip
+                        questId={shop.unlockQuest.id}
+                        questName={shop.unlockQuest.name}
+                        questIcon={shop.unlockQuest.questIcon}
+                        prefix="解锁："
+                        variant="tag"
+                      />
                     </div>
                   )}
                   <div class="table-scroll">
@@ -175,7 +180,13 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                               {trade.requirements.length > 0 ? (
                                 <div class="relation-meta npc-trade-reqs">
                                   {trade.requirements.map(req => req.questId ? (
-                                    <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                                    <QuestChip
+                                      questId={req.questId}
+                                      questName={req.questName ?? req.label.replace(/^前置：/, '')}
+                                      questIcon={req.questIcon ?? 'side'}
+                                      prefix="前置："
+                                      variant="tag"
+                                    />
                                   ) : (
                                     <span class="relation-tag">{req.label}</span>
                                   ))}
@@ -209,7 +220,7 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                     questId={q.id}
                     questName={q.name}
                     level={q.level}
-                    sectionShort={q.sectionShort}
+                    questIcon={q.questIcon}
                     genreName={q.genreName}
                     roleLabel="发布"
                   />
@@ -229,7 +240,7 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                     questId={q.id}
                     questName={q.name}
                     level={q.level}
-                    sectionShort={q.sectionShort}
+                    questIcon={q.questIcon}
                     genreName={q.genreName}
                     roleLabel="交付"
                   />
@@ -254,7 +265,13 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
           {npc.tripleTriad.quests.length > 0 && (
             <div class="npc-inline-tags">
               {npc.tripleTriad.quests.map(q => (
-                <a href={detailUrl('quests', q.id)} class="relation-tag relation-tag-link">前置：{q.name}</a>
+                <QuestChip
+                  questId={q.id}
+                  questName={q.name}
+                  questIcon={q.questIcon}
+                  prefix="前置："
+                  variant="tag"
+                />
               ))}
             </div>
           )}
@@ -298,9 +315,13 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
           ]}/>
           {npc.satisfaction.quest && (
             <div class="npc-inline-tags">
-              <a href={detailUrl('quests', npc.satisfaction.quest.id)} class="relation-tag relation-tag-link">
-                解锁：{npc.satisfaction.quest.name}
-              </a>
+              <QuestChip
+                questId={npc.satisfaction.quest.id}
+                questName={npc.satisfaction.quest.name}
+                questIcon={npc.satisfaction.quest.questIcon}
+                prefix="解锁："
+                variant="tag"
+              />
             </div>
           )}
         </section>

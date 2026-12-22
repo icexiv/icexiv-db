@@ -1,5 +1,6 @@
 // Site-wide unified lookup (Ctrl+K): searches Items, Quests, Duties, NPCs, and Emotes from any page.
 import {iconUrl} from './assets.js';
+import {createQuestIcon, questDetailHref, resolveQuestIcon} from './quest-ui.js';
 
 const form = document.querySelector('#item-lookup');
 if (form) {
@@ -137,6 +138,7 @@ if (form) {
           name,
           rank,
           level: row[5],
+          questIcon: row[13] || resolveQuestIcon(row[9], 0),
           kind: data.questCategories[String(row[3])]?.[0] || '未分类',
         });
       }
@@ -278,14 +280,13 @@ if (form) {
           priority: preferQuest ? 0 : 3,
           render(entry) {
             const link = document.createElement('a');
-            link.href = new URL(`quests/index.html?quest=${entry.id}`, assets).href;
-            const mark = document.createElement('span');
-            mark.className = 'lookup-quest-mark';
+            link.href = questDetailHref(entry.id, assets);
+            const icon = createQuestIcon(entry.questIcon, { size: 22, className: 'lookup-quest-icon', showTitle: false, assetRoot: assets });
             const label = document.createElement('span');
             label.textContent = entry.name;
             const meta = document.createElement('small');
             meta.textContent = `${entry.kind} · Lv.${entry.level}`;
-            link.append(mark, label, meta);
+            link.append(icon, label, meta);
             return link;
           },
         },

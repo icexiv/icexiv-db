@@ -268,7 +268,7 @@ button:hover:not(:disabled),select:hover,input:hover {border-color:var(--accent)
 #lookup-results img {width:26px;height:26px;flex:none}
 #lookup-results small {margin-left:auto;color:var(--dim);white-space:nowrap;font-size:.74rem}
 .lookup-duty-mark {flex:none;width:9px;height:9px;margin:0 8px;border-radius:2px;background:var(--duty-color,#2563eb);transform:rotate(45deg)}
-.lookup-quest-mark {flex:none;width:8px;height:8px;margin:0 8px;border-radius:50%;background:var(--accent);opacity:.65}
+.lookup-quest-icon {flex:none;margin:0 2px}
 .lookup-npc-mark {flex:none;width:8px;height:8px;margin:0 8px;border-radius:2px;background:#0f766e;opacity:.75}
 .lookup-footer {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;padding-top:6px;border-top:1px solid var(--line)}
 .lookup-footer a {flex:1;justify-content:center;color:var(--accent);font-size:.78rem;font-weight:500;min-height:30px}
@@ -594,9 +594,40 @@ td .item-icon {margin-right:8px}
 .relation-row-linkable:hover:not(:has(:is(a:not(.relation-row-link),button):hover)) {background:color-mix(in srgb,var(--selected) 85%,var(--paper))}
 .relation-row-linkable:hover:not(:has(:is(a:not(.relation-row-link),button):hover)) .relation-row-link {color:var(--accent);text-decoration-color:var(--ink)}
 .relation-rows:has(> .relation-row-linkable:only-child:hover:not(:has(:is(a:not(.relation-row-link),button):hover))) {border-color:color-mix(in srgb,var(--line) 45%,var(--accent))}
-.relation-mark {display:grid;place-items:center;flex:none;width:1.45rem;height:1.45rem;border-radius:4px;background:var(--accent);color:var(--paper);font-size:.7rem;font-weight:600}
-.relation-quest-icon {display:inline-grid;place-items:center;flex:none;width:1.45rem;height:1.45rem}
-.relation-quest-icon img {display:block;width:22px;height:22px;object-fit:contain}
+/* Canonical site-wide FFXIV Quest primitives: QuestIcon, QuestRow, QuestChip */
+.quest-icon {display:inline-grid;place-items:center;flex:none;width:var(--quest-icon-size,22px);height:var(--quest-icon-size,22px);line-height:0}
+.quest-icon img {display:block;width:100%;height:100%;object-fit:contain}
+.relation-quest-icon {width:1.45rem;height:1.45rem}
+.relation-quest-icon img {width:22px;height:22px}
+.quest-row-step {flex:none;min-width:1.75rem;color:var(--dim);font:500 .74rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;text-align:right}
+.quest-chip {
+  display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;
+  color:var(--ink);text-decoration:none;font:inherit;
+  transition:background-color 120ms,border-color 120ms,color 120ms;
+}
+.quest-chip:hover {text-decoration:none}
+.quest-chip .quest-icon {flex:none}
+.quest-chip-prefix {color:var(--dim);flex:none;white-space:nowrap}
+.quest-chip-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.quest-chip-lead,.quest-chip-suffix {flex:none;color:var(--dim);line-height:1}
+.quest-chip-meta {flex:none;margin-left:2px;padding:0 4px;border-radius:3px;background:var(--selected);color:var(--dim);font-size:.64rem;font-weight:550;line-height:1.4;vertical-align:middle}
+.quest-chip-tag {
+  padding:2px 7px 2px 5px;border:1px solid var(--line);border-radius:5px;
+  background:var(--rail);color:var(--ink);font-size:.74rem;line-height:1.35;
+}
+.quest-chip-tag:hover:not(:disabled) {
+  border-color:color-mix(in srgb,var(--line) 45%,var(--accent));background:var(--selected);color:var(--ink);
+}
+.quest-chip-tag:hover:not(:disabled) .quest-chip-name {
+  text-decoration:underline;text-underline-offset:2px;
+}
+.quest-chip-pill {
+  padding:5px 8px;border:1px solid var(--line);border-radius:6px;
+  background:var(--paper);color:var(--ink);font-size:.73rem;line-height:1.35;text-align:left;cursor:pointer;
+}
+.quest-chip-pill:hover:not(:disabled) {border-color:var(--accent);background:var(--selected)}
+.quest-chip-pill:disabled {opacity:.45;cursor:default}
+.quest-chip-pill .quest-chip-meta {margin-left:auto;background:var(--rail);border:1px solid var(--line);font-size:.62rem;padding:0 4px}
 .relation-level {flex:none;min-width:2.6rem;text-align:center;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--dim);font-size:.72rem;font-variant-numeric:tabular-nums}
 .relation-main {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;flex:1 1 12rem;min-width:0}
 .relation-main a {font-weight:550;color:var(--ink);text-decoration:underline;text-decoration-color:#bbb;text-underline-offset:3px}

@@ -2,6 +2,7 @@
 
 import type { ItemRef } from './item-relations';
 import type { MapPinCoord } from './data';
+import { resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
 import type { SqliteDatabase } from './sqlite';
 
 export interface NpcShopTradeItem {
@@ -16,6 +17,8 @@ export interface NpcShopTradeItem {
 export interface NpcShopRequirement {
   label: string;
   questId?: string;
+  questName?: string;
+  questIcon?: QuestIconKey;
 }
 
 export interface NpcShopTrade {
@@ -32,7 +35,7 @@ export interface NpcShopGroup {
   kindLabel: string;
   name: string;
   tabName: string;
-  unlockQuest?: { id: string; name: string };
+  unlockQuest?: QuestRef;
   trades: NpcShopTrade[];
 }
 
@@ -41,6 +44,7 @@ export interface NpcQuestRef {
   name: string;
   level: number;
   sectionShort: string;
+  questIcon: QuestIconKey;
   genreName: string;
   category: string;
 }
@@ -99,7 +103,7 @@ export interface NpcTripleTriad {
   rules: string[];
   usesRegionalRules: boolean;
   timeWindow: string;
-  quests: { id: string; name: string }[];
+  quests: QuestRef[];
   fixedCards: [number, string][];
   variableCards: [number, string][];
   rewards: ItemRef[];
@@ -109,7 +113,7 @@ export interface NpcSatisfaction {
   id: number;
   level: number;
   deliveriesPerWeek: number;
-  quest?: { id: string; name: string };
+  quest?: QuestRef;
 }
 
 export interface NpcSameNameRef {
@@ -224,6 +228,12 @@ export function createNpcRegistry(opts: {
 }) {
   const { db, hasNpcs, hasShops, sectionShort, lookup, toItemRef } = opts;
 
+  const questCols = new Set(
+    db.prepare('PRAGMA table_info(quests)').all<{ name: string }>().map(col => col.name),
+  );
+  const questEventExpr = questCols.has('event_icon') ? 'event_icon' : '0 AS event_icon';
+  const questRepExpr = questCols.has('repeatable') ? 'repeatable' : '0 AS repeatable';
+
   const stmts = hasNpcs
     ? {
         npcById: db.prepare('SELECT * FROM npcs WHERE id = ?'),
@@ -250,18 +260,18 @@ export function createNpcRegistry(opts: {
           LIMIT 60
         `),
         issuedQuests: db.prepare(`
-          SELECT id, name, level, section, genre, category
+          SELECT id, name, level, section, genre, category, ${questEventExpr}, ${questRepExpr}
           FROM quests
           WHERE issuer = ?
           ORDER BY level, sort, id
         `),
         targetQuests: db.prepare(`
-          SELECT id, name, level, section, genre, category
+          SELECT id, name, level, section, genre, category, ${questEventExpr}, ${questRepExpr}
           FROM quests
           WHERE target = ? AND issuer != ?
           ORDER BY level, sort, id
         `),
-        questNameById: db.prepare('SELECT id, name FROM quests WHERE id = ?'),
+        questRefById: db.prepare(`SELECT id, name, ${questEventExpr}, ${questRepExpr} FROM quests WHERE id = ?`),
         itemRefById: db.prepare('SELECT id, name, icon, category, patch FROM items WHERE id = ?'),
         ...(hasShops
           ? {
@@ -336,10 +346,16 @@ export function createNpcRegistry(opts: {
     return ref ?? undefined;
   }
 
-  function resolveQuestName(qid: number): { id: string; name: string } | undefined {
+  function resolveQuestRef(qid: number): QuestRef | undefined {
     if (!stmts || qid <= 0) return undefined;
-    const row = stmts.questNameById.get<{ id: number; name: string }>(qid);
-    return row ? { id: String(row.id), name: row.name } : undefined;
+    const row = stmts.questRefById.get<{ id: number; name: string; event_icon: number; repeatable: number }>(qid);
+    return row
+      ? {
+          id: String(row.id),
+          name: row.name,
+          questIcon: resolveQuestIcon(row.event_icon, row.repeatable),
+        }
+      : undefined;
   }
 
   function npcPageRows(limit: number, offset: number): string[][] {
@@ -490,8 +506,8 @@ export function createNpcRegistry(opts: {
             requirements.push({ label: ach ? `成就「${ach}」` : `成就 #${reqRaw.achievement}` });
           }
           for (const qid of reqRaw?.quests ?? []) {
-            const q = resolveQuestName(qid);
-            if (q) requirements.push({ label: `前置：${q.name}`, questId: q.id });
+            const q = resolveQuestRef(qid);
+            if (q) requirements.push({ label: `前置：${q.name}`, questId: q.id, questName: q.name, questIcon: q.questIcon });
           }
           return { id: tr.id, kind: tr.kind, receives, costs, requirements };
         });
@@ -503,14 +519,17 @@ export function createNpcRegistry(opts: {
           kindLabel: SHOP_KIND_LABELS[sr.kind] ?? sr.kind,
           name: sr.name || sr.tab_name || (SHOP_KIND_LABELS[sr.kind] ?? `商店 #${sr.shop_id}`),
           tabName: sr.tab_name && sr.tab_name !== sr.name ? sr.tab_name : '',
-          unlockQuest: resolveQuestName(uqId),
+          unlockQuest: resolveQuestRef(uqId),
           trades,
         });
       }
     }
 
     // Quests
-    const mapQuest = (q: { id: number; name: string; level: number; section: string; genre: number; category: number }): NpcQuestRef => {
+    const mapQuest = (q: {
+      id: number; name: string; level: number; section: string; genre: number; category: number;
+      event_icon: number; repeatable: number;
+    }): NpcQuestRef => {
       const genre = lookup<{ name: string }>('quest_genres', q.genre);
       const category = lookup<{ name: string }>('quest_categories', q.category)?.name ?? '';
       return {
@@ -518,15 +537,16 @@ export function createNpcRegistry(opts: {
         name: q.name,
         level: Number(q.level),
         sectionShort: sectionShort[q.section] ?? '未',
+        questIcon: resolveQuestIcon(q.event_icon, q.repeatable),
         genreName: genre?.name ?? category,
         category,
       };
     };
     const issuedQuests = stmts.issuedQuests
-      .all<{ id: number; name: string; level: number; section: string; genre: number; category: number }>(id)
+      .all<{ id: number; name: string; level: number; section: string; genre: number; category: number; event_icon: number; repeatable: number }>(id)
       .map(mapQuest);
     const targetQuests = stmts.targetQuests
-      .all<{ id: number; name: string; level: number; section: string; genre: number; category: number }>(id, id)
+      .all<{ id: number; name: string; level: number; section: string; genre: number; category: number; event_icon: number; repeatable: number }>(id, id)
       .map(mapQuest);
 
     // Triple Triad
@@ -553,7 +573,7 @@ export function createNpcRegistry(opts: {
         rules: raw.rules ?? [],
         usesRegionalRules: Boolean(raw.usesRegionalRules),
         timeWindow,
-        quests: (raw.quests ?? []).map(resolveQuestName).filter((x): x is { id: string; name: string } => Boolean(x)),
+        quests: (raw.quests ?? []).map(resolveQuestRef).filter((x): x is QuestRef => Boolean(x)),
         fixedCards: raw.fixedCards ?? [],
         variableCards: raw.variableCards ?? [],
         rewards: (raw.rewards ?? []).map(iid => resolveItemRef(iid, itemCache)).filter((x): x is ItemRef => Boolean(x)),
@@ -573,7 +593,7 @@ export function createNpcRegistry(opts: {
         id: raw.id,
         level: raw.level,
         deliveriesPerWeek: raw.deliveriesPerWeek,
-        quest: resolveQuestName(raw.questRequired),
+        quest: resolveQuestRef(raw.questRequired),
       };
     }
 

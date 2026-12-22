@@ -35,6 +35,7 @@ export const GET: APIRoute = ({ params }) => {
     id: Number(q.id),
     name: q.name,
     level: Number(q.level),
+    questIcon: q.questIcon,
     genreName: q.genreName,
     categoryName: q.categoryName,
     expansion: q.expansion,
