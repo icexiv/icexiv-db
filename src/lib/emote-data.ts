@@ -1,6 +1,11 @@
 /** Read-only SQLite queries and formatting for Emote catalog and detail pages. */
 
-import type { ItemRef, RelationGroup } from './item-relations';
+import {
+  formatAchievementCategory,
+  formatTitleName,
+  type ItemRef,
+  type RelationGroup,
+} from './item-relations';
 import type { SqliteDatabase } from './sqlite';
 
 export interface EmoteRef {
@@ -42,6 +47,9 @@ export interface EmoteAchievementSource {
   id: string;
   name: string;
   description: string;
+  points: number;
+  categoryLabel: string;
+  titleName?: string;
   prereqQuest?: { id: string; name: string };
   hintText?: string;
 }
@@ -154,6 +162,7 @@ export function emoteFlagLabels(flags: number): string[] {
 export function createEmoteRegistry(opts: {
   db: SqliteDatabase;
   hasEmotes: boolean;
+  hasAchievements: boolean;
   sectionShort: Record<string, string>;
   lookup: <T>(kind: string, id: string | number) => T | undefined;
   toItemRef: (
@@ -165,7 +174,7 @@ export function createEmoteRegistry(opts: {
   ) => ItemRef;
   loadItemSources: (itemId: number) => RelationGroup[];
 }) {
-  const { db, hasEmotes, sectionShort, lookup, toItemRef, loadItemSources } = opts;
+  const { db, hasEmotes, hasAchievements, sectionShort, lookup, toItemRef, loadItemSources } = opts;
 
   const stmts = hasEmotes
     ? {
@@ -202,6 +211,9 @@ export function createEmoteRegistry(opts: {
           'SELECT id, name, level, section, genre, category FROM quests WHERE id = ?',
         ),
         questNameById: db.prepare('SELECT id, name FROM quests WHERE id = ?'),
+        achievementById: hasAchievements
+          ? db.prepare('SELECT id, name, description, points, category_id, kind_id, title_id FROM achievements WHERE id = ?')
+          : null,
       }
     : null;
 
@@ -423,14 +435,32 @@ export function createEmoteRegistry(opts: {
           });
         }
       } else if (s.kind === 'achievement') {
-        const achName = typeof meta?.name === 'string' && meta.name
-          ? meta.name
-          : (lookup<string>('achievements', targetId) ?? `成就 #${targetId}`);
-        const achDesc = typeof meta?.description === 'string' ? meta.description : '';
+        const achRow = stmts.achievementById?.get<{
+          id: number;
+          name: string;
+          description: string;
+          points: number;
+          category_id: number;
+          kind_id: number;
+          title_id: number;
+        }>(targetId);
+        const achName = achRow?.name
+          || (typeof meta?.name === 'string' && meta.name ? meta.name : '')
+          || (lookup<string>('achievements', targetId) ?? `成就 #${targetId}`);
+        const achDesc = achRow?.description
+          || (typeof meta?.description === 'string' ? meta.description : '');
+        const points = achRow ? Number(achRow.points || 0) : 0;
+        const categoryLabel = achRow
+          ? formatAchievementCategory(lookup, Number(achRow.category_id || 0), Number(achRow.kind_id || 0))
+          : '';
+        const titleName = achRow ? formatTitleName(lookup, Number(achRow.title_id || 0)) : undefined;
         achievements.push({
           id: String(targetId),
           name: achName,
           description: achDesc,
+          points,
+          categoryLabel,
+          ...(titleName ? { titleName } : {}),
           ...(prereqQuest ? { prereqQuest } : {}),
           ...(hintText ? { hintText } : {}),
         });

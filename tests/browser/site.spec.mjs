@@ -1535,8 +1535,8 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(page.locator('#emote-catalog-status')).toContainText('295');
     await expect(page.locator('.emote-card')).toHaveCount(295);
 
-    // Filter by category tab "表情"
-    await page.getByRole('button', { name: /表情 \(29\)/ }).click();
+    // Filter by category tab "表情" (pure label without parenthesized count, aligned with /items/, /quests/, /npcs/)
+    await page.getByRole('button', { name: '表情', exact: true }).click();
     await expect(page.locator('.emote-card')).toHaveCount(29);
     await expect(page).toHaveURL(/cat=3/);
 
@@ -1577,6 +1577,12 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(page.locator('h1')).toHaveText('演技教材·看书');
     await expect(page.locator('.item-unlocked-emotes a[href$="/emotes/207.html"]')).toBeVisible();
     await expect(page.locator('.item-unlocked-emotes a[href$="/emotes/296.html"]')).toBeVisible();
+
+    // Achievement-sourced emote (#158 深呼吸) reuses achievements table for points & category
+    await page.goto('emotes/158.html');
+    await expect(page.locator('#emote-sources .achievement-row')).toContainText('可靠的队长1');
+    await expect(page.locator('#emote-sources .achievement-row')).toContainText('成就点');
+    await expect(page.locator('#emote-sources .achievement-head .relation-sub').nth(1)).not.toBeEmpty();
   });
 
   test('mobile 390x844 has zero horizontal overflow on emote catalog and detail pages', async ({ page }) => {

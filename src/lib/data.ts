@@ -435,6 +435,7 @@ const relationRegistry = createRelationRegistry({
 const emoteRegistry = createEmoteRegistry({
   db,
   hasEmotes,
+  hasAchievements,
   sectionShort: SECTION_SHORT,
   lookup,
   toItemRef,

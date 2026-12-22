@@ -9,17 +9,7 @@ const rows = emoteCatalogRows();
 const indexUrl = emotes.assetPath ? siteUrl(`${emotes.assetPath}/index.json`) : '';
 const filtersUrl = emotes.assetPath ? siteUrl(`${emotes.assetPath}/filters.json`) : '';
 
-const catCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
-for (const r of rows) {
-  catCounts[r.category] = (catCounts[r.category] ?? 0) + 1;
-}
-
-const bootTabs = [
-  `全部动作 (${rows.length})`,
-  `通常 (${catCounts[1] ?? 0})`,
-  `特别 (${catCounts[2] ?? 0})`,
-  `表情 (${catCounts[3] ?? 0})`,
-];
+const bootTabs = ['全部动作', '通常', '特别', '表情'];
 const bootCards = Array.from({ length: 12 });
 
 function sourceTags(mask: number): string[] {

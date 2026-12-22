@@ -109,13 +109,14 @@ if (page && root && page.dataset.indexUrl) {
     const tabButtons = new Map();
 
     const tabSpecs = [
-      ['all', `全部动作 (${counts.total ?? rows.length})`],
-      ...Object.entries(categories).map(([cid, label]) => [cid, `${label} (${catCounts[cid] ?? 0})`]),
+      ['all', '全部动作', counts.total ?? rows.length],
+      ...Object.entries(categories).map(([cid, label]) => [cid, label, catCounts[cid] ?? 0]),
     ];
 
-    for (const [key, label] of tabSpecs) {
+    for (const [key, label, count] of tabSpecs) {
       const btn = el('button', label, 'emote-tab-btn');
       btn.type = 'button';
+      btn.title = `${label}（${count} 条）`;
       btn.setAttribute('aria-pressed', String(state.cat === key));
       btn.addEventListener('click', () => {
         if (state.cat === key) return;

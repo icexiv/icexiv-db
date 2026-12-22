@@ -76,7 +76,7 @@ CREATE INDEX idx_emote_sources_target ON emote_sources(kind, target_id, emote_id
 | `default` | `0` | `Emote.UnlockLink = 0` | `NULL`（初始自带或版本自动习得） |
 | `item` | `Item.#`（演技教材） | `ItemAction.Action = 2633` 且 `Data0 = UnlockLink` | `NULL`（具体商店/NPC/任务来源经 `item_relations` 穿透查询） |
 | `quest` | `Quest.#` | `Quest.EmoteReward` 或 `BannerCondition`（`UnlockType1=5, UnlockType2=2`） | 来自 `BannerCondition` 时写入 `{"via":"banner_condition","prereqQuest"?:id,"hintText"?:str}` |
-| `achievement` | `Achievement.#` | `BannerCondition`（`UnlockType1=5, UnlockType2=11`）+ `Achievement.csv` | `{"name":"...","description":"...","prereqQuest"?:id,"hintText"?:str}` |
+| `achievement` | `Achievement.#` | `BannerCondition`（`UnlockType1=5, UnlockType2=11`）+ `Achievement.csv` | `{"name":"...","description":"...","prereqQuest"?:id,"hintText"?:str}`（运行时优先联合 [`achievements`](achievements.md) 表补全成就点数、分类与称号） |
 | `banner_hint` | `BannerCondition.UnlockType2` | `BannerCondition`（`UnlockType1=5`）+ `BannerObtainHintType.csv` + `ContentFinderCondition.csv` | `{"label":"...","dutyId"?:id,"dutyName"?:str,"prereqQuest"?:id,"hintText"?:str}` |
 
 ## 常见查询

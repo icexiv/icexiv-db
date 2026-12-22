@@ -233,6 +233,30 @@ const TRIPLE_TRIAD_ROLE_LABEL: Record<string, string> = {
   other: '其他途径',
 };
 
+export function formatAchievementCategory(
+  lookup: <T>(kind: string, id: string | number) => T | undefined,
+  categoryId: number,
+  kindId: number,
+): string {
+  const cat = categoryId > 0 ? lookup<{ name: string; kind: number }>('achievement_categories', categoryId) : undefined;
+  const resolvedKindId = kindId > 0 ? kindId : (cat?.kind ?? 0);
+  const kindName = resolvedKindId > 0 ? (lookup<string>('achievement_kinds', resolvedKindId) ?? '') : '';
+  const catName = cat?.name ?? '';
+  if (kindName && catName && kindName !== catName) return `${kindName} · ${catName}`;
+  return catName || kindName;
+}
+
+export function formatTitleName(
+  lookup: <T>(kind: string, id: string | number) => T | undefined,
+  titleId: number,
+): string | undefined {
+  if (titleId <= 0) return undefined;
+  const title = lookup<{ m: string; f: string }>('titles', titleId);
+  if (!title) return undefined;
+  if (title.m && title.f && title.m !== title.f) return `${title.m} / ${title.f}`;
+  return title.m || title.f || undefined;
+}
+
 export function formatQuestItemMeta(
   role: string,
   qty: number,
@@ -1024,23 +1048,6 @@ export function createRelationRegistry(ctx: RelationContext) {
     return { total, entries };
   }
 
-  function formatAchievementCategory(categoryId: number, kindId: number): string {
-    const cat = categoryId > 0 ? lookup<{ name: string; kind: number }>('achievement_categories', categoryId) : undefined;
-    const resolvedKindId = kindId > 0 ? kindId : (cat?.kind ?? 0);
-    const kindName = resolvedKindId > 0 ? (lookup<string>('achievement_kinds', resolvedKindId) ?? '') : '';
-    const catName = cat?.name ?? '';
-    if (kindName && catName && kindName !== catName) return `${kindName} · ${catName}`;
-    return catName || kindName;
-  }
-
-  function formatTitleName(titleId: number): string | undefined {
-    if (titleId <= 0) return undefined;
-    const title = lookup<{ m: string; f: string }>('titles', titleId);
-    if (!title) return undefined;
-    if (title.m && title.f && title.m !== title.f) return `${title.m} / ${title.f}`;
-    return title.m || title.f || undefined;
-  }
-
   function fetchAchievementSources(itemId: number, offset: number, limit: number): RelationPage {
     if (!hasItemRelations || !hasAchievements) return { total: 0, entries: [] };
     const total = Number(stmts.achievementCount.get<{ cnt: number }>(itemId)?.cnt ?? 0);
@@ -1050,13 +1057,13 @@ export function createRelationRegistry(ctx: RelationContext) {
       category_id: number; kind_id: number; title_id: number;
     }>(itemId, limit, offset);
     const entries: AchievementRelationEntry[] = rows.map(r => {
-      const titleName = formatTitleName(Number(r.title_id || 0));
+      const titleName = formatTitleName(lookup, Number(r.title_id || 0));
       return {
         achievementId: Number(r.id),
         name: r.name,
         description: r.description || '',
         points: Number(r.points || 0),
-        categoryLabel: formatAchievementCategory(Number(r.category_id || 0), Number(r.kind_id || 0)),
+        categoryLabel: formatAchievementCategory(lookup, Number(r.category_id || 0), Number(r.kind_id || 0)),
         ...(titleName ? { titleName } : {}),
       };
     });

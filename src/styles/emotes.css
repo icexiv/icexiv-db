@@ -371,18 +371,6 @@
   background: var(--rail);
   font-size: .9rem;
 }
-.emote-ach-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  font-weight: 600;
-}
-.emote-ach-desc {
-  margin: 0;
-  font-size: .9rem;
-  color: var(--ink);
-}
 .emote-hint-meta {
   display: flex;
   flex-wrap: wrap;
