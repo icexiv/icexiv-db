@@ -8,7 +8,7 @@ import QuestRow from '../../components/QuestRow.astro';
 import SectionAnchor from '../../components/SectionAnchor.astro';
 import { emoteDetail, type QuestRelationEntry, type ShopSourceEntry } from '../../lib/data';
 import type { ShopNpcInfo } from '../../lib/item-relations';
-import { hasPreview, iconUrl } from '../../lib/media';
+import { achievementIconUrl, hasPreview, iconUrl } from '../../lib/media';
 import { catalogUrl, detailUrl, headingId } from '../../lib/urls';
 import '../../styles/emotes.css';
 
@@ -291,6 +291,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                                 questName={q.questName}
                                 level={q.level}
                                 sectionShort={q.sectionShort}
+                                questIcon={q.questIcon}
                                 genreName={q.genreName}
                                 roleLabel={q.roleLabel}
                                 qtyLabel={q.qtyLabel}
@@ -345,6 +346,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                         questName={q.name}
                         level={q.level}
                         sectionShort={q.sectionShort}
+                        questIcon={q.questIcon}
                         genreName={q.genreName}
                         roleLabel={q.via === 'banner_condition' ? '任务解锁' : '情感动作奖励'}
                       />
@@ -378,6 +380,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                   <ul class="relation-rows">
                     {emote.sources.achievements.map(ach => (
                       <li class="relation-row achievement-row">
+                        <img class="emote-ach-icon" src={achievementIconUrl(ach.icon)} width="28" height="28" loading="lazy" decoding="async" alt=""/>
                         <div class="relation-main achievement-main">
                           <div class="achievement-head">
                             <span class="achievement-name">{ach.name}</span>

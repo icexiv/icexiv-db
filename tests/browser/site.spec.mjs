@@ -121,26 +121,35 @@ test.describe('without JavaScript', () => {
       await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(295);
       await expect(page.locator('#emote-catalog a a')).toHaveCount(0);
       await expect(page.locator('#emote-catalog .emote-card[data-emote-id="207"] .emote-src-link[href$="/items/30111.html"]')).toContainText('演技教材·看书');
-      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="207"] .emote-src-item svg.emote-src-icon')).toHaveCount(1);
+      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="207"] .emote-src-item img.emote-src-img-item')).toHaveCount(1);
       const quest113Ssr = page.locator('#emote-catalog .emote-card[data-emote-id="113"] .emote-src-link[href$="/quests/index.html?quest=67114"]');
       await expect(quest113Ssr).toContainText('天长地久');
       await expect(quest113Ssr).not.toContainText('任务 · ');
       await expect(quest113Ssr).toHaveAttribute('title', '前往任务：天长地久');
-      await expect(quest113Ssr.locator('svg.emote-src-icon')).toHaveCount(1);
+      await expect(quest113Ssr).toHaveAttribute('data-quest-icon', 'side');
+      await expect(quest113Ssr.locator('img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/side\.png$/);
+      const quest121Ssr = page.locator('#emote-catalog .emote-card[data-emote-id="121"] .emote-src-quest');
+      await expect(quest121Ssr).toHaveAttribute('data-quest-icon', 'msq');
+      await expect(quest121Ssr.locator('img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/msq\.png$/);
+      const quest252Ssr = page.locator('#emote-catalog .emote-card[data-emote-id="252"] .emote-src-quest');
+      await expect(quest252Ssr).toHaveAttribute('data-quest-icon', 'feature');
+      await expect(quest252Ssr.locator('img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/feature\.png$/);
       await expect(page.locator('#emote-catalog .emote-card[data-emote-id="109"] .emote-src-link[href$="/items/12040.html"]')).toContainText('演技教材·火盆舞');
       await expect(page.locator('#emote-catalog .emote-card[data-emote-id="109"] .emote-src-link[href$="/quests/index.html?quest=67079"]')).toContainText('任务');
-      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="109"] .emote-src-quest-sub svg.emote-src-icon')).toHaveCount(1);
+      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="109"] .emote-src-quest-sub img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/side\.png$/);
+      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="331"] .emote-src-quest-sub img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/feature\.png$/);
       const ach158Ssr = page.locator('#emote-catalog .emote-card[data-emote-id="158"] .emote-badge-ach');
       await expect(ach158Ssr).toContainText('可靠的队长1');
       await expect(ach158Ssr).not.toContainText('成就 · ');
       await expect(ach158Ssr).toHaveAttribute('title', /成就「可靠的队长1」/);
-      await expect(ach158Ssr.locator('svg.emote-src-icon')).toHaveCount(1);
+      await expect(ach158Ssr.locator('img.emote-src-img-ach')).toHaveAttribute('src', /achievement-icons\/510\.png$/);
       await expect(page.locator('#emote-catalog .emote-card[data-emote-id="151"] .emote-badge-static')).toHaveText('特殊解锁');
-      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="151"] .emote-badge-static svg')).toHaveCount(0);
+      await expect(page.locator('#emote-catalog .emote-card[data-emote-id="151"] .emote-badge-static img')).toHaveCount(0);
       await page.goto('emotes/158.html');
       await expect(page.locator('h1')).toHaveText('深呼吸');
       await expect(page.locator('#emote-sources')).toContainText('可靠的队长1');
       await expect(page.locator('#emote-sources')).toContainText('完成10次分队攻略任务');
+      await expect(page.locator('#emote-sources img.emote-ach-icon')).toHaveAttribute('src', /achievement-icons\/510\.png$/);
       await expect(page.locator('db-preview')).toHaveCount(1);
       await page.goto('emotes/60.html');
       await expect(page.locator('h1')).toHaveText('头部装备操作');
@@ -151,6 +160,12 @@ test.describe('without JavaScript', () => {
       await page.goto('emotes/113.html');
       await expect(page.locator('h1')).toHaveText('深情拥抱');
       await expect(page.locator('#emote-sources')).toContainText('天长地久');
+      await expect(page.locator('#emote-sources .relation-quest-icon img')).toHaveAttribute('src', /quest-icons\/side\.png$/);
+      await expect(page.locator('#emote-sources .relation-mark')).toHaveCount(0);
+      await page.goto('emotes/121.html');
+      await expect(page.locator('h1')).toHaveText('准备战斗');
+      await expect(page.locator('#emote-sources .relation-quest-icon img')).toHaveAttribute('src', /quest-icons\/msq\.png$/);
+      await expect(page.locator('#emote-sources .relation-mark')).toHaveCount(0);
       await page.goto('emotes/207.html');
       await expect(page.locator('h1')).toHaveText('看书');
       await expect(page.locator('#emote-sources')).toContainText('演技教材·看书');
@@ -1554,6 +1569,18 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
   test.skip(!HAS_EMOTES_TABLE, 'requires emotes table in icexiv.sqlite');
 
   test('catalog filters, URL sync, header slash lookup, and bidirectional links work', async ({ page }) => {
+    const fs = req('node:fs');
+    const path = req('node:path');
+    const localIconsDir = fileURLToPath(new URL('../../cdn/assets/icons', import.meta.url));
+    await page.route('https://cdn.icexiv.top/assets/icons/*.webp', route => {
+      const file = path.basename(new URL(route.request().url()).pathname);
+      const localPath = path.join(localIconsDir, file);
+      if (fs.existsSync(localPath)) {
+        return route.fulfill({ contentType: 'image/webp', body: fs.readFileSync(localPath) });
+      }
+      return route.abort();
+    });
+
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('emotes/index.html');
     await expect(page.locator('#emote-catalog-status')).toContainText('295');
@@ -1564,18 +1591,30 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(desktopOverflow).toBeLessThanOrEqual(0);
 
-    // Uniform card heights across all 295 cards (zero vertical growth from source icons)
-    const desktopHeights = await page.evaluate(() => [
-      ...new Set([...document.querySelectorAll('#emote-catalog .emote-card')].map(el => Math.round(el.getBoundingClientRect().height))),
-    ]);
-    expect(desktopHeights).toEqual([91]);
+    // Uniform card heights across all 295 cards and every game source icon loads cleanly (naturalWidth > 0)
+    const iconAndHeightStats = await page.evaluate(async () => {
+      const imgs = [...document.querySelectorAll('#emote-catalog .emote-src-img')];
+      imgs.forEach(img => { img.loading = 'eager'; });
+      await Promise.all(imgs.map(img => img.complete ? null : new Promise(r => { img.onload = r; img.onerror = r; })));
+      const broken = imgs.filter(img => !img.complete || img.naturalWidth === 0).map(img => img.src);
+      const heights = [...new Set([...document.querySelectorAll('#emote-catalog .emote-card')].map(el => Math.round(el.getBoundingClientRect().height)))];
+      const questTypes = {};
+      for (const node of document.querySelectorAll('#emote-catalog [data-quest-icon]')) {
+        questTypes[node.dataset.questIcon] = (questTypes[node.dataset.questIcon] || 0) + 1;
+      }
+      return { heights, totalSrcImgs: imgs.length, broken, questTypes };
+    });
+    expect(iconAndHeightStats.heights).toEqual([97]);
+    expect(iconAndHeightStats.totalSrcImgs).toBe(217);
+    expect(iconAndHeightStats.broken).toEqual([]);
+    expect(iconAndHeightStats.questTypes).toEqual({ msq: 9, feature: 10, side: 26 });
 
     // Feature icons extracted from ui/uld/emote_hr1.tex render on catalog cards with official tooltips
     const amazedCard = page.locator('#emote-catalog .emote-card[data-emote-id="1"]');
     await expect(amazedCard).toBeVisible();
     await expect(amazedCard.locator('.emote-card-link')).toHaveAttribute('href', /\/emotes\/1\.html$/);
     await expect(amazedCard.locator('.emote-badge-static')).toHaveText('初始自带');
-    await expect(amazedCard.locator('.emote-badge-static svg')).toHaveCount(0);
+    await expect(amazedCard.locator('.emote-badge-static img')).toHaveCount(0);
     for (const [flag, title] of [
       ['chair', '坐椅子上时可用'],
       ['ground', '坐在地面时可用'],
@@ -1591,13 +1630,20 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(breathCard.locator('.emote-card-flags .emote-flag-icon[data-flag="loop"]')).toBeVisible();
     await expect(breathCard.locator('.emote-badge-ach')).toContainText('可靠的队长1');
     await expect(breathCard.locator('.emote-badge-ach')).not.toContainText('成就 · ');
-    await expect(breathCard.locator('.emote-badge-ach svg.emote-src-icon')).toHaveCount(1);
+    await expect(breathCard.locator('.emote-badge-ach img.emote-src-img-ach')).toHaveAttribute('src', /achievement-icons\/510\.png$/);
     await expect(breathCard.locator('.emote-badge-ach')).toHaveAttribute('title', /完成10次分队攻略任务/);
     const embraceCard = page.locator('#emote-catalog .emote-card[data-emote-id="113"]');
     await expect(embraceCard.locator('.emote-src-quest')).toContainText('天长地久');
     await expect(embraceCard.locator('.emote-src-quest')).not.toContainText('任务 · ');
     await expect(embraceCard.locator('.emote-src-quest')).toHaveAttribute('title', '前往任务：天长地久');
-    await expect(embraceCard.locator('.emote-src-quest svg.emote-src-icon')).toHaveCount(1);
+    await expect(embraceCard.locator('.emote-src-quest')).toHaveAttribute('data-quest-icon', 'side');
+    await expect(embraceCard.locator('.emote-src-quest img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/side\.png$/);
+    const battleStanceCard = page.locator('#emote-catalog .emote-card[data-emote-id="121"]');
+    await expect(battleStanceCard.locator('.emote-src-quest')).toHaveAttribute('data-quest-icon', 'msq');
+    await expect(battleStanceCard.locator('.emote-src-quest img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/msq\.png$/);
+    const earWiggleCard = page.locator('#emote-catalog .emote-card[data-emote-id="252"]');
+    await expect(earWiggleCard.locator('.emote-src-quest')).toHaveAttribute('data-quest-icon', 'feature');
+    await expect(earWiggleCard.locator('.emote-src-quest img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/feature\.png$/);
     const victoryCard = page.locator('#emote-catalog .emote-card[data-emote-id="110"]');
     await expect(victoryCard.locator('.emote-card-flags .emote-flag-icon[data-flag="weapon"]')).toHaveAttribute('title', '亮出武器');
 
@@ -1606,19 +1652,23 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(readCard.locator('.emote-card-cat')).toHaveText('5.21 · 通常');
     await expect(readCard.locator('.emote-src-item')).toContainText('演技教材·看书');
     await expect(readCard.locator('.emote-src-item')).toHaveAttribute('title', '前往物品：演技教材·看书');
-    await expect(readCard.locator('.emote-src-item svg.emote-src-icon')).toHaveCount(1);
+    await expect(readCard.locator('.emote-src-item img.emote-src-img-item')).toHaveAttribute('src', /26435\.webp$/);
 
-    // Dual-source seasonal emote (#109 火盆舞) renders both item link and compact quest capsule
+    // Dual-source emotes render both textbook icon and typed quest icon (#109 side, #331 blue+ feature)
     const bombDanceCard = page.locator('#emote-catalog .emote-card[data-emote-id="109"]');
     await expect(bombDanceCard.locator('.emote-src-item')).toContainText('演技教材·火盆舞');
-    await expect(bombDanceCard.locator('.emote-src-item svg.emote-src-icon')).toHaveCount(1);
+    await expect(bombDanceCard.locator('.emote-src-item img.emote-src-img-item')).toHaveCount(1);
     await expect(bombDanceCard.locator('.emote-src-quest-sub')).toContainText('任务');
-    await expect(bombDanceCard.locator('.emote-src-quest-sub svg.emote-src-icon')).toHaveCount(1);
+    await expect(bombDanceCard.locator('.emote-src-quest-sub')).toHaveAttribute('data-quest-icon', 'side');
+    await expect(bombDanceCard.locator('.emote-src-quest-sub img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/side\.png$/);
     await expect(bombDanceCard.locator('.emote-src-quest-sub')).toHaveAttribute('title', '前往任务：红莲节与委员长那不得不说的故事');
+    const tacoCard = page.locator('#emote-catalog .emote-card[data-emote-id="331"]');
+    await expect(tacoCard.locator('.emote-src-quest-sub')).toHaveAttribute('data-quest-icon', 'feature');
+    await expect(tacoCard.locator('.emote-src-quest-sub img.emote-src-img-quest')).toHaveAttribute('src', /quest-icons\/feature\.png$/);
 
     // Special unlock (#151 水中翻跟头) renders restrained static capsule without icon
     await expect(page.locator('#emote-catalog .emote-card[data-emote-id="151"] .emote-badge-static')).toHaveText('特殊解锁');
-    await expect(page.locator('#emote-catalog .emote-card[data-emote-id="151"] .emote-badge-static svg')).toHaveCount(0);
+    await expect(page.locator('#emote-catalog .emote-card[data-emote-id="151"] .emote-badge-static img')).toHaveCount(0);
 
     // Filter by category tab "表情" (pure label without parenthesized count, aligned with /items/, /quests/, /npcs/)
     await page.getByRole('button', { name: '表情', exact: true }).click();
@@ -1749,16 +1799,25 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="swimming"]')).toBeVisible();
     await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="diving"]')).toBeVisible();
 
-    // Achievement-sourced emote (#158 深呼吸) reuses achievements table for points & category
+    // Achievement-sourced emote (#158 深呼吸) reuses achievements table for points & category + bundled icon
     await page.goto('emotes/158.html');
     await expect(page.locator('#emote-sources .achievement-row')).toContainText('可靠的队长1');
     await expect(page.locator('#emote-sources .achievement-row')).toContainText('成就点');
     await expect(page.locator('#emote-sources .achievement-head .relation-sub').nth(1)).not.toBeEmpty();
+    const achImgW = await page.locator('#emote-sources img.emote-ach-icon').evaluate(el => el.naturalWidth);
+    expect(achImgW).toBeGreaterThan(0);
+
+    // Quest-sourced emote detail (#121 准备战斗) displays in-game MSQ quest icon instead of black text square
+    await page.goto('emotes/121.html');
+    await expect(page.locator('#emote-sources .relation-mark')).toHaveCount(0);
+    const msqImg = page.locator('#emote-sources .relation-quest-icon[data-quest-icon="msq"] img');
+    await expect(msqImg).toHaveAttribute('src', /quest-icons\/msq\.png$/);
+    expect(await msqImg.evaluate(el => el.naturalWidth)).toBeGreaterThan(0);
   });
 
   test('mobile 390x844 has zero horizontal overflow on emote catalog and detail pages', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const url of ['emotes/index.html', 'emotes/index.html?versions=1', 'emotes/index.html?cat=2', 'emotes/1.html', 'emotes/158.html', 'emotes/207.html', 'items/30111.html']) {
+    for (const url of ['emotes/index.html', 'emotes/index.html?versions=1', 'emotes/index.html?cat=2', 'emotes/1.html', 'emotes/121.html', 'emotes/158.html', 'emotes/207.html', 'items/30111.html']) {
       await page.goto(url);
       if (url.startsWith('emotes/index.html')) {
         await expect(page.locator('#emote-catalog .emote-card').first()).toBeVisible();
@@ -1766,7 +1825,7 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
         const mobileHeights = await page.evaluate(() => [
           ...new Set([...document.querySelectorAll('#emote-catalog .emote-card')].map(el => Math.round(el.getBoundingClientRect().height))),
         ]);
-        expect(mobileHeights, `${url} uniform mobile card height`).toEqual([89]);
+        expect(mobileHeights, `${url} uniform mobile card height`).toEqual([95]);
       }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${url} horizontal overflow`).toBeLessThanOrEqual(0);

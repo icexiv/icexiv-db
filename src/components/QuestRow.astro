@@ -1,4 +1,6 @@
 ---
+import { questIconUrl } from '../lib/media';
+import { questIconLabel, type QuestIconKey } from '../lib/quest-icons';
 import { detailUrl } from '../lib/urls';
 
 interface Props {
@@ -6,6 +8,7 @@ interface Props {
   questName: string;
   level: string | number;
   sectionShort?: string;
+  questIcon?: QuestIconKey;
   genreName?: string;
   roleLabel?: string;
   qtyLabel?: string;
@@ -17,6 +20,7 @@ const {
   questName,
   level,
   sectionShort,
+  questIcon,
   genreName,
   roleLabel,
   qtyLabel,
@@ -25,7 +29,13 @@ const {
 const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
 ---
 <li class="relation-row">
-  {sectionShort && <span class="relation-mark">{sectionShort}</span>}
+  {questIcon ? (
+    <span class="relation-quest-icon" data-quest-icon={questIcon} title={questIconLabel(questIcon)}>
+      <img src={questIconUrl(questIcon)} width="22" height="22" loading="lazy" decoding="async" alt=""/>
+    </span>
+  ) : (
+    sectionShort && <span class="relation-mark">{sectionShort}</span>
+  )}
   <span class="relation-level">Lv.{level}</span>
   <div class="relation-main">
     <a href={detailUrl('quests', questId)}>{questName}</a>

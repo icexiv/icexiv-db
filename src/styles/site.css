@@ -587,6 +587,8 @@ td .item-icon {margin-right:8px}
 .relation-row {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:11px 14px;border-bottom:1px solid #efefef;font-size:.87rem;line-height:1.5}
 .relation-row:last-child {border-bottom:0}
 .relation-mark {display:grid;place-items:center;flex:none;width:1.45rem;height:1.45rem;border-radius:4px;background:var(--accent);color:var(--paper);font-size:.7rem;font-weight:600}
+.relation-quest-icon {display:inline-grid;place-items:center;flex:none;width:1.45rem;height:1.45rem}
+.relation-quest-icon img {display:block;width:22px;height:22px;object-fit:contain}
 .relation-level {flex:none;min-width:2.6rem;text-align:center;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--dim);font-size:.72rem;font-variant-numeric:tabular-nums}
 .relation-main {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;flex:1 1 12rem;min-width:0}
 .relation-main a {font-weight:550;color:var(--ink);text-decoration:underline;text-decoration-color:#bbb;text-underline-offset:3px}

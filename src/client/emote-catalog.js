@@ -124,31 +124,34 @@ if (page && root && page.dataset.indexUrl) {
     return '特殊解锁';
   }
 
-  const SOURCE_ICON_SVGS = {
-    item: '<svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5h4c1.1 0 2 .9 2 2V13a1.5 1.5 0 0 0-1.5-1.5H2V3.5Z"/><path d="M14 3.5h-4c-1.1 0-2 .9-2 2V13a1.5 1.5 0 0 1 1.5-1.5H14V3.5Z"/></svg>',
-    quest: '<svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.6 14.4 8 8 14.4 1.6 8 8 1.6Z"/><path d="M8 5v3.3"/><circle cx="8" cy="10.8" r=".8" fill="currentColor" stroke="none"/></svg>',
-    achievement: '<svg class="emote-src-icon" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.8 2.5h6.4v3.8a3.2 3.2 0 0 1-6.4 0V2.5Z"/><path d="M4.8 4H2.5v1a2.4 2.4 0 0 0 2.4 2.4"/><path d="M11.2 4h2.3v1a2.4 2.4 0 0 1-2.4 2.4"/><path d="M8 9.5V13M5.4 13h5.2"/></svg>',
-  };
-
-  const SOURCE_ICON_TEMPLATES = Object.fromEntries(
-    Object.entries(SOURCE_ICON_SVGS).map(([kind, markup]) => {
-      const tpl = document.createElement('template');
-      tpl.innerHTML = markup;
-      return [kind, tpl.content.firstElementChild];
-    }),
-  );
-
-  function makeSourceIcon(kind) {
-    const proto = SOURCE_ICON_TEMPLATES[kind];
-    return proto ? proto.cloneNode(true) : null;
+  function questIconHref(key) {
+    const safe = typeof key === 'string' && /^[a-z-]+$/.test(key) ? key : 'side';
+    return new URL(`quest-icons/${safe}.png`, assets).href;
   }
 
-  function makeSourceLink(href, label, title, className, iconKind) {
+  function achievementIconHref(key) {
+    const safe = typeof key === 'string' && /^[A-Za-z0-9_-]+$/.test(key) ? key : 'default';
+    return new URL(`achievement-icons/${safe}.png`, assets).href;
+  }
+
+  function makeSourceImg(src, size, extraClass) {
+    const img = document.createElement('img');
+    img.className = extraClass ? `emote-src-img ${extraClass}` : 'emote-src-img';
+    img.src = src;
+    img.width = size;
+    img.height = size;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.alt = '';
+    return img;
+  }
+
+  function makeSourceLink(href, label, title, className, iconNode, questIconKey) {
     const a = el('a', null, className);
     a.href = href;
     a.title = title;
-    const icon = iconKind ? makeSourceIcon(iconKind) : null;
-    if (icon) a.append(icon);
+    if (questIconKey) a.dataset.questIcon = questIconKey;
+    if (iconNode) a.append(iconNode);
     const arrow = el('span', '↗', 'emote-src-arrow');
     arrow.setAttribute('aria-hidden', 'true');
     a.append(el('span', label, 'emote-src-label'), arrow);
@@ -470,40 +473,43 @@ if (page && root && page.dataset.indexUrl) {
       const meta = el('div', null, 'emote-card-meta');
       const tags = el('div', null, 'emote-card-tags');
       if (srcInfo?.i) {
-        const [itemId, itemName] = srcInfo.i;
+        const [itemId, itemName, itemIcon] = srcInfo.i;
         tags.append(makeSourceLink(
           new URL(`${itemId}.html`, itemBase).href,
           itemName,
           `前往物品：${itemName}`,
           'emote-src-link emote-src-item',
-          'item',
+          makeSourceImg(iconUrl(itemIcon || 0, assets), 16, 'emote-src-img-item'),
         ));
         if (srcInfo.q) {
-          const [questId, questName] = srcInfo.q;
+          const [questId, questName, questIcon = 'side'] = srcInfo.q;
           tags.append(makeSourceLink(
             questHref(questId),
             '任务',
             `前往任务：${questName}`,
             'emote-src-link emote-src-quest-sub',
-            'quest',
+            makeSourceImg(questIconHref(questIcon), 18, 'emote-src-img-quest'),
+            questIcon,
           ));
         }
       } else if (srcInfo?.q) {
-        const [questId, questName] = srcInfo.q;
+        const [questId, questName, questIcon = 'side'] = srcInfo.q;
         tags.append(makeSourceLink(
           questHref(questId),
           questName,
           `前往任务：${questName}`,
           'emote-src-link emote-src-quest',
-          'quest',
+          makeSourceImg(questIconHref(questIcon), 18, 'emote-src-img-quest'),
+          questIcon,
         ));
       } else if (srcInfo?.a) {
-        const [, achName, achDesc] = srcInfo.a;
+        const [, achName, achDesc, achIcon = 'default'] = srcInfo.a;
         const badge = el('span', null, 'emote-badge emote-badge-accent emote-badge-ach');
         badge.title = achDesc ? `成就「${achName}」：${achDesc}` : `成就「${achName}」`;
-        const achIcon = makeSourceIcon('achievement');
-        if (achIcon) badge.append(achIcon);
-        badge.append(el('span', achName, 'emote-badge-text'));
+        badge.append(
+          makeSourceImg(achievementIconHref(achIcon), 16, 'emote-src-img-ach'),
+          el('span', achName, 'emote-badge-text'),
+        );
         tags.append(badge);
       } else {
         tags.append(el('span', fallbackSourceLabel(srcMask), 'emote-badge emote-badge-static'));

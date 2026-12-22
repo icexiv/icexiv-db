@@ -6,6 +6,11 @@ import {
   type ItemRef,
   type RelationGroup,
 } from './item-relations';
+import {
+  resolveAchievementIcon,
+  resolveQuestIcon,
+  type QuestIconKey,
+} from './quest-icons';
 import type { SqliteDatabase } from './sqlite';
 
 export interface EmoteRef {
@@ -37,6 +42,7 @@ export interface EmoteQuestSource {
   name: string;
   level: number;
   sectionShort: string;
+  questIcon: QuestIconKey;
   genreName: string;
   via: 'reward' | 'banner_condition';
   prereqQuest?: { id: string; name: string };
@@ -47,6 +53,7 @@ export interface EmoteAchievementSource {
   id: string;
   name: string;
   description: string;
+  icon: string;
   points: number;
   categoryLabel: string;
   titleName?: string;
@@ -83,9 +90,9 @@ export interface EmoteFlagMeta {
 export type EmoteVersionProvenance = 'native' | 'item' | 'quest' | 'fallback';
 
 export interface EmoteCatalogPrimarySource {
-  item?: { id: string; name: string };
-  quest?: { id: string; name: string };
-  achievement?: { id: string; name: string; description: string };
+  item?: { id: string; name: string; icon: string };
+  quest?: { id: string; name: string; icon: QuestIconKey };
+  achievement?: { id: string; name: string; description: string; icon: string };
 }
 
 export interface EmoteCatalogRow {
@@ -264,8 +271,9 @@ export function createEmoteRegistry(opts: {
         `),
         allSourceMasks: db.prepare(`
           SELECT es.emote_id, es.kind, es.target_id, es.meta_json,
-                 i.name AS item_name, i.patch AS item_patch,
-                 q.name AS quest_name, q.expansion AS quest_expansion, q.festival AS quest_festival
+                 i.name AS item_name, i.icon AS item_icon, i.patch AS item_patch,
+                 q.name AS quest_name, q.expansion AS quest_expansion, q.festival AS quest_festival,
+                 q.event_icon AS quest_event_icon, q.repeatable AS quest_repeatable
                  ${hasAchievements ? ', a.name AS ach_name, a.description AS ach_desc' : ''}
           FROM emote_sources es
           LEFT JOIN items i ON es.kind = 'item' AND i.id = es.target_id
@@ -294,7 +302,7 @@ export function createEmoteRegistry(opts: {
           'SELECT id, name, icon, category, patch, untradable, search_category, preview_json FROM items WHERE id = ?',
         ),
         questById: db.prepare(
-          'SELECT id, name, level, section, genre, category, expansion, festival FROM quests WHERE id = ?',
+          'SELECT id, name, level, section, genre, category, expansion, festival, event_icon, repeatable FROM quests WHERE id = ?',
         ),
         questNameById: db.prepare('SELECT id, name FROM quests WHERE id = ?'),
         achievementById: hasAchievements
@@ -372,10 +380,13 @@ export function createEmoteRegistry(opts: {
       target_id: number;
       meta_json: string | null;
       item_name: string | null;
+      item_icon: number | null;
       item_patch: string | null;
       quest_name: string | null;
       quest_expansion: number | null;
       quest_festival: number | null;
+      quest_event_icon: number | null;
+      quest_repeatable: number | null;
       ach_name?: string | null;
       ach_desc?: string | null;
     }>()) {
@@ -394,7 +405,7 @@ export function createEmoteRegistry(opts: {
         if (s.item_name) {
           const ps = primarySources.get(eid) ?? {};
           if (!ps.item) {
-            ps.item = { id: String(targetId), name: s.item_name };
+            ps.item = { id: String(targetId), name: s.item_name, icon: String(Number(s.item_icon || 0)) };
             primarySources.set(eid, ps);
           }
         }
@@ -410,7 +421,11 @@ export function createEmoteRegistry(opts: {
           if (cleanName) {
             const ps = primarySources.get(eid) ?? {};
             if (!ps.quest) {
-              ps.quest = { id: String(targetId), name: cleanName };
+              ps.quest = {
+                id: String(targetId),
+                name: cleanName,
+                icon: resolveQuestIcon(s.quest_event_icon, s.quest_repeatable),
+              };
               primarySources.set(eid, ps);
             }
           }
@@ -424,7 +439,12 @@ export function createEmoteRegistry(opts: {
             || (lookup<string>('achievements', targetId) ?? `成就 #${targetId}`);
           const achDesc = s.ach_desc
             || (typeof meta?.description === 'string' ? meta.description : '');
-          ps.achievement = { id: String(targetId), name: achName, description: achDesc };
+          ps.achievement = {
+            id: String(targetId),
+            name: achName,
+            description: achDesc,
+            icon: resolveAchievementIcon(targetId),
+          };
           primarySources.set(eid, ps);
         }
       }
@@ -582,6 +602,8 @@ export function createEmoteRegistry(opts: {
           category: number;
           expansion: number;
           festival: number;
+          event_icon: number;
+          repeatable: number;
         }>(targetId);
         if (qRow) {
           if (Number(qRow.festival || 0) === 0) {
@@ -594,6 +616,7 @@ export function createEmoteRegistry(opts: {
             name: qRow.name,
             level: Number(qRow.level),
             sectionShort: sectionShort[qRow.section] ?? '未',
+            questIcon: resolveQuestIcon(qRow.event_icon, qRow.repeatable),
             genreName: genre?.name ?? qCat,
             via: meta?.via === 'banner_condition' ? 'banner_condition' : 'reward',
             ...(prereqQuest ? { prereqQuest } : {}),
@@ -624,6 +647,7 @@ export function createEmoteRegistry(opts: {
           id: String(targetId),
           name: achName,
           description: achDesc,
+          icon: resolveAchievementIcon(targetId),
           points,
           categoryLabel,
           ...(titleName ? { titleName } : {}),

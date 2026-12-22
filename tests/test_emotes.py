@@ -138,22 +138,23 @@ class EmotePipelineTests(unittest.TestCase):
                 *(f"OptionalItemCountReward{i}" for i in range(5)),
                 *(f"OptionalItemIsHQReward{i}" for i in range(5)),
             ]
-            def q_row(qid, name, emote_reward=0):
+            def q_row(qid, name, emote_reward=0, event_icon=1, repeatable=False):
                 vals = {c: 0 for c in q_cols}
                 vals.update({
                     "#": qid,
                     "Name": name,
-                    "IsRepeatable": "False",
+                    "IsRepeatable": "True" if repeatable else "False",
                     "HideOfferIcon": "False",
                     "EmoteReward": emote_reward,
+                    "EventIconType": event_icon,
                     **{f"OptionalItemIsHQReward{i}": "False" for i in range(5)},
                 })
                 return [vals[c] for c in q_cols]
             _write_csv(csv_dir / "Quest.csv", q_cols, [
-                q_row(66045, "拂晓血盟", 0),
-                q_row(66967, "遗失的挑战笔记", 0),
-                q_row(67114, "\ue0be 天长地久", 0),
-                q_row(67955, "恋人节的祝福", 146),
+                q_row(66045, "拂晓血盟", 0, event_icon=3),
+                q_row(66967, "遗失的挑战笔记", 0, event_icon=8),
+                q_row(67114, "\ue0be 天长地久", 0, event_icon=1),
+                q_row(67955, "恋人节的祝福", 146, event_icon=8),
             ])
             _write_csv(csv_dir / "Achievement.csv", ["#", "Name", "Description"], [
                 [1966, "可靠的队长1", "完成10次分队攻略任务。"],
@@ -253,13 +254,27 @@ class EmotePipelineTests(unittest.TestCase):
             self.assertEqual(by_id[113][12], "2.x")
             self.assertEqual(by_id[1][12], "5.5 以前")
 
-            # Compact primary source metadata on index rows (PUA prefix cleaned from quest names)
+            # Compact primary source metadata on index rows (PUA prefix cleaned from quest names, game icon keys attached)
             self.assertEqual(len(by_id[1]), 13)
             self.assertEqual(len(by_id[151]), 13)
-            self.assertEqual(by_id[207][13], {"i": [30111, "演技教材·看书"]})
-            self.assertEqual(by_id[113][13], {"q": [67114, "天长地久"]})
-            self.assertEqual(by_id[146][13], {"i": [21307, "演技教材·表达爱意"], "q": [67955, "恋人节的祝福"]})
-            self.assertEqual(by_id[158][13], {"a": [1966, "可靠的队长1", "完成10次分队攻略任务。"]})
+            self.assertEqual(by_id[207][13], {"i": [30111, "演技教材·看书", 26435]})
+            self.assertEqual(by_id[113][13], {"q": [67114, "天长地久", "side"]})
+            self.assertEqual(by_id[146][13], {"i": [21307, "演技教材·表达爱意", 26435], "q": [67955, "恋人节的祝福", "feature"]})
+            self.assertEqual(by_id[158][13], {"a": [1966, "可靠的队长1", "完成10次分队攻略任务。", "510"]})
+
+    def test_emote_source_icon_resolvers(self):
+        from scripts.emote_data import resolve_achievement_icon, resolve_quest_icon
+
+        self.assertEqual(resolve_quest_icon(3, 0), "msq")
+        self.assertEqual(resolve_quest_icon(8, 0), "feature")
+        self.assertEqual(resolve_quest_icon(10, 0), "feature")
+        self.assertEqual(resolve_quest_icon(8, 1), "feature-repeat")
+        self.assertEqual(resolve_quest_icon(1, 0), "side")
+        self.assertEqual(resolve_quest_icon(1, 1), "side-repeat")
+        self.assertEqual(resolve_quest_icon(0, 0), "side")
+
+        self.assertEqual(resolve_achievement_icon(1966), "510")
+        self.assertEqual(resolve_achievement_icon(9999), "default")
 
     def test_emote_version_resolution_and_ordering(self):
         from scripts.emote_data import (

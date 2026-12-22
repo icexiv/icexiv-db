@@ -1,0 +1,49 @@
+/**
+ * Pure resolvers for FFXIV in-game quest acceptance icons and bundled achievement icons.
+ *
+ * Quest icons (static/quest-icons/<key>.png, extracted from SqPack EventIconType.exd
+ * NpcIconAvailable + 1 / + 2):
+ * - msq:            071201_hr1.tex (EventIconType 3, repeatable 0)
+ * - feature:        071341_hr1.tex (EventIconType 8/10, repeatable 0)
+ * - feature-repeat: 071342_hr1.tex (EventIconType 8/10, repeatable 1)
+ * - side:           071221_hr1.tex (EventIconType 1, repeatable 0)
+ * - side-repeat:    071222_hr1.tex (EventIconType 1, repeatable 1)
+ *
+ * Achievement icons (static/achievement-icons/<key>.png, extracted from SqPack _hr1.tex):
+ * - '510':          000510_hr1.tex (Achievement #1966 可靠的队长1, Achievement.Icon = 510)
+ * - 'default':      000006_hr1.tex (MainCommand #6 成就, official Achievement trophy icon)
+ */
+export type QuestIconKey = 'msq' | 'feature' | 'feature-repeat' | 'side' | 'side-repeat';
+
+const QUEST_ICON_LABELS: Record<QuestIconKey, string> = {
+  msq: '主线任务',
+  feature: '功能解锁任务',
+  'feature-repeat': '可重复功能解锁任务',
+  side: '支线任务',
+  'side-repeat': '可重复支线任务',
+};
+
+export function resolveQuestIcon(
+  eventIcon: number | null | undefined,
+  repeatable: number | boolean | null | undefined,
+): QuestIconKey {
+  const ev = Number(eventIcon || 0);
+  const rep = Boolean(repeatable);
+  if (ev === 3) return 'msq';
+  if (ev === 8 || ev === 10) return rep ? 'feature-repeat' : 'feature';
+  if (rep) return 'side-repeat';
+  return 'side';
+}
+
+export function questIconLabel(key: QuestIconKey): string {
+  return QUEST_ICON_LABELS[key] ?? '任务';
+}
+
+const BUNDLED_ACHIEVEMENT_ICONS: Record<number, string> = {
+  1966: '510',
+};
+
+export function resolveAchievementIcon(achievementId: number | null | undefined): string {
+  const aid = Number(achievementId || 0);
+  return BUNDLED_ACHIEVEMENT_ICONS[aid] ?? 'default';
+}

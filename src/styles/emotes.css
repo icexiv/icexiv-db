@@ -126,7 +126,7 @@
   gap: 11px;
   width: 100%;
   min-width: 0;
-  padding: 11px 12px;
+  padding: 12px 13px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper);
@@ -219,7 +219,7 @@
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
-  min-height: 20px;
+  min-height: 24px;
   margin-top: 2px;
 }
 .emote-card-tags {
@@ -227,7 +227,7 @@
   flex: 1 1 auto;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 .emote-card-flags {
@@ -236,52 +236,77 @@
   gap: 4px;
   flex: none;
 }
-/* Restrained semantic source tones (adaptive across both light & dark surfaces via
-   light-dark() + color-mix() against --paper / --line / --ink). */
+/* Subtle adaptive semantic tints around full-color FFXIV in-game source icons
+   (restrained so the vibrant original icons remain the focal point in light & dark). */
 .emote-src-item {
-  --src-tone: #2f6b9a;
-  --src-tone: light-dark(#2f6b9a, #6ba3d6);
+  --src-tone: #4a6394;
+  --src-tone: light-dark(#4a6394, #84a0d6);
 }
 .emote-src-quest,
 .emote-src-quest-sub {
-  --src-tone: #a6671e;
-  --src-tone: light-dark(#a6671e, #d69d52);
+  --src-tone: #9a6c2a;
+  --src-tone: light-dark(#9a6c2a, #cfa25e);
 }
-.emote-src-icon {
+.emote-src-quest[data-quest-icon="msq"],
+.emote-src-quest-sub[data-quest-icon="msq"] {
+  --src-tone: #a4741a;
+  --src-tone: light-dark(#a4741a, #deb156);
+}
+.emote-src-quest[data-quest-icon="feature"],
+.emote-src-quest[data-quest-icon="feature-repeat"],
+.emote-src-quest-sub[data-quest-icon="feature"],
+.emote-src-quest-sub[data-quest-icon="feature-repeat"] {
+  --src-tone: #2e649c;
+  --src-tone: light-dark(#2e649c, #6ca8e2);
+}
+.emote-src-img {
   display: block;
   flex: none;
-  width: 12px;
-  height: 12px;
-  color: color-mix(in srgb, var(--src-tone, var(--dim)) 72%, var(--ink));
-  transition: color 120ms;
+  object-fit: contain;
+}
+.emote-src-img-item {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.emote-src-img-quest {
+  width: 18px;
+  height: 18px;
+  margin: -1px -1px -1px 0;
+}
+.emote-src-img-ach {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
 }
 .emote-src-link {
   position: relative;
   z-index: 2;
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
   flex: 0 1 auto;
+  height: 24px;
   min-width: 0;
   max-width: 100%;
-  padding: 1px 6px;
-  border: 1px solid color-mix(in srgb, var(--src-tone, var(--line)) 26%, var(--line));
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--src-tone, var(--selected)) 9%, var(--paper));
-  color: color-mix(in srgb, var(--src-tone, var(--ink)) 36%, var(--ink));
-  font-size: .68rem;
-  line-height: 1.35;
+  padding: 0 7px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--src-tone, var(--line)) 20%, var(--line));
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--src-tone, var(--rail)) 5.5%, var(--paper));
+  color: color-mix(in srgb, var(--src-tone, var(--ink)) 18%, var(--ink));
+  font-size: .71rem;
+  line-height: 1;
   text-decoration: none;
   transition: border-color 120ms, background-color 120ms, color 120ms;
 }
 .emote-src-link:hover {
-  border-color: color-mix(in srgb, var(--src-tone, var(--accent)) 52%, var(--line));
-  background: color-mix(in srgb, var(--src-tone, var(--paper)) 16%, var(--paper));
-  color: color-mix(in srgb, var(--src-tone, var(--accent)) 52%, var(--ink));
+  border-color: color-mix(in srgb, var(--src-tone, var(--accent)) 48%, var(--line));
+  background: color-mix(in srgb, var(--src-tone, var(--paper)) 12%, var(--paper));
+  color: var(--ink);
   text-decoration: none;
-}
-.emote-src-link:hover .emote-src-icon {
-  color: color-mix(in srgb, var(--src-tone, var(--accent)) 84%, var(--ink));
 }
 .emote-src-link:hover .emote-src-label {
   text-decoration: underline;
@@ -296,35 +321,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.3;
 }
 .emote-src-arrow {
   flex: none;
-  margin-left: -1px;
+  margin-left: -2px;
   font-size: .62rem;
   line-height: 1;
-  opacity: .56;
+  opacity: .52;
   transition: opacity 120ms, transform 120ms;
 }
 .emote-src-link:hover .emote-src-arrow {
-  opacity: 1;
+  opacity: .95;
   transform: translate(1px, -1px);
 }
 .emote-src-quest-sub {
   flex: none;
-  border-color: color-mix(in srgb, var(--src-tone) 22%, var(--line));
-  background: color-mix(in srgb, var(--src-tone) 6%, var(--paper));
-  color: color-mix(in srgb, var(--src-tone) 40%, var(--dim));
-}
-.emote-src-quest-sub .emote-src-icon {
-  color: color-mix(in srgb, var(--src-tone) 66%, var(--dim));
+  border-color: color-mix(in srgb, var(--src-tone) 18%, var(--line));
+  background: color-mix(in srgb, var(--src-tone) 4%, var(--paper));
+  color: color-mix(in srgb, var(--src-tone) 24%, var(--dim));
 }
 .emote-src-quest-sub:hover {
-  border-color: color-mix(in srgb, var(--src-tone) 50%, var(--line));
-  background: color-mix(in srgb, var(--src-tone) 15%, var(--paper));
-  color: color-mix(in srgb, var(--src-tone) 54%, var(--ink));
-}
-.emote-src-quest-sub:hover .emote-src-icon {
-  color: color-mix(in srgb, var(--src-tone) 82%, var(--ink));
+  border-color: color-mix(in srgb, var(--src-tone) 46%, var(--line));
+  background: color-mix(in srgb, var(--src-tone) 11%, var(--paper));
+  color: var(--ink);
 }
 
 /* In-game feature icons (extracted from ui/uld/emote_hr1.tex + loop/weapon SVGs).
@@ -375,44 +395,63 @@
   background: var(--selected);
 }
 .emote-badge {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
+  padding: 1px 7px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 5px;
   background: var(--rail);
   color: var(--dim);
-  font-size: .68rem;
-  line-height: 1.35;
+  font-size: .71rem;
+  line-height: 1.3;
   white-space: nowrap;
+}
+.emote-card-tags .emote-badge {
+  height: 24px;
+  padding: 0 7px;
+  line-height: 1;
 }
 .emote-badge-accent {
   background: var(--selected);
   color: var(--ink);
 }
 .emote-badge-ach {
-  --src-tone: #287458;
-  --src-tone: light-dark(#287458, #5eb391);
+  --src-tone: #7d4769;
+  --src-tone: light-dark(#7d4769, #c48cb0);
   flex: 0 1 auto;
-  gap: 3px;
+  gap: 5px;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  border-color: color-mix(in srgb, var(--src-tone) 26%, var(--line));
-  background: color-mix(in srgb, var(--src-tone) 9%, var(--paper));
-  color: color-mix(in srgb, var(--src-tone) 36%, var(--ink));
+  border-color: color-mix(in srgb, var(--src-tone) 20%, var(--line));
+  background: color-mix(in srgb, var(--src-tone) 5.5%, var(--paper));
+  color: color-mix(in srgb, var(--src-tone) 18%, var(--ink));
+}
+.emote-card-tags .emote-badge-ach {
+  padding: 0 7px 0 4px;
 }
 .emote-badge-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.3;
 }
 .emote-badge-static {
   flex: none;
   border-color: color-mix(in srgb, var(--line) 74%, transparent);
   background: color-mix(in srgb, var(--rail) 65%, var(--paper));
   color: color-mix(in srgb, var(--dim) 90%, var(--paper));
+}
+.emote-ach-icon {
+  display: block;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
 }
 .emote-boot-grid {
   padding: 12px clamp(16px, 2vw, 24px) 20px;
@@ -720,7 +759,7 @@
     padding: 10px var(--catalog-pad-x) 14px;
   }
   .emote-card {
-    padding: 10px;
+    padding: 11px 11px;
     gap: 10px;
   }
   .emote-card-icon {

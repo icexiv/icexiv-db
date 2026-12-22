@@ -1,3 +1,4 @@
+import { resolveQuestIcon, type QuestIconKey } from './quest-icons';
 import type { SqliteDatabase, SqliteStatement } from './sqlite';
 
 export type RelationDirection = 'source' | 'use';
@@ -33,6 +34,7 @@ export interface QuestRelationEntry {
   questName: string;
   level: string;
   sectionShort: string;
+  questIcon: QuestIconKey;
   genreName: string;
   role: string;
   roleLabel: string;
@@ -310,6 +312,11 @@ export function createRelationRegistry(ctx: RelationContext) {
     toItemRef,
   } = ctx;
 
+  const hasQuestEventIcon = db
+    .prepare('PRAGMA table_info(quests)')
+    .all<{ name: string }>()
+    .some(col => col.name === 'event_icon');
+
   const stmts: Record<string, SqliteStatement> = hasItemRelations
     ? {
         summary: db.prepare(`
@@ -364,6 +371,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         questPage: db.prepare(`
           SELECT ir.target_id AS quest_id, ir.role, ir.qty, ir.hq, ir.meta_json,
                  q.name, q.level, q.section, q.genre, q.repeatable
+                 ${hasQuestEventIcon ? ', q.event_icon' : ', 0 AS event_icon'}
           FROM item_relations ir
           JOIN quests q ON q.id = ir.target_id
           WHERE ir.item_id = ? AND ir.direction = ? AND ir.kind = 'quest'
@@ -602,7 +610,7 @@ export function createRelationRegistry(ctx: RelationContext) {
     if (!total || offset >= total) return { total, entries: [] };
     const rows = stmts.questPage.all<{
       quest_id: number; role: string; qty: number; hq: number; meta_json: string | null;
-      name: string; level: number; section: string; genre: number; repeatable: number;
+      name: string; level: number; section: string; genre: number; repeatable: number; event_icon: number;
     }>(itemId, direction, limit, offset);
     const entries: QuestRelationEntry[] = rows.map(r => {
       const genre = lookup<{ name: string }>('quest_genres', Number(r.genre));
@@ -614,6 +622,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         questName: r.name,
         level: String(r.level),
         sectionShort: sectionShort[r.section] ?? '未',
+        questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
         genreName: genre?.name ?? '未分类',
         role: r.role,
         roleLabel: formatted.roleLabel,

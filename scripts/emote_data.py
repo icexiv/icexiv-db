@@ -48,6 +48,30 @@ _VERSION_NUM_RE = re.compile(r"^(\d+)\.(\d+)(.*)$")
 _VERSION_EXP_RE = re.compile(r"^(\d+)\.x$")
 _PUA_PREFIX_RE = re.compile(r"[\ue000-\uf8ff]\s*")
 
+# Bundled static achievement icon keys in static/achievement-icons/<key>.png
+# (extracted from SqPack: #1966 -> 000510_hr1.tex; default -> MainCommand #6 000006_hr1.tex).
+_BUNDLED_ACHIEVEMENT_ICONS = {
+    1966: "510",
+}
+
+
+def resolve_quest_icon(event_icon: int, repeatable: int = 0) -> str:
+    """Map Quest.EventIconType + IsRepeatable to static/quest-icons/<key>.png."""
+    ev = int(event_icon or 0)
+    rep = bool(repeatable)
+    if ev == 3:
+        return "msq"
+    if ev in (8, 10):
+        return "feature-repeat" if rep else "feature"
+    if rep:
+        return "side-repeat"
+    return "side"
+
+
+def resolve_achievement_icon(achievement_id: int) -> str:
+    """Map Achievement ID to static/achievement-icons/<key>.png."""
+    return _BUNDLED_ACHIEVEMENT_ICONS.get(int(achievement_id or 0), "default")
+
 
 def _clean_quest_name(name: str) -> str:
     return _PUA_PREFIX_RE.sub("", name).strip()
@@ -174,6 +198,7 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
                 emote_ach_raw[eid] = (int(target_id), m_name, m_desc)
 
     item_names: dict[int, str] = {}
+    item_icons: dict[int, int] = {}
     item_patches: dict[int, str] = {}
     has_items = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'items'"
@@ -181,15 +206,17 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
     if has_items and emote_item_ids:
         all_iids = sorted({iid for iids in emote_item_ids.values() for iid in iids})
         placeholders = ",".join("?" for _ in all_iids)
-        for iid, iname, patch_str in conn.execute(
-            f"SELECT id, name, patch FROM items WHERE id IN ({placeholders})", all_iids
+        for iid, iname, iicon, patch_str in conn.execute(
+            f"SELECT id, name, icon, patch FROM items WHERE id IN ({placeholders})", all_iids
         ):
             if iname:
                 item_names[int(iid)] = str(iname)
+            item_icons[int(iid)] = int(iicon or 0)
             if patch_str:
                 item_patches[int(iid)] = str(patch_str)
 
     quest_names: dict[int, str] = {}
+    quest_icons: dict[int, str] = {}
     quest_meta: dict[int, tuple[int, int]] = {}
     has_quests = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quests'"
@@ -197,13 +224,15 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
     if has_quests and emote_quest_ids:
         all_qids = sorted({qid for qids in emote_quest_ids.values() for qid in qids})
         placeholders = ",".join("?" for _ in all_qids)
-        for qid, qname, exp, fest in conn.execute(
-            f"SELECT id, name, expansion, festival FROM quests WHERE id IN ({placeholders})", all_qids
+        for qid, qname, exp, fest, ev_icon, repeatable in conn.execute(
+            f"SELECT id, name, expansion, festival, event_icon, repeatable FROM quests WHERE id IN ({placeholders})",
+            all_qids,
         ):
             if qname:
                 cleaned = _clean_quest_name(str(qname))
                 if cleaned:
                     quest_names[int(qid)] = cleaned
+            quest_icons[int(qid)] = resolve_quest_icon(ev_icon, repeatable)
             quest_meta[int(qid)] = (int(exp), int(fest))
 
     ach_info: dict[int, tuple[str, str]] = {}
@@ -281,19 +310,19 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
         for iid in emote_item_ids.get(eid, ()):
             iname = item_names.get(iid, "")
             if iname:
-                src_info["i"] = [iid, iname]
+                src_info["i"] = [iid, iname, item_icons.get(iid, 0)]
                 break
         for qid in q_ids:
             qname = quest_names.get(qid, "")
             if qname:
-                src_info["q"] = [qid, qname]
+                src_info["q"] = [qid, qname, quest_icons.get(qid, "side")]
                 break
         if eid in emote_ach_raw:
             aid, m_name, m_desc = emote_ach_raw[eid]
             a_name, a_desc = ach_info.get(aid, ("", ""))
             a_name = a_name or m_name or str(ach_lookup.get(str(aid)) or f"成就 #{aid}")
             a_desc = a_desc or m_desc
-            src_info["a"] = [aid, a_name, a_desc]
+            src_info["a"] = [aid, a_name, a_desc, resolve_achievement_icon(aid)]
 
         row_data: list = [
             eid,
@@ -321,7 +350,7 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
         for maj in sorted(expansion_counts, key=int, reverse=True)
     ]
 
-    asset_path = f"generated/emotes-{sha256(b'emote-catalog-v3\0' + digest.encode())[:16]}"
+    asset_path = f"generated/emotes-{sha256(b'emote-catalog-v4\0' + digest.encode())[:16]}"
     assets = root / "static" / asset_path
     emit_json(assets / "index.json", index_rows)
     emit_json(assets / "filters.json", {
