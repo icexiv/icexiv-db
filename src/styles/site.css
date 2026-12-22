@@ -265,7 +265,7 @@ button:hover:not(:disabled),select:hover,input:hover {border-color:var(--accent)
 #lookup-results h2:not(:first-child) {margin-top:4px;border-top:1px solid #f0f0f0;padding-top:8px}
 #lookup-results a {display:flex;align-items:center;gap:8px;padding:5px 8px;min-height:32px;color:var(--ink);border-radius:4px}
 #lookup-results a:is(:hover,:focus-visible) {background:var(--selected)}
-#lookup-results img {width:26px;height:26px;flex:none}
+#lookup-results a > img {width:26px;height:26px;flex:none}
 #lookup-results small {margin-left:auto;color:var(--dim);white-space:nowrap;font-size:.74rem}
 .lookup-duty-mark {flex:none;width:9px;height:9px;margin:0 8px;border-radius:2px;background:var(--duty-color,#2563eb);transform:rotate(45deg)}
 .lookup-quest-icon {flex:none;margin:0 2px}
@@ -595,7 +595,7 @@ td .item-icon {margin-right:8px}
 .relation-row-linkable:hover:not(:has(:is(a:not(.relation-row-link),button):hover)) .relation-row-link {color:var(--accent);text-decoration-color:var(--ink)}
 .relation-rows:has(> .relation-row-linkable:only-child:hover:not(:has(:is(a:not(.relation-row-link),button):hover))) {border-color:color-mix(in srgb,var(--line) 45%,var(--accent))}
 /* Canonical site-wide FFXIV Quest primitives: QuestIcon, QuestRow, QuestChip */
-.quest-icon {display:inline-grid;place-items:center;flex:none;width:var(--quest-icon-size,22px);height:var(--quest-icon-size,22px);line-height:0}
+.quest-icon {display:inline-grid;place-items:center;flex:none;width:var(--quest-icon-size,22px);height:var(--quest-icon-size,22px);line-height:0;vertical-align:middle}
 .quest-icon img {display:block;width:100%;height:100%;object-fit:contain}
 .relation-quest-icon {width:1.45rem;height:1.45rem}
 .relation-quest-icon img {width:22px;height:22px}

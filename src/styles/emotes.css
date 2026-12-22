@@ -271,9 +271,8 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
 }
 .emote-src-img-quest {
-  width: 18px;
-  height: 18px;
-  margin: -1px -1px -1px 0;
+  width: 100%;
+  height: 100%;
 }
 .emote-src-img-ach {
   width: 16px;
