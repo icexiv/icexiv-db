@@ -158,7 +158,7 @@ test.describe('without JavaScript', () => {
     const sidebarList = page.locator('.update-sidebar ol');
     await expect(sidebarList.locator('a')).toHaveCount(18);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.4.0）');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.4.1）');
     await expect(page.locator('.update-detail article')).toContainText('环境反射与边缘光照');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
@@ -951,7 +951,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.4.0', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.4.1', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],
