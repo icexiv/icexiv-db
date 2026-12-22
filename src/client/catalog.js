@@ -423,6 +423,18 @@ async function start() {
     filterChevron.className = 'catalog-filter-chevron';
     filterChevron.innerHTML = '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5.25 7 8.75l3.5-3.5"/></svg>';
     filterToggle.append(filterToggleLabel, filterBadge, filterChevron);
+    const revealFilterBox = () => {
+      if (typeof window === 'undefined' || typeof window.scrollTo !== 'function') return;
+      if (typeof filterBox.getBoundingClientRect !== 'function' || typeof tabsBar.getBoundingClientRect !== 'function') return;
+      const stickyBottom = tabsBar.getBoundingClientRect().bottom;
+      const rect = filterBox.getBoundingClientRect();
+      if (rect.top < stickyBottom - 2) {
+        const targetTop = Math.max(0, window.scrollY + rect.top - stickyBottom);
+        const reduced = typeof window.matchMedia === 'function'
+          && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+      }
+    };
     const applyFilterExpanded = expanded => {
       filterExpanded = expanded;
       filterBox.hidden = !filterExpanded;
@@ -430,7 +442,10 @@ async function start() {
       filterToggleLabel.textContent = filterExpanded ? '收起筛选' : '筛选';
     };
     applyFilterExpanded(filterExpanded);
-    filterToggle.addEventListener('click', () => applyFilterExpanded(!filterExpanded));
+    filterToggle.addEventListener('click', () => {
+      applyFilterExpanded(!filterExpanded);
+      if (filterExpanded) revealFilterBox();
+    });
 
     const toolbar = element('div', null, 'results-toolbar');
     toolbar.tabIndex = -1;
@@ -815,15 +830,30 @@ async function start() {
       });
       const pages = Math.max(1, Math.ceil(results.length / pageSize));
       state.page = Math.min(state.page, pages);
+      const groupedCards = cards && (state.byPatch || groupSet);
+      grid.className = groupedCards ? 'item-grid is-grouped' : 'item-grid';
       const fragment = document.createDocumentFragment();
+      let currentTarget = fragment;
       function groupHeading(title, count, level) {
+        if (groupedCards && level === 'h2') {
+          const groupLi = element('li', null, 'result-group');
+          const heading = element('div', null, 'result-heading');
+          const head = element('h2', title);
+          if (count != null) head.append(element('small', ` · ${count} 件`));
+          heading.append(head);
+          const cardsUl = element('ul', null, 'item-grid-cards');
+          groupLi.append(heading, cardsUl);
+          fragment.append(groupLi);
+          currentTarget = cardsUl;
+          return;
+        }
         const row = element(cards ? 'li' : 'tr', null,'result-heading');
         const cell = cards ? row : element('th');
         if (!cards) {cell.colSpan = 3; row.append(cell);}
         const head = element(level,title);
         if (count != null) head.append(element('small',` · ${count} 件`));
         cell.append(head);
-        fragment.append(row);
+        currentTarget.append(row);
       }
       let offset = (state.page-1)*pageSize, remaining = pageSize, previousPatch;
       for (const batch of batches(results,state.byPatch,groupSet,sets)) {
@@ -857,7 +887,7 @@ async function start() {
         const effect = consumable && !cardBuffs.length
           ? (state.hq ? facets.consumablesHq?.[id] : facets.consumables?.[id]) || ''
           : '';
-        fragment.append((cards ? itemCard : itemRow)({
+        currentTarget.append((cards ? itemCard : itemRow)({
           id, name, kind, patch, detail: levels || effect, buffs: cardBuffs, duration, icon, link,
         }));
         }

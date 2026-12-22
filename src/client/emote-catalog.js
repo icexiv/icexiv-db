@@ -346,9 +346,19 @@ if (page && root && page.dataset.indexUrl) {
       groupBtn.setAttribute('aria-pressed', String(state.byPatch));
     }
 
+    function revealFilterBox() {
+      const stickyBottom = tabsBar.getBoundingClientRect().bottom;
+      const rect = filterBox.getBoundingClientRect();
+      if (rect.top < stickyBottom - 2) {
+        const targetTop = Math.max(0, window.scrollY + rect.top - stickyBottom);
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+      }
+    }
     filterToggle.addEventListener('click', () => {
       filtersOpen = !filtersOpen;
       syncFilterToggle();
+      if (filtersOpen) revealFilterBox();
     });
 
     const grid = el('ul', null, 'emote-grid');
@@ -507,6 +517,7 @@ if (page && root && page.dataset.indexUrl) {
       grid.hidden = false;
       emptyNotice.hidden = true;
 
+      grid.classList.toggle('is-grouped', state.byPatch);
       const frag = document.createDocumentFragment();
       if (state.byPatch) {
         const dir = state.sort === 'patch-asc' ? 1 : -1;
@@ -529,14 +540,17 @@ if (page && root && page.dataset.indexUrl) {
         for (const versionLabel of orderedVersions) {
           const list = grouped.get(versionLabel);
           list.sort(compareWithinGroup);
-          const headingLi = el('li', null, 'result-heading');
+          const groupLi = el('li', null, 'result-group');
+          const heading = el('div', null, 'result-heading');
           const h2 = el('h2', versionLabel);
           h2.append(el('small', ` · ${list.length} 条`));
-          headingLi.append(h2);
-          frag.append(headingLi);
+          heading.append(h2);
+          const cardsUl = el('ul', null, 'emote-grid-cards');
           for (const row of list) {
-            frag.append(buildCard(row));
+            cardsUl.append(buildCard(row));
           }
+          groupLi.append(heading, cardsUl);
+          frag.append(groupLi);
         }
       } else {
         if (state.sort === 'patch') {

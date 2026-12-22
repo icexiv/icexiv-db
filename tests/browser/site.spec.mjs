@@ -1593,7 +1593,7 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await groupBtn.click();
     await expect(groupBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(page).toHaveURL(/versions=1/);
-    const headings = page.locator('#emote-catalog .emote-grid > .result-heading');
+    const headings = page.locator('#emote-catalog .emote-grid .result-heading');
     expect(await headings.count()).toBeGreaterThanOrEqual(20);
     await expect(headings.first()).toContainText('7.55');
     await expect(headings.first()).toContainText('条');
@@ -1678,4 +1678,112 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
       expect(overflow, `${url} horizontal overflow`).toBeLessThanOrEqual(0);
     }
   });
+});
+
+test.describe('unified sticky catalog tabs and secondary headers', () => {
+  async function measureSticky(page, { rootSel, secondarySel, scrollY }) {
+    await page.evaluate(y => window.scrollTo(0, y), scrollY);
+    await page.waitForTimeout(80);
+    return page.evaluate(({ rootSel, secondarySel }) => {
+      const header = document.querySelector('.site-header');
+      const tabs = document.querySelector(`${rootSel} .catalog-tabs-bar`);
+      const filterBox = document.querySelector(`${rootSel} .filter-box`);
+      const secondaries = [...document.querySelectorAll(`${rootSel} ${secondarySel}`)];
+      const headerRect = header.getBoundingClientRect();
+      const tabsRect = tabs.getBoundingClientRect();
+      const stuckList = secondaries
+        .map(el => ({ el, r: el.getBoundingClientRect(), text: (el.textContent || '').trim().slice(0, 32) }))
+        .filter(({ r }) => r.width > 0 && r.height > 0 && Math.abs(r.top - tabsRect.bottom) <= 1.5);
+      const stuckLast = stuckList.at(-1);
+      const filterRect = filterBox && !filterBox.hidden ? filterBox.getBoundingClientRect() : null;
+      return {
+        scrollY: window.scrollY,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        header: { top: headerRect.top, bottom: headerRect.bottom, height: headerRect.height },
+        tabs: { top: tabsRect.top, bottom: tabsRect.bottom, height: tabsRect.height, left: tabsRect.left, right: tabsRect.right },
+        secondary: stuckLast ? {
+          top: stuckLast.r.top,
+          bottom: stuckLast.r.bottom,
+          height: stuckLast.r.height,
+          left: Math.min(...stuckList.map(x => x.r.left)),
+          right: Math.max(...stuckList.map(x => x.r.right)),
+          text: stuckLast.text,
+        } : null,
+        filterBottom: filterRect ? filterRect.bottom : null,
+      };
+    }, { rootSel, secondarySel });
+  }
+
+  for (const vp of [
+    { name: 'desktop', width: 1280, height: 800, topbar: 52, tabsH: 44 },
+    { name: 'mobile', width: 390, height: 844, topbar: 44, tabsH: 76 },
+  ]) {
+    test(`${vp.name} (${vp.width}x${vp.height}): /items/, /npcs/, /emotes/ align sticky tabs and secondary headers with 0px gap/overlap`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+
+      const cases = [
+        {
+          url: 'items/index.html',
+          ready: '#catalog .item-grid .item-card',
+          rootSel: '#catalog',
+          secondarySel: '.item-grid .result-group > .result-heading',
+          scrollY: 900,
+        },
+      ];
+      if (HAS_NPCS_TABLE) {
+        cases.push({
+          url: 'npcs/index.html',
+          ready: '#npc-catalog .npc-list-table tbody tr',
+          rootSel: '#npc-catalog',
+          secondarySel: '.npc-list-table thead th',
+          scrollY: 750,
+        });
+      }
+      if (HAS_EMOTES_TABLE) {
+        cases.push({
+          url: 'emotes/index.html?versions=1',
+          ready: '#emote-catalog .emote-grid .emote-card',
+          rootSel: '#emote-catalog',
+          secondarySel: '.emote-grid .result-group > .result-heading',
+          scrollY: 1120,
+        });
+      }
+
+      for (const c of cases) {
+        await page.goto(c.url);
+        await expect(page.locator(c.ready).first()).toBeVisible();
+
+        const m = await measureSticky(page, c);
+        expect(m.scrollY, `${c.url} actually scrolled`).toBeGreaterThanOrEqual(600);
+        expect(m.overflow, `${c.url} zero horizontal overflow`).toBeLessThanOrEqual(0);
+        expect(Math.abs(m.header.bottom - vp.topbar), `${c.url} header bottom`).toBeLessThanOrEqual(1);
+        expect(Math.abs(m.tabs.top - m.header.bottom), `${c.url} tabs flush below header`).toBeLessThanOrEqual(1);
+        expect(Math.abs(m.tabs.height - vp.tabsH), `${c.url} tabs height matches --catalog-tabs-h`).toBeLessThanOrEqual(1);
+        expect(m.secondary, `${c.url} secondary sticky header stuck below tabs`).not.toBeNull();
+        expect(Math.abs(m.secondary.top - m.tabs.bottom), `${c.url} secondary header flush below tabs`).toBeLessThanOrEqual(1);
+        expect(Math.abs(m.secondary.left - m.tabs.left), `${c.url} secondary left aligned with tabs`).toBeLessThanOrEqual(1);
+        expect(Math.abs(m.secondary.right - m.tabs.right), `${c.url} secondary right aligned with tabs`).toBeLessThanOrEqual(1);
+        if (m.filterBottom !== null) {
+          expect(m.filterBottom, `${c.url} filter-box scrolls away and is not sticky`).toBeLessThan(m.tabs.top);
+        }
+
+        // Clicking filter toggle to expand while scrolled deep scrolls filter-box cleanly into view below sticky tabs
+        const toggle = page.locator(`${c.rootSel} .catalog-filter-toggle`);
+        if ((await toggle.getAttribute('aria-expanded')) === 'true') {
+          await toggle.click();
+          await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+          await page.evaluate(y => window.scrollTo(0, y), c.scrollY);
+          await page.waitForTimeout(60);
+        }
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(page.locator(`${c.rootSel} .filter-box`)).toBeVisible();
+        await expect.poll(async () => page.evaluate(rootSel => {
+          const tabs = document.querySelector(`${rootSel} .catalog-tabs-bar`);
+          const box = document.querySelector(`${rootSel} .filter-box`);
+          return Math.round(box.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom);
+        }, c.rootSel), { timeout: 2000 }).toBeGreaterThanOrEqual(-2);
+      }
+    });
+  }
 });

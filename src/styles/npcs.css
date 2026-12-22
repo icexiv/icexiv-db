@@ -141,10 +141,11 @@
 }
 .npc-list-table thead th {
   position: sticky;
-  top: var(--topbar-h);
-  z-index: 2;
+  top: calc(var(--topbar-h) + var(--catalog-tabs-h));
+  z-index: 4;
   padding: 8px 14px;
   border-bottom: 1px solid var(--line);
+  box-shadow: inset 0 -1px 0 var(--line);
   background: var(--rail);
   color: var(--dim);
   font-size: .74rem;

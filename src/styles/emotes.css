@@ -101,42 +101,22 @@
 }
 
 /* Catalog card grid */
-.emote-grid {
+.emote-grid,
+.emote-grid-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: 8px;
   margin: 0;
-  padding: 12px clamp(16px, 2vw, 24px) 20px;
+  padding: 12px var(--catalog-pad-x) 20px;
   list-style: none;
 }
-.emote-grid > li {
+.emote-grid-cards {
+  padding: 10px var(--catalog-pad-x) 14px;
+}
+.emote-grid > li,
+.emote-grid-cards > li {
   display: flex;
   min-width: 0;
-}
-.emote-grid > .result-heading {
-  display: flex;
-  align-items: baseline;
-  grid-column: 1 / -1;
-  padding: 6px 10px;
-  margin-top: 8px;
-  border-radius: 6px;
-  background: var(--rail);
-  border: 1px solid var(--line);
-}
-.emote-grid > .result-heading:first-child {
-  margin-top: 0;
-}
-.emote-grid > .result-heading h2 {
-  margin: 0;
-  font-size: .92rem;
-  font-weight: 650;
-  line-height: 1.35;
-  color: var(--ink);
-}
-.emote-grid > .result-heading small {
-  font-weight: 400;
-  font-size: .78rem;
-  color: var(--dim);
 }
 .emote-card {
   display: flex;
@@ -594,10 +574,11 @@
     font-size: .74rem;
   }
   .emote-grid,
-  .emote-boot-grid {
+  .emote-boot-grid,
+  .emote-grid-cards {
     grid-template-columns: 1fr;
     gap: 6px;
-    padding: 10px 12px 16px;
+    padding: 10px var(--catalog-pad-x) 14px;
   }
   .emote-card {
     padding: 10px;

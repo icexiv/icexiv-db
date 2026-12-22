@@ -239,9 +239,19 @@ if (page && root && page.dataset.indexUrl) {
       resetBtn.tabIndex = hasAnyFilter ? 0 : -1;
       resetBtn.setAttribute('aria-hidden', String(!hasAnyFilter));
     }
+    function revealFilterBox() {
+      const stickyBottom = tabsBar.getBoundingClientRect().bottom;
+      const rect = filterBox.getBoundingClientRect();
+      if (rect.top < stickyBottom - 2) {
+        const targetTop = Math.max(0, window.scrollY + rect.top - stickyBottom);
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+      }
+    }
     filterToggle.addEventListener('click', () => {
       filtersOpen = !filtersOpen;
       syncFilterToggle();
+      if (filtersOpen) revealFilterBox();
     });
 
     const tableWrap = el('div', null, 'npc-table-wrap');
