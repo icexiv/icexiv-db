@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     sync::{
@@ -31,6 +32,14 @@ pub struct GcReport {
     pub removed_nodes: usize,
     pub removed_blobs: usize,
     pub reclaimed_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizeActorsReport {
+    pub total_actors: usize,
+    pub updated_actors: usize,
+    pub vfs_root: String,
+    pub actors_blob_sha: String,
 }
 
 pub fn verify(
@@ -340,6 +349,104 @@ pub async fn run_verify(
         .context("verify worker panicked")?
 }
 
+pub fn normalize_actors(
+    assets_dir: &Path,
+    dry_run: bool,
+    ui: &Ui,
+) -> Result<NormalizeActorsReport> {
+    const ACTORS_PATH: &str = "_actors.json";
+    const R_EYE_COLOR_IDX: usize = 9;
+    const L_EYE_COLOR_IDX: usize = 15;
+    const CUSTOMIZE_LEN: usize = 26;
+
+    let manifest = Manifest::load(assets_dir)?;
+    let stage = ui.stage("actors", None, 0);
+    stage.set_detail("reading _actors.json from VFS");
+
+    let blob_sha =
+        btree::lookup(assets_dir, &manifest.vfs_root, ACTORS_PATH)?.ok_or_else(|| {
+            anyhow::anyhow!("{ACTORS_PATH} not found in VFS root {}", manifest.vfs_root)
+        })?;
+    let raw = fs::read(cas::blob_path(assets_dir, &blob_sha))
+        .with_context(|| format!("read {ACTORS_PATH} blob {blob_sha}"))?;
+    let mut actors: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&raw).with_context(|| format!("parse {ACTORS_PATH}"))?;
+
+    let total_actors = actors.len();
+    let mut updated_actors = 0usize;
+    for (key, value) in &mut actors {
+        let Some(customize) = value.get_mut("customize").and_then(|v| v.as_array_mut()) else {
+            bail!("actor {key:?} is missing a customize array");
+        };
+        if customize.len() != CUSTOMIZE_LEN {
+            bail!(
+                "actor {key:?} has customize length {} (expected {CUSTOMIZE_LEN})",
+                customize.len()
+            );
+        }
+        let r_eye = customize[R_EYE_COLOR_IDX].clone();
+        let l_eye = &customize[L_EYE_COLOR_IDX];
+        if *l_eye != r_eye {
+            customize[L_EYE_COLOR_IDX] = r_eye;
+            updated_actors += 1;
+        }
+    }
+
+    if updated_actors == 0 || dry_run {
+        stage.finish(format!(
+            "{updated_actors}/{total_actors} actors need sync{}",
+            if dry_run { " (dry-run)" } else { "" }
+        ));
+        return Ok(NormalizeActorsReport {
+            total_actors,
+            updated_actors,
+            vfs_root: manifest.vfs_root,
+            actors_blob_sha: blob_sha,
+        });
+    }
+
+    let updated_bytes = serde_json::to_vec(&actors)?;
+    let (new_blob_sha, _) = cas::put_blob(assets_dir, &updated_bytes)?;
+    let mut updates = BTreeMap::new();
+    updates.insert(ACTORS_PATH.to_owned(), new_blob_sha.clone());
+    let upserted = btree::upsert_batch(assets_dir, Some(&manifest.vfs_root), &updates)?;
+    let (new_manifest, _) =
+        Manifest::write_updated(assets_dir, manifest.game_version, upserted.root)?;
+
+    stage.finish(format!(
+        "{updated_actors}/{total_actors} actors synced · +{} nodes",
+        upserted.nodes_written
+    ));
+
+    tracing::info!(
+        total_actors,
+        updated_actors,
+        old_blob_sha = %blob_sha,
+        new_blob_sha = %new_blob_sha,
+        vfs_root = %new_manifest.vfs_root,
+        nodes_written = upserted.nodes_written,
+        "normalized _actors.json left eye colors"
+    );
+
+    Ok(NormalizeActorsReport {
+        total_actors,
+        updated_actors,
+        vfs_root: new_manifest.vfs_root,
+        actors_blob_sha: new_blob_sha,
+    })
+}
+
+pub async fn run_normalize_actors(
+    assets_dir: PathBuf,
+    dry_run: bool,
+    ui: &Ui,
+) -> Result<NormalizeActorsReport> {
+    let ui_clone = ui.clone();
+    tokio::task::spawn_blocking(move || normalize_actors(&assets_dir, dry_run, &ui_clone))
+        .await
+        .context("normalize-actors worker panicked")?
+}
+
 pub async fn run_gc(assets_dir: PathBuf, dry_run: bool, ui: &Ui) -> Result<GcReport> {
     let ui_clone = ui.clone();
     tokio::task::spawn_blocking(move || gc(&assets_dir, dry_run, &ui_clone))
@@ -407,5 +514,68 @@ mod tests {
         fs::write(cas::blob_path(dir.path(), &b1), b"corrupted").unwrap();
         let err = verify(dir.path(), true, 4, &cancel, &ui).unwrap_err();
         assert!(format!("{err:#}").contains("SHA-256 mismatch"));
+    }
+
+    #[test]
+    fn normalize_actors_syncs_left_eye_color_and_preserves_other_vfs_paths() {
+        let dir = tempdir().unwrap();
+        let ui = Ui::new(true);
+        let cancel = AtomicBool::new(false);
+
+        let actors = serde_json::json!({
+            "1-0": {
+                "customize": [1, 0, 1, 50, 1, 4, 161, 0, 3, 30, 103, 0, 0, 0, 1, 0, 4, 5, 2, 0, 35, 50, 0, 0, 0, 0],
+                "equipment": [],
+                "sklb": "chara/human/c0101/skeleton/base/b0001/skl_c0101b0001.sklb"
+            },
+            "6-1": {
+                "customize": [6, 1, 1, 50, 11, 1, 1, 0, 16, 90, 90, 0, 12, 36, 0, 1, 4, 0, 1, 0, 43, 50, 0, 50, 0, 0],
+                "equipment": [],
+                "sklb": "chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb"
+            }
+        });
+        let (actors_sha, _) =
+            cas::put_blob(dir.path(), &serde_json::to_vec(&actors).unwrap()).unwrap();
+        let (other_sha, _) = cas::put_blob(dir.path(), b"keep-me").unwrap();
+
+        let mut entries = BTreeMap::new();
+        entries.insert("_actors.json".into(), actors_sha);
+        entries.insert("chara/other.mdl".into(), other_sha.clone());
+        let initial = btree::upsert_batch(dir.path(), None, &entries).unwrap();
+        Manifest::write_updated(
+            dir.path(),
+            "2026.11.25.0000.0000".into(),
+            initial.root.clone(),
+        )
+        .unwrap();
+
+        let dry = normalize_actors(dir.path(), true, &ui).unwrap();
+        assert_eq!(dry.total_actors, 2);
+        assert_eq!(dry.updated_actors, 2);
+        assert_eq!(dry.vfs_root, initial.root);
+
+        let applied = normalize_actors(dir.path(), false, &ui).unwrap();
+        assert_eq!(applied.total_actors, 2);
+        assert_eq!(applied.updated_actors, 2);
+        assert_ne!(applied.vfs_root, initial.root);
+
+        // Verify tree integrity, untouched keys, and synced customize[15].
+        let rep = verify(dir.path(), true, 4, &cancel, &ui).unwrap();
+        assert_eq!(rep.entries, 2);
+        assert_eq!(
+            btree::lookup(dir.path(), &applied.vfs_root, "chara/other.mdl").unwrap(),
+            Some(other_sha)
+        );
+        let updated_raw = fs::read(cas::blob_path(dir.path(), &applied.actors_blob_sha)).unwrap();
+        let updated: serde_json::Value = serde_json::from_slice(&updated_raw).unwrap();
+        assert_eq!(updated["1-0"]["customize"][9], 30);
+        assert_eq!(updated["1-0"]["customize"][15], 30);
+        assert_eq!(updated["6-1"]["customize"][9], 90);
+        assert_eq!(updated["6-1"]["customize"][15], 90);
+
+        // Second run is a no-op.
+        let noop = normalize_actors(dir.path(), false, &ui).unwrap();
+        assert_eq!(noop.updated_actors, 0);
+        assert_eq!(noop.vfs_root, applied.vfs_root);
     }
 }

@@ -49,6 +49,9 @@ pub enum Command {
 
     /// Remove unreachable index nodes and blobs not referenced by manifest.json
     Gc(GcArgs),
+
+    /// Normalize default try-on actor eye colors (sync customize[15] l_eye_color to customize[9] r_eye_color) in VFS _actors.json
+    NormalizeActors(NormalizeActorsArgs),
 }
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -149,6 +152,17 @@ pub struct GcArgs {
     pub assets: PathBuf,
 
     /// Report unreachable files without deleting anything
+    #[arg(long)]
+    pub dry_run: bool,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct NormalizeActorsArgs {
+    /// Path to assets directory
+    #[arg(long, default_value = "cdn/assets")]
+    pub assets: PathBuf,
+
+    /// Report actors that would be updated without modifying VFS
     #[arg(long)]
     pub dry_run: bool,
 }

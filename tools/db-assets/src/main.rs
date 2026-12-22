@@ -82,6 +82,21 @@ async fn run(args: Args, cancel: Arc<AtomicBool>, ui: &ui::Ui) -> Result<()> {
             ));
             Ok(())
         }
+        Command::NormalizeActors(norm) => {
+            ui.begin(if norm.dry_run {
+                "db-assets normalize-actors (dry-run)"
+            } else {
+                "db-assets normalize-actors"
+            });
+            let report = ops::run_normalize_actors(norm.assets, norm.dry_run, ui).await?;
+            ui.finish(&format!(
+                "{}/{} actors synced · root {}",
+                report.updated_actors,
+                report.total_actors,
+                &report.vfs_root[..12]
+            ));
+            Ok(())
+        }
     }
 }
 

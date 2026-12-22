@@ -150,7 +150,6 @@ fn read_node_raw(assets_dir: &Path, sha: &str) -> Result<(Vec<u8>, NodeIn)> {
 }
 
 /// Matches `upperBound(keys, target)` in `src/client/vfs-source.js`.
-#[cfg(test)]
 fn upper_bound(keys: &[String], target: &str) -> usize {
     keys.partition_point(|k| k.as_str() <= target)
 }
@@ -404,7 +403,6 @@ fn split_internal(
     Ok(out)
 }
 
-#[cfg(test)]
 pub fn lookup(assets_dir: &Path, root_sha: &str, raw_path: &str) -> Result<Option<String>> {
     let target = normalize_vfs_path(raw_path);
     let mut sha = root_sha.to_owned();
