@@ -50,6 +50,7 @@ const HAS_SHOP_TABLES = hasTable('shop_trades');
 const HAS_MAPS_TABLE = hasTable('maps');
 const HAS_NPCS_TABLE = hasTable('npcs');
 const HAS_ACHIEVEMENTS_TABLE = hasTable('achievements');
+const HAS_EMOTES_TABLE = hasTable('emotes');
 
 function readNpcFilterCounts() {
   if (!HAS_NPCS_TABLE) return { shop: 0, shopLocated: 0, located: 0 };
@@ -114,6 +115,28 @@ test.describe('without JavaScript', () => {
       await expect(page.locator('#同名-npc')).toBeVisible();
       await expect(page.locator('.npc-section .relation-rows .relation-mark').first()).toBeVisible();
       await expect(page.locator('db-preview')).toHaveCount(1);
+    }
+    if (HAS_EMOTES_TABLE) {
+      await page.goto('emotes/index.html');
+      await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(295);
+      await page.goto('emotes/158.html');
+      await expect(page.locator('h1')).toHaveText('深呼吸');
+      await expect(page.locator('#emote-sources')).toContainText('可靠的队长1');
+      await expect(page.locator('#emote-sources')).toContainText('完成10次分队攻略任务');
+      await expect(page.locator('db-preview')).toHaveCount(0);
+      await page.goto('emotes/113.html');
+      await expect(page.locator('h1')).toHaveText('深情拥抱');
+      await expect(page.locator('#emote-sources')).toContainText('天长地久');
+      await page.goto('emotes/207.html');
+      await expect(page.locator('h1')).toHaveText('看书');
+      await expect(page.locator('#emote-sources')).toContainText('演技教材·看书');
+      await expect(page.locator('#emote-sources')).toContainText('认真看书');
+      await expect(page.locator('db-preview')).toHaveCount(1);
+      await page.goto('items/30111.html');
+      await expect(page.locator('.item-unlocked-emotes')).toContainText('看书');
+      await expect(page.locator('.item-unlocked-emotes')).toContainText('认真看书');
+      await page.goto('quests/index.html?quest=67777');
+      await expect(page.locator('.quest-rewards a[href$="/emotes/121.html"]')).toContainText('准备战斗');
     }
   });
 
@@ -1501,4 +1524,67 @@ test('Phase 1 新增物品来源分组（活跃未链接商店、九宫幻卡、
     await expect(page.locator('#source-quest')).toContainText('神典石奖励');
     await checkZeroOverflow();
   }
+});
+
+test.describe('emotes catalog, detail, search and mobile layout', () => {
+  test.skip(!HAS_EMOTES_TABLE, 'requires emotes table in icexiv.sqlite');
+
+  test('catalog filters, URL sync, header slash lookup, and bidirectional links work', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('emotes/index.html');
+    await expect(page.locator('#emote-catalog-status')).toContainText('295');
+    await expect(page.locator('.emote-card')).toHaveCount(295);
+
+    // Filter by category tab "表情"
+    await page.getByRole('button', { name: /表情 \(29\)/ }).click();
+    await expect(page.locator('.emote-card')).toHaveCount(29);
+    await expect(page).toHaveURL(/cat=3/);
+
+    // Reset restores all 295 without shifting filter box height
+    const filterBox = page.locator('#emote-catalog .emote-filter-box');
+    const boxBefore = await filterBox.boundingBox();
+    await page.getByRole('button', { name: '重置筛选' }).click();
+    await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(295);
+    const boxAfter = await filterBox.boundingBox();
+    expect(Math.round(boxBefore.height)).toBe(Math.round(boxAfter.height));
+
+    // Filter by source "成就" -> 4 squadron exercises
+    await page.locator('#emote-catalog .emote-filters select').first().selectOption('achievement');
+    await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(4);
+    await expect(page.locator('#emote-catalog .emote-grid')).toContainText('深呼吸');
+
+    // Header global Ctrl+K slash search prioritizes emotes
+    const lookupInput = page.locator('#lookup-query');
+    await lookupInput.fill('/深呼吸');
+    const results = page.locator('#lookup-results');
+    await expect(results).toBeVisible();
+    await expect(results.locator('h2').first()).toContainText('情感动作');
+    await expect(results.locator('a[href$="/emotes/158.html"]')).toBeVisible();
+
+    await lookupInput.fill('/bstance');
+    await expect(results.locator('h2').first()).toContainText('情感动作');
+    await expect(results.locator('a[href$="/emotes/121.html"]')).toBeVisible();
+
+    // Navigate to /emotes/207.html and verify 1:N sibling + textbook + preview
+    await page.goto('emotes/207.html');
+    await expect(page.locator('h1')).toHaveText('看书');
+    await expect(page.locator('#emote-sources a[href$="/items/30111.html"]')).toBeVisible();
+    await expect(page.locator('#emote-sources a[href$="/emotes/296.html"]')).toBeVisible();
+    await expect(page.locator('db-preview')).toHaveCount(1);
+
+    // Click textbook item -> bidirectional link back to both emotes
+    await page.locator('#emote-sources a[href$="/items/30111.html"]').first().click();
+    await expect(page.locator('h1')).toHaveText('演技教材·看书');
+    await expect(page.locator('.item-unlocked-emotes a[href$="/emotes/207.html"]')).toBeVisible();
+    await expect(page.locator('.item-unlocked-emotes a[href$="/emotes/296.html"]')).toBeVisible();
+  });
+
+  test('mobile 390x844 has zero horizontal overflow on emote catalog and detail pages', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const url of ['emotes/index.html', 'emotes/158.html', 'emotes/207.html', 'items/30111.html']) {
+      await page.goto(url);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(overflow, `${url} horizontal overflow`).toBeLessThanOrEqual(0);
+    }
+  });
 });

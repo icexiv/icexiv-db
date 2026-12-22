@@ -166,3 +166,32 @@ def prepared_npcs(*, root=ROOT, data_dir=None):
         }
     finally:
         conn.close()
+
+
+def prepared_emotes(*, root=ROOT, data_dir=None):
+    receipt_path = root / "content/.data/prepared.json"
+    if not receipt_path.is_file():
+        return None
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    db_dir = _resolve_data_dir(root, data_dir)
+    _, db_path, _ = open_database(db_dir)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        has_emotes = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'emotes'").fetchone()
+        )
+        if not has_emotes:
+            return None
+        emote_ids = [
+            row[0]
+            for row in conn.execute("SELECT id FROM emotes ORDER BY category, sort_order, id").fetchall()
+        ]
+        if not emote_ids:
+            return None
+        return {
+            "count": len(emote_ids),
+            "assetPath": receipt.get("emoteAssetPath", ""),
+            "items": emote_ids,
+        }
+    finally:
+        conn.close()

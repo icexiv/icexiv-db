@@ -1,11 +1,12 @@
 ---
-import { items, npcs, quests } from '../lib/data';
+import { emotes, items, npcs, quests } from '../lib/data';
 import ChangelogDialog from './ChangelogDialog.astro';
 import { catalogUrl, siteRoot, siteUrl, type SiteSection } from '../lib/urls';
 interface Props { section?: SiteSection; path?: string }
 const { section, path = '' } = Astro.props;
 const isQuest = section === 'quests';
 const isNpc = section === 'npcs';
+const isEmote = section === 'emotes';
 const isDocs = path.startsWith('docs/');
 const sectionLabel = section === 'items'
   ? '物品图鉴'
@@ -13,11 +14,13 @@ const sectionLabel = section === 'items'
     ? '任务图鉴'
     : isNpc
       ? 'NPC 图鉴'
-      : section === 'updates'
-        ? '更新日志'
-        : isDocs
-          ? '技术文档'
-          : '';
+      : isEmote
+        ? '情感动作'
+        : section === 'updates'
+          ? '更新日志'
+          : isDocs
+            ? '技术文档'
+            : '';
 const revision = __REVISION__;
 ---
 <a class="skip-link" href="#page-content">跳到正文</a>
@@ -46,20 +49,22 @@ const revision = __REVISION__;
         </>
       )}
     </div>
-    <form id="item-lookup" role="search" action={catalogUrl(isQuest ? 'quests' : isNpc ? 'npcs' : 'items')}
+    <form id="item-lookup" role="search" action={catalogUrl(isQuest ? 'quests' : isNpc ? 'npcs' : isEmote ? 'emotes' : 'items')}
       data-section={section || 'items'}
       data-assets={siteRoot}
       data-items-url={catalogUrl('items')}
       data-quests-url={catalogUrl('quests')}
       data-npcs-url={catalogUrl('npcs')}
+      data-emotes-url={catalogUrl('emotes')}
       data-items-index={siteUrl(`${items.assetPath}/index.json`)}
       data-quests-index={siteUrl(`${quests.assetPath}/index.json`)}
       data-quests-graph={siteUrl(`${quests.assetPath}/graph.json`)}
-      data-npcs-index={npcs.assetPath ? siteUrl(`${npcs.assetPath}/index.json`) : ''}>
+      data-npcs-index={npcs.assetPath ? siteUrl(`${npcs.assetPath}/index.json`) : ''}
+      data-emotes-index={emotes.assetPath ? siteUrl(`${emotes.assetPath}/index.json`) : ''}>
       <label class="lookup-entry">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg>
         <input type="search" id="lookup-query" name="q" autocomplete="off" aria-keyshortcuts="Control+k Meta+k"
-          aria-label="搜索全站物品、任务、副本或 NPC" placeholder="搜索全站物品、任务、副本或 NPC"/>
+          aria-label="搜索全站物品、任务、副本、NPC 或 /情感动作" placeholder="搜索全站物品、任务、副本、NPC 或 /动作"/>
         <kbd aria-hidden="true">Ctrl + K</kbd>
       </label>
       <div id="lookup-results" aria-label="全站搜索建议" hidden></div>
@@ -106,6 +111,14 @@ const revision = __REVISION__;
         <path d="M5 20a7 7 0 0 1 14 0"/>
       </svg>
       <span>NPC</span>
+    </a>
+    <a href={catalogUrl('emotes')} aria-current={isEmote ? 'location' : undefined} title="情感动作图鉴">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5"/>
+        <path d="M8.8 14.5c.9 1.3 2 2 3.2 2s2.3-.7 3.2-2"/>
+        <path d="M9.2 9.8h.01M14.8 9.8h.01" stroke-width="2.4"/>
+      </svg>
+      <span>动作</span>
     </a>
   </nav>
 </aside>

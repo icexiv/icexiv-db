@@ -37,6 +37,7 @@ flowchart TB
 | 制作与配方 | `recipes` | 生产配方主表（成品、生产职业、产量） | [recipes](database/recipes.md) |
 | 商店与兑换 | `shops` / `shop_npcs` / `shop_trades` | 全量 NPC 商店、交互点位坐标与原子兑换规则（金币/神典石/工票/军票/收藏品/回收/鉴定等） | [shops](database/shops.md) |
 | NPC | `npcs` / `npc_locations` | 全部有名交互 NPC（ENpc）的身份、种族体型、外观穿搭、气泡台词、九宫幻卡、老主顾与地图坐标 | [npcs](database/npcs.md) |
+| 情感动作 | `emotes` / `emote_sources` | 全部有效玩家情感动作的分类、中英文斜杠指令、演出日志、时间轴变体与原生获取途径（初始/演技教材/任务/成就/提示） | [emotes](database/emotes.md) |
 | 地图 | `maps` | 游戏地图缩放参数、底图纹理标识与以太之光/都市传送网标注 | [maps](database/maps.md) |
 | 物品关系 | `item_relations` | 统一双向关系边表（配方产物/材料、秘籍解锁、商店购买、NPC 兑换、任务奖励/货币/神典石/交纳、成就奖励、九宫幻卡、幻化套装打包） | [item_relations](database/item_relations.md) |
 | 成就 | `achievements` | 全量有名成就基础元数据（名称、描述、点数、分类、大类与称号引用） | [achievements](database/achievements.md) |

@@ -287,6 +287,40 @@ CREATE TABLE item_routes (
   expected_json TEXT,
   expected_unlock TEXT
 );
+
+CREATE TABLE emotes (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  category INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL,
+  icon INTEGER NOT NULL,
+  patch INTEGER NOT NULL DEFAULT 1,
+  emote_mode INTEGER NOT NULL DEFAULT 0,
+  unlock_link INTEGER NOT NULL DEFAULT 0,
+  flags INTEGER NOT NULL DEFAULT 0,
+  text_command_id INTEGER NOT NULL DEFAULT 0,
+  cmd_zh TEXT NOT NULL DEFAULT '',
+  cmd_zh_short TEXT NOT NULL DEFAULT '',
+  cmd_en TEXT NOT NULL DEFAULT '',
+  cmd_en_short TEXT NOT NULL DEFAULT '',
+  cmd_desc TEXT NOT NULL DEFAULT '',
+  log_targeted TEXT NOT NULL DEFAULT '',
+  log_untargeted TEXT NOT NULL DEFAULT '',
+  timelines_json TEXT NOT NULL DEFAULT '[]',
+  variants_json TEXT
+);
+CREATE INDEX idx_emotes_order ON emotes(category, sort_order, id);
+CREATE INDEX idx_emotes_unlock ON emotes(unlock_link) WHERE unlock_link > 0;
+
+CREATE TABLE emote_sources (
+  emote_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  target_id INTEGER NOT NULL DEFAULT 0,
+  pos INTEGER NOT NULL DEFAULT 0,
+  meta_json TEXT,
+  PRIMARY KEY (emote_id, kind, target_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_emote_sources_target ON emote_sources(kind, target_id, emote_id);
 """
 
 
@@ -878,6 +912,73 @@ class IcexivDbWriter:
                         compact_json(m.get("markers") or []),
                     )
                     for m in map_rows
+                ),
+            )
+
+    def write_emotes(self, emotes_doc: dict) -> None:
+        lookups = emotes_doc.get("lookups", {})
+        if lookups.get("emote_categories"):
+            self.write_lookup("emote_categories", lookups["emote_categories"])
+
+        emote_rows = emotes_doc.get("emotes", [])
+        if emote_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO emotes (
+                  id, name, category, sort_order, icon, patch, emote_mode,
+                  unlock_link, flags, text_command_id,
+                  cmd_zh, cmd_zh_short, cmd_en, cmd_en_short, cmd_desc,
+                  log_targeted, log_untargeted, timelines_json, variants_json
+                ) VALUES (
+                  ?, ?, ?, ?, ?, ?, ?,
+                  ?, ?, ?,
+                  ?, ?, ?, ?, ?,
+                  ?, ?, ?, ?
+                )
+                """,
+                (
+                    (
+                        int(e["id"]),
+                        e["name"],
+                        int(e["category"]),
+                        int(e["sortOrder"]),
+                        int(e["icon"]),
+                        int(e.get("patch") or 1),
+                        int(e.get("emoteMode") or 0),
+                        int(e.get("unlockLink") or 0),
+                        int(e.get("flags") or 0),
+                        int(e.get("textCommandId") or 0),
+                        e.get("cmdZh") or "",
+                        e.get("cmdZhShort") or "",
+                        e.get("cmdEn") or "",
+                        e.get("cmdEnShort") or "",
+                        e.get("cmdDesc") or "",
+                        e.get("logTargeted") or "",
+                        e.get("logUntargeted") or "",
+                        compact_json(e.get("timelines") or []),
+                        compact_json(e["variants"]) if e.get("variants") else None,
+                    )
+                    for e in emote_rows
+                ),
+            )
+
+        source_rows = emotes_doc.get("sources", [])
+        if source_rows:
+            self._conn.executemany(
+                """
+                INSERT INTO emote_sources (
+                  emote_id, kind, target_id, pos, meta_json
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        int(eid),
+                        str(kind),
+                        int(target_id),
+                        int(pos),
+                        compact_json(meta) if meta else None,
+                    )
+                    for eid, kind, target_id, pos, meta in source_rows
                 ),
             )
 

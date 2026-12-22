@@ -18,7 +18,7 @@ const unlockEntries: [string, string][] = u ? [
   ...u.shopUnlocks.map(name => ['解锁商店', name] as [string, string]),
   ...(u.action ? [['解锁技能', u.action] as [string, string]] : []),
   ...u.generalActions.map(name => ['共通技能', name] as [string, string]),
-  ...(u.emote ? [['情感动作', u.emote] as [string, string]] : []),
+  ...(u.emote && !u.emoteRef ? [['情感动作', u.emote] as [string, string]] : []),
   ...(u.reputation > 0 ? [['友好度', `+${u.reputation}`] as [string, string]] : []),
 ] : [];
 const groups: [string, QuestItemEntry[]][] = [
@@ -30,7 +30,7 @@ const groups: [string, QuestItemEntry[]][] = [
   ['水晶奖励', r.catalyst],
 ];
 const hasExp = r.expValue > 0 || r.exp !== '0';
-const hasRewards = unlockEntries.length > 0 || r.gil !== '0' || hasExp || groups.some(([, list]) => list.length > 0);
+const hasRewards = Boolean(u?.emoteRef) || unlockEntries.length > 0 || r.gil !== '0' || hasExp || groups.some(([, list]) => list.length > 0);
 ---
 <section class="quest-rewards-section">
   <h2 id="任务奖励">解锁与奖励</h2>
@@ -38,6 +38,13 @@ const hasRewards = unlockEntries.length > 0 || r.gil !== '0' || hasExp || groups
     ? <p class="muted">无奖励记录。</p>
     : <div class="quest-rewards">
       {unlockEntries.map(([label, value]) => <p><strong>{label}</strong> {value}</p>)}
+      {u?.emoteRef && (
+        <p class="quest-reward-item">
+          <strong>情感动作</strong>
+          <img class="item-icon" src={iconUrl(u.emoteRef.icon)} alt=""/>
+          <a href={detailUrl('emotes', u.emoteRef.id)}>{u.emoteRef.name}</a>
+        </p>
+      )}
       {r.gil !== '0' && <p><strong>金币</strong> {Number(r.gil).toLocaleString('zh-CN')} G</p>}
       {hasExp && (
         r.expValue > 0

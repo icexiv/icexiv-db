@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const port = 14832;
+const port = Number(process.env.PLAYWRIGHT_PORT || 14832);
 const webgpu = process.env.TEST_WEBGPU === '1';
 
 export default defineConfig({
@@ -12,7 +12,9 @@ export default defineConfig({
     headless: !webgpu,
     launchOptions: {
       executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
-      args: webgpu ? ['--ozone-platform=x11', '--class=capture-chromium', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan'] : [],
+      args: webgpu
+        ? ['--ozone-platform=x11', '--class=capture-chromium', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan']
+        : ['--headless=new'],
     },
   },
   projects: [{ name: 'domestic' }],

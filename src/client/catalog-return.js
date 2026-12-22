@@ -9,14 +9,19 @@ function route(href, pattern) {
     && pattern.test(url.pathname.slice(base.pathname.length)) ? url : null;
 }
 const isNpc = Boolean(document.querySelector('#npc-catalog-page, #npc-detail'));
+const isEmote = Boolean(document.querySelector('#emote-catalog-page, #emote-detail'));
 const catalog = isNpc
   ? href => route(href, /^npcs\/(?:index\.html|page\/\d+\.html)?$/)
-  : href => route(href, /^(?:index\.html|items\/(?:index\.html|page\/\d+\.html)?)?$/);
+  : isEmote
+    ? href => route(href, /^emotes\/(?:index\.html)?$/)
+    : href => route(href, /^(?:index\.html|items\/(?:index\.html|page\/\d+\.html)?)?$/);
 const item = isNpc
   ? href => route(href, /^npcs\/\d+\.html$/)
-  : href => route(href, /^items\/\d+\.html$/);
+  : isEmote
+    ? href => route(href, /^emotes\/\d+\.html$/)
+    : href => route(href, /^items\/\d+\.html$/);
 const back = document.querySelector('.back-link a');
-const listing = document.querySelector('#catalog-page, #npc-catalog-page');
+const listing = document.querySelector('#catalog-page, #npc-catalog-page, #emote-catalog-page');
 const nav = window.navigation;
 
 // Stop at the first non-item: an unrelated older catalog is not our origin.

@@ -1,0 +1,249 @@
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+from scripts import db_data
+from scripts.db_data.emotes import clean_command_description, clean_log_message
+from scripts.export_loader import prepared_emotes
+from scripts.prepare import prepare
+
+
+def _write_csv(path: Path, columns: list[str], rows: list[list]):
+    lines = [
+        ",".join(columns),
+        ",".join(["str"] * len(columns)),
+    ]
+    for row in rows:
+        encoded = []
+        for v in row:
+            s = str(v)
+            if any(ch in s for ch in (",", '"', "\n", "\r")):
+                s = '"' + s.replace('"', '""') + '"'
+            encoded.append(s)
+        lines.append(",".join(encoded))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+
+
+class EmotePipelineTests(unittest.TestCase):
+    def test_sestring_cleaners(self):
+        raw_desc = (
+            "/惊讶 子命令\r\n/surprised\r\n做出惊讶的动作。\r\n>>子命令\r\n"
+            "<UIForeground>F201FA</UIForeground><UIGlow>F201FB</UIGlow>动作(motion)"
+            "<UIGlow>01</UIGlow><UIForeground>01</UIForeground>\r\n只做动作。"
+        )
+        cleaned = clean_command_description(raw_desc)
+        self.assertNotIn("<UIForeground>", cleaned)
+        self.assertNotIn("<UIGlow>", cleaned)
+        self.assertIn("动作(motion)", cleaned)
+        self.assertNotIn("\r", cleaned)
+
+        raw_log = (
+            "<If(PlayerParameter(7))><Sheet(ObjStr,PlayerParameter(7),0)/><Else/>ObjectParameter(2)</If>"
+            "对<If(PlayerParameter(8))><Sheet(ObjStr,PlayerParameter(8),0)/><Else/>ObjectParameter(3)</If>表示惊讶。"
+        )
+        self.assertEqual(clean_log_message(raw_log), "〈玩家〉对〈目标〉表示惊讶。")
+
+    def test_build_and_prepare_emotes_full_sources_and_variants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            csv_dir.mkdir()
+            data_dir = root / "cdn" / "data"
+
+            _write_csv(csv_dir / "Item.csv", [
+                "#", "Name", "Description", "Icon", "ItemUICategory", "ItemSearchCategory",
+                "LevelEquip", "LevelItem", "Rarity", "StackSize", "IsUnique", "IsUntradable",
+                "CanBeHq", "DyeCount", "EquipSlotCategory", "ClassJobCategory", "ItemAction",
+                "AdditionalData", "ModelMain", "ModelSub",
+            ], [
+                [30111, "演技教材·看书", "学习看书", 26435, 61, 0, 1, 1, 1, 1, "True", "True", "False", 0, 0, 0, 10, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+                [21307, "演技教材·表达爱意", "学习表达爱意", 26435, 61, 0, 1, 1, 1, 1, "True", "True", "False", 0, 0, 0, 11, 0, "0, 0, 0, 0", "0, 0, 0, 0"],
+            ])
+            _write_csv(csv_dir / "ItemAction.csv", ["#", "Action", "Data0", "Data1", "Data2"], [
+                [0, 0, 0, 0, 0],
+                [10, 2633, 70, 0, 0],
+                [11, 2633, 333, 0, 0],
+            ])
+            _write_csv(csv_dir / "EmoteCategory.csv", ["#", "Name"], [
+                [1, "通常"],
+                [2, "特别"],
+                [3, "表情"],
+            ])
+            _write_csv(csv_dir / "EmoteMode.csv", ["#", "StartEmote", "EndEmote"], [
+                [0, 0, 0],
+                [12, 0, 0],
+            ])
+            _write_csv(csv_dir / "ActionTimeline.csv", ["#", "Key"], [
+                [604, "facial/pose/base"],
+                [7357, "emote_sp/sp23"],
+                [8164, "emote_sp/sp71_loop"],
+                [5001, "emote_sp/sp04"],
+                [5002, "emote_sp/sp04_no_target"],
+                [4808, "emote/swim_under_emot01"],
+                [5555, "emote/breath_loop"],
+            ])
+            _write_csv(csv_dir / "TextCommand.csv", [
+                "#", "Command", "ShortCommand", "Description", "Alias", "ShortAlias",
+            ], [
+                [1, "/surprised", "", "/惊讶\r\n做出惊讶动作。", "/惊讶", ""],
+                [2, "/read", "", "/看书\r\n看书。", "/看书", ""],
+                [3, "/readloop", "", "/认真看书\r\n持续看书。", "/认真看书", ""],
+                [4, "/breathcontrol", "", "/深呼吸\r\n深呼吸。", "/深呼吸", ""],
+                [5, "/embrace", "", "/深情拥抱\r\n拥抱。", "/深情拥抱", ""],
+                [6, "/dote", "", "/表达爱意\r\n表达爱意。", "/表达爱意", ""],
+                [7, "/waterflip", "", "/水中翻跟头\r\n翻跟头。", "/水中翻跟头", ""],
+                [8, "/straightface", "/straight", "/平常\r\n面无表情。", "/平常", "/平常"],
+            ])
+            _write_csv(csv_dir / "LogMessage.csv", ["#", "Text"], [
+                [100, "<If(PlayerParameter(7))><Sheet(ObjStr,PlayerParameter(7),0)/><Else/>ObjectParameter(2)</If>深呼吸。"],
+            ])
+            _write_csv(csv_dir / "Emote.csv", [
+                "#", "Name", "ActionTimeline0", "ActionTimeline1", "ActionTimeline2",
+                "ActionTimeline3", "ActionTimeline4", "ActionTimeline5", "ActionTimeline6",
+                "UsableWhenMounted", "UsableWhenSwimming", "UsableWhenDiving",
+                "EmoteCategory", "EmoteMode", "UsableWhenFishing",
+                "DrawsWeapon", "SheathesWeapon", "Order", "TextCommand", "Icon",
+                "LogMessageTargeted", "LogMessageUntargeted", "UnlockLink", "Patch",
+            ], [
+                # Valid emotes
+                [1, "惊讶", 7357, 0, 7357, 0, 0, 0, 0, "True", "True", "True", 1, 0, "False", "False", "False", 10, 1, 246201, 0, 100, 0, 1],
+                [68, "表情：平常", 604, 0, 604, 604, 604, 604, 0, "True", "True", "True", 3, 0, "False", "False", "False", 20001, 8, 246101, 0, 0, 0, 1],
+                [113, "深情拥抱", 7357, 0, 0, 0, 0, 0, 0, "False", "False", "False", 1, 0, "False", "False", "False", 2008, 5, 246278, 0, 0, 229, 1],
+                [146, "表达爱意", 5001, 0, 0, 0, 0, 0, 0, "False", "False", "False", 1, 0, "False", "False", "False", 5000, 6, 246300, 0, 0, 333, 1],
+                # Companion variant (Order=0, TextCommand=0, shares UnlockLink=333)
+                [147, "表达爱意", 5002, 0, 0, 0, 0, 0, 0, "False", "False", "False", 1, 0, "False", "False", "False", 0, 0, 0, 0, 0, 333, 1],
+                [151, "水中翻跟头", 0, 0, 0, 0, 4808, 0, 0, "False", "False", "True", 2, 0, "False", "False", "False", 10050, 7, 246310, 0, 0, 340, 1],
+                [158, "深呼吸", 5555, 0, 0, 0, 0, 0, 0, "False", "False", "False", 2, 12, "False", "False", "False", 10100, 4, 246319, 0, 100, 373, 1],
+                [207, "看书", 7357, 0, 0, 0, 0, 0, 0, "True", "False", "False", 2, 0, "False", "False", "False", 10200, 2, 246350, 0, 0, 70, 550],
+                [296, "认真看书", 8164, 0, 0, 0, 0, 0, 0, "False", "False", "False", 2, 12, "False", "False", "False", 10201, 3, 246400, 0, 0, 70, 720],
+                # Internal /cpose row (must be filtered out)
+                [218, "改变姿势", 0, 0, 0, 0, 0, 0, 0, "False", "False", "False", 4, 0, "False", "False", "False", 0, 0, 0, 0, 0, 0, 1],
+            ])
+            q_cols = [
+                "#", "Name", "Expansion", "ClassJobLevel0", "ClassJobLevel1",
+                "PreviousQuestJoin", "QuestLockJoin", "IssuerStart", "IssuerLocation", "TargetEnd",
+                "IsRepeatable", "RepeatIntervalType", "Type", "Festival", "FestivalBegin", "FestivalEnd",
+                "BeastTribe", "BeastReputationRank", "QuestClassJobSupply",
+                "LevelMax", "ClassJobRequired", "QuestRewardOtherDisplay", "ExpFactor", "GilReward",
+                "ItemRewardType", "EmoteReward", "ActionReward", "OtherReward",
+                "PlaceName", "JournalGenre", "Icon", "EventIconType", "SortKey", "HideOfferIcon",
+                *(f"PreviousQuest{i}" for i in range(3)),
+                *(f"QuestLock{i}" for i in range(2)),
+                *(f"InstanceContent{i}" for i in range(3)),
+                *(f"Reward{i}" for i in range(7)),
+                *(f"ItemCountReward{i}" for i in range(7)),
+                *(f"OptionalItemReward{i}" for i in range(5)),
+                *(f"OptionalItemCountReward{i}" for i in range(5)),
+                *(f"OptionalItemIsHQReward{i}" for i in range(5)),
+            ]
+            def q_row(qid, name, emote_reward=0):
+                vals = {c: 0 for c in q_cols}
+                vals.update({
+                    "#": qid,
+                    "Name": name,
+                    "IsRepeatable": "False",
+                    "HideOfferIcon": "False",
+                    "EmoteReward": emote_reward,
+                    **{f"OptionalItemIsHQReward{i}": "False" for i in range(5)},
+                })
+                return [vals[c] for c in q_cols]
+            _write_csv(csv_dir / "Quest.csv", q_cols, [
+                q_row(66045, "拂晓血盟", 0),
+                q_row(66967, "遗失的挑战笔记", 0),
+                q_row(67114, "天长地久", 0),
+                q_row(67955, "恋人节的祝福", 146),
+            ])
+            _write_csv(csv_dir / "Achievement.csv", ["#", "Name", "Description"], [
+                [1966, "可靠的队长1", "完成10次分队攻略任务。"],
+            ])
+            _write_csv(csv_dir / "BannerObtainHintType.csv", ["#", "Text"], [
+                [51, "推进“重生之境”的支线任务进度后解锁获取条件"],
+            ])
+            _write_csv(csv_dir / "BannerCondition.csv", [
+                "#", "UnlockType1", "UnlockCriteria10", "UnlockType2", "UnlockCriteria2",
+                "PrerequisiteType", "Prerequisite", "UnlockHint",
+            ], [
+                [28, 5, 113, 2, 67114, 1, 66045, 0],
+                [116, 5, 158, 11, 1966, 1, 66967, 51],
+                [200, 5, 146, 6, 21307, 0, 0, 0],
+            ])
+
+            manifest = db_data.build(csv_dir, data_dir, commit="1" * 40)
+            self.assertEqual(manifest["files"]["database"]["emotes"], 8)
+
+            db_path = data_dir / "icexiv.sqlite"
+            conn = sqlite3.connect(db_path)
+            try:
+                schema_ver = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0]
+                self.assertEqual(schema_ver, "7")
+
+                ids = [r[0] for r in conn.execute("SELECT id FROM emotes ORDER BY id").fetchall()]
+                self.assertEqual(ids, [1, 68, 113, 146, 151, 158, 207, 296])
+
+                # Duplicate ShortAlias == Alias should be collapsed to empty string
+                zh, zh_short, en, en_short = conn.execute(
+                    "SELECT cmd_zh, cmd_zh_short, cmd_en, cmd_en_short FROM emotes WHERE id = 68"
+                ).fetchone()
+                self.assertEqual((zh, zh_short, en, en_short), ("/平常", "", "/straightface", "/straight"))
+
+                # Companion variant #147 attached to #146
+                var_json = conn.execute("SELECT variants_json FROM emotes WHERE id = 146").fetchone()[0]
+                variants = json.loads(var_json)
+                self.assertEqual(len(variants), 1)
+                self.assertEqual(variants[0]["emote"], 147)
+
+                # Achievement source on #158
+                src_158 = conn.execute(
+                    "SELECT kind, target_id, meta_json FROM emote_sources WHERE emote_id = 158"
+                ).fetchall()
+                self.assertEqual(len(src_158), 1)
+                self.assertEqual(src_158[0][:2], ("achievement", 1966))
+                meta_158 = json.loads(src_158[0][2])
+                self.assertEqual(meta_158["name"], "可靠的队长1")
+                self.assertEqual(meta_158["prereqQuest"], 66967)
+
+                # BannerCondition quest source on #113
+                src_113 = conn.execute(
+                    "SELECT kind, target_id, meta_json FROM emote_sources WHERE emote_id = 113"
+                ).fetchall()
+                self.assertEqual(src_113[0][:2], ("quest", 67114))
+
+                # 1:N textbook #30111 maps to both #207 and #296
+                book_emotes = [
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT emote_id FROM emote_sources WHERE kind = 'item' AND target_id = 30111 ORDER BY emote_id"
+                    ).fetchall()
+                ]
+                self.assertEqual(book_emotes, [207, 296])
+
+                # Dual source (item + quest + banner_hint) on #146
+                kinds_146 = {
+                    r[0]
+                    for r in conn.execute("SELECT kind FROM emote_sources WHERE emote_id = 146").fetchall()
+                }
+                self.assertEqual(kinds_146, {"item", "quest", "banner_hint"})
+            finally:
+                conn.close()
+
+            # Stage 2 prepare_emotes
+            prepare(data_dir, root=root)
+            prep = prepared_emotes(root=root, data_dir=data_dir)
+            self.assertIsNotNone(prep)
+            self.assertEqual(prep["count"], 8)
+            asset_dir = root / "static" / prep["assetPath"]
+            idx = json.loads((asset_dir / "index.json").read_text(encoding="utf-8"))
+            flt = json.loads((asset_dir / "filters.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(idx), 8)
+            self.assertEqual(flt["counts"]["total"], 8)
+            self.assertEqual(flt["counts"]["default"], 2)
+            self.assertEqual(flt["counts"]["item"], 3)
+            self.assertEqual(flt["counts"]["quest"], 2)
+            self.assertEqual(flt["counts"]["achievement"], 1)
+            self.assertEqual(flt["counts"]["other"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

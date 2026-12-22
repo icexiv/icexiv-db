@@ -6,13 +6,14 @@ import ItemRelations from '../../components/ItemRelations.astro';
 import NotFound from '../../components/NotFound.astro';
 import PortraitKit from '../../components/PortraitKit.astro';
 import SectionAnchor from '../../components/SectionAnchor.astro';
-import { itemDetail } from '../../lib/data';
+import { emotesByItem, itemDetail } from '../../lib/data';
 import { iconUrl, media, hasPreview } from '../../lib/media';
-import { catalogUrl, headingId } from '../../lib/urls';
+import { catalogUrl, detailUrl, headingId } from '../../lib/urls';
 
 const raw = Astro.params.id ?? '';
 const match = raw.match(/^(\d+)(?:\.html)?$/);
 const item = match ? itemDetail(Number(match[1])) : null;
+const unlockedEmotes = item ? emotesByItem(Number(item.id)) : [];
 if (!item) Astro.response.status = 404;
 
 const yesNo = (value: boolean) => value ? '是' : '否';
@@ -45,6 +46,27 @@ const rows: FieldRow[] = item ? [
             [label, item.buffHasHq && hq && hq !== normal ? `${normal} · HQ ${hq}` : normal])}/>
         </section> : item.effects.length > 0 && <section class="consumable-effects"><h2 id="效果" class="anchored-heading">效果<SectionAnchor id="效果" label="效果"/></h2>{item.effects.map(line => <p>{line}</p>)}</section>}
         <Fields id="item-fields" {rows}/>
+        {unlockedEmotes.length > 0 && (
+          <section class="item-unlocked-emotes">
+            <h2 id="解锁情感动作" class="anchored-heading">
+              解锁情感动作{unlockedEmotes.length > 1 ? `（${unlockedEmotes.length}）` : ''}
+              <SectionAnchor id="解锁情感动作" label="解锁情感动作"/>
+            </h2>
+            <ul class="item-emote-list">
+              {unlockedEmotes.map(em => (
+                <li>
+                  <a class="item-emote-link" href={detailUrl('emotes', em.id)}>
+                    <img src={iconUrl(em.icon)} width="36" height="36" alt=""/>
+                    <span class="item-emote-info">
+                      <strong>{em.name}</strong>
+                      <small>{[em.cmdZh, em.cmdEn].filter(Boolean).join(' · ') || em.categoryName}</small>
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {item.kitStatus && <PortraitKit {item}/>}
         <ItemRelations itemId={item.id} direction="source" groups={item.sources}/>
         {item.uses.length > 0 && <ItemRelations itemId={item.id} direction="use" groups={item.uses}/>}

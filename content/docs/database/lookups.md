@@ -53,6 +53,7 @@ CREATE TABLE lookups (
 | `mounts` | `Mount.csv` | `"魔导装甲"` | 被任务前置条件引用的坐骑名称 |
 | `quest_reward_others` | `QuestRewardOther.csv` | `{"name": "风脉泉", "icon": 60033}` | 任务特殊解锁奖励名称与图标（已过滤占位词条） |
 | `emotes` | `Emote.csv` | `"惊讶"` | 被任务奖励引用的情感动作名称 |
+| `emote_categories` | `EmoteCategory.csv` | `"通常"` | 情感动作分类名称（`1` 通常、`2` 特别、`3` 表情） |
 | `actions` | `Action.csv` | `"采伐"` | 被任务奖励引用的技能名称 |
 | `general_actions` | `GeneralAction.csv` | `"魔晶石镶嵌"` | 被任务奖励引用的共通技能名称 |
 | `instances` | `ContentFinderCondition.csv` | `"巴哈姆特大迷宫 真源之章4"` | 被任务前置或解锁引用的副本名称（`ContentLinkType = 1`，按 `Content` ID 索引） |

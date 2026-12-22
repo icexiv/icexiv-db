@@ -1,0 +1,121 @@
+---
+import Site from '../layouts/Site.astro';
+import { emoteCatalogRows, emotes } from '../lib/data';
+import { iconUrl } from '../lib/media';
+import { catalogUrl, detailUrl, siteRoot, siteUrl } from '../lib/urls';
+import '../styles/emotes.css';
+
+const rows = emoteCatalogRows();
+const indexUrl = emotes.assetPath ? siteUrl(`${emotes.assetPath}/index.json`) : '';
+const filtersUrl = emotes.assetPath ? siteUrl(`${emotes.assetPath}/filters.json`) : '';
+
+const catCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+for (const r of rows) {
+  catCounts[r.category] = (catCounts[r.category] ?? 0) + 1;
+}
+
+const bootTabs = [
+  `全部动作 (${rows.length})`,
+  `通常 (${catCounts[1] ?? 0})`,
+  `特别 (${catCounts[2] ?? 0})`,
+  `表情 (${catCounts[3] ?? 0})`,
+];
+const bootCards = Array.from({ length: 12 });
+
+function sourceTags(mask: number): string[] {
+  const out: string[] = [];
+  if (mask & 1) out.push('初始自带');
+  if (mask & 2) out.push('演技教材');
+  if (mask & 4) out.push('任务奖励');
+  if (mask & 8) out.push('成就');
+  if (mask & 16) out.push('其他');
+  return out;
+}
+---
+<Site title="情感动作图鉴" section="emotes" path="emotes/index.html" description="浏览最终幻想 XIV 国服全部玩家情感动作，支持按分类、获取方式、动作特性及中英文斜杠指令检索。">
+  {indexUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>}
+  {filtersUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>}
+  <div class="catalog-intro">
+    <div>
+      <h1>情感动作图鉴</h1>
+      <p class="source-note">国服玩家情感动作目录 · {emotes.count.toLocaleString('zh-CN')} 条收录（含中英文斜杠指令与原生获取途径）</p>
+    </div>
+  </div>
+  <main id="emote-catalog-page"
+    data-asset-root={siteRoot}
+    data-index-url={indexUrl}
+    data-filters-url={filtersUrl}
+    data-detail-base={siteUrl('emotes/')}
+    data-catalog-url={catalogUrl('emotes')}>
+    {indexUrl && (
+      <div class="catalog-boot-chrome" aria-hidden="true">
+        <div class="catalog-tabs-bar">
+          <div class="view-tabs">
+            {bootTabs.map((label, i) => (
+              <span class={i === 0 ? 'boot-tab is-active' : 'boot-tab'}>{label}</span>
+            ))}
+          </div>
+          <div class="catalog-tabs-actions">
+            <span class="boot-count">共 <strong>{rows.length}</strong> 条</span>
+            <span class="catalog-filter-toggle" aria-expanded="true"><span>收起筛选</span></span>
+          </div>
+        </div>
+        <div class="filter-box emote-filter-box">
+          <div class="emote-filters emote-boot-filters">
+            <span class="boot-field emote-filter-query"><span>名称 / 斜杠指令 / ID</span><span class="boot-control">输入动作名、/指令、简写或编号…</span></span>
+            <span class="boot-field"><span>获取方式</span><span class="boot-control">全部来源</span></span>
+            <span class="boot-field"><span>动作特性</span><span class="boot-control">全部特性</span></span>
+            <span class="emote-reset-btn is-hidden" aria-hidden="true">重置筛选</span>
+          </div>
+        </div>
+        <div class="results-toolbar emote-results-toolbar">
+          <span class="boot-sort" style="margin-left:0">排序 <span class="boot-pill">游戏内顺序（默认）</span></span>
+        </div>
+        <ul class="emote-grid emote-boot-grid">
+          {bootCards.map(() => (
+            <li class="catalog-boot-card">
+              <i class="catalog-boot-icon"></i>
+              <span class="catalog-boot-lines">
+                <i style="width:55%"></i>
+                <i style="width:78%"></i>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    <div id="emote-catalog">
+      <p id="emote-catalog-status" class="muted" style="padding:12px clamp(16px,2vw,24px) 0">共 {rows.length} 条情感动作</p>
+      <ul class="emote-grid">
+        {rows.map(row => (
+          <li>
+            <a class="emote-card" href={detailUrl('emotes', row.id)}>
+              <img class="emote-card-icon" src={iconUrl(row.icon)} width="40" height="40" loading="lazy" decoding="async" alt=""/>
+              <span class="emote-card-body">
+                <span class="emote-card-head">
+                  <span class="emote-card-name">{row.name}</span>
+                  <span class="emote-card-cat">{row.categoryName}</span>
+                </span>
+                <span class="emote-card-cmds">
+                  {row.cmdZh && <span>{row.cmdZh}</span>}
+                  {row.cmdEn && <span>{row.cmdEn}</span>}
+                </span>
+                <span class="emote-card-meta">
+                  {sourceTags(row.srcMask).map(tag => (
+                    <span class="emote-badge emote-badge-accent">{tag}</span>
+                  ))}
+                  {Boolean(row.flags & 64) && <span class="emote-badge">循环</span>}
+                  {row.patch > 1 && <span class="emote-badge">{row.patchLabel}</span>}
+                </span>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </main>
+  <script>
+    import '../client/emote-catalog.js';
+    import '../client/catalog-return.js';
+  </script>
+</Site>

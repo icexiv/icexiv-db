@@ -11,6 +11,7 @@ import tempfile
 import urllib.request
 
 from .csv_io import as_flag, as_int, file_sha256, sha256_bytes, sheet
+from .emotes import build_emotes
 from .maps import build_maps
 from .npcs import build_npcs, build_triple_triad_relations
 from .quests import build_quests
@@ -36,6 +37,7 @@ USED_CSVS = (
     "Item.csv", "ItemUICategory.csv", "ClassJob.csv", "ClassJobCategory.csv",
     "EquipSlotCategory.csv", "ItemAction.csv", "Recipe.csv", "RecipeLevelTable.csv", "ItemFood.csv",
     "BaseParam.csv", "Status.csv", "OrchestrionPath.csv", "Emote.csv",
+    "EmoteCategory.csv", "EmoteMode.csv", "TextCommand.csv", "BannerObtainHintType.csv",
     "ActionTimeline.csv", "Mount.csv", "Companion.csv", "Ornament.csv",
     "ModelChara.csv", "BuddyEquip.csv", "Glasses.csv", "HousingFurniture.csv",
     "HousingYardObject.csv", "CharaMakeCustomize.csv", "Stain.csv",
@@ -492,6 +494,7 @@ def build(
                 if isinstance(loc, list) and len(loc) >= 4 and int(loc[3]) > 0:
                     referenced_map_ids.add(int(loc[3]))
     maps_doc = build_maps(csv_dir, referenced_map_ids)
+    emotes_doc = build_emotes(csv_dir, raw_by_id, tables.actions)
 
     items: list[dict] = []
     preview_count = 0
@@ -580,6 +583,8 @@ def build(
             db.write_item_relations(tt_relations_doc["relations"])
         if maps_doc is not None:
             db.write_maps(maps_doc)
+        if emotes_doc is not None:
+            db.write_emotes(emotes_doc)
 
     # Derive the browser profile for market.icexiv.top directly from canonical icexiv.sqlite.
     market_profile = build_market_profile(db_path)
@@ -606,6 +611,7 @@ def build(
             "shopTrades": len(shops_doc["trades"]) if shops_doc is not None else 0,
             "npcs": len(npcs_doc["npcs"]) if npcs_doc is not None else 0,
             "achievements": len(achievements_doc["achievements"]) if achievements_doc is not None else 0,
+            "emotes": len(emotes_doc["emotes"]) if emotes_doc is not None else 0,
         },
         "market": {
             "path": "profiles/market.json",
@@ -637,6 +643,7 @@ def build(
         + (f", {len(quests_doc['quests'])} quests" if quests_doc is not None else "")
         + (f", {len(shops_doc['shops'])} shops ({len(shops_doc['trades'])} trades)" if shops_doc is not None else "")
         + (f", {len(npcs_doc['npcs'])} npcs" if npcs_doc is not None else "")
+        + (f", {len(emotes_doc['emotes'])} emotes" if emotes_doc is not None else "")
         + f" -> {db_path}"
     )
     return manifest

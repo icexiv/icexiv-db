@@ -1,4 +1,4 @@
-// Site-wide unified lookup (Ctrl+K): searches Items, Quests, Duties, and NPCs from any page.
+// Site-wide unified lookup (Ctrl+K): searches Items, Quests, Duties, NPCs, and Emotes from any page.
 import {iconUrl} from './assets.js';
 
 const form = document.querySelector('#item-lookup');
@@ -9,12 +9,15 @@ if (form) {
   const itemsUrl = new URL(form.dataset.itemsUrl || 'items/index.html', location.href);
   const questsUrl = new URL(form.dataset.questsUrl || 'quests/index.html', location.href);
   const npcsUrl = new URL(form.dataset.npcsUrl || 'npcs/index.html', location.href);
+  const emotesUrl = new URL(form.dataset.emotesUrl || 'emotes/index.html', location.href);
   const itemsIndexUrl = form.dataset.itemsIndex ? new URL(form.dataset.itemsIndex, location.href) : null;
   const questsIndexUrl = form.dataset.questsIndex ? new URL(form.dataset.questsIndex, location.href) : null;
   const questsGraphUrl = form.dataset.questsGraph ? new URL(form.dataset.questsGraph, location.href) : null;
   const npcsIndexUrl = form.dataset.npcsIndex ? new URL(form.dataset.npcsIndex, location.href) : null;
+  const emotesIndexUrl = form.dataset.emotesIndex ? new URL(form.dataset.emotesIndex, location.href) : null;
   const preferQuest = form.dataset.section === 'quests';
   const preferNpc = form.dataset.section === 'npcs';
+  const preferEmote = form.dataset.section === 'emotes';
 
   const DUTY_COLOR = {
     2: '#2563eb',
@@ -26,7 +29,7 @@ if (form) {
 
   let pending = null;
   let revision = 0;
-  let lastTotals = { items: 0, quests: 0, duties: 0, npcs: 0 };
+  let lastTotals = { items: 0, quests: 0, duties: 0, npcs: 0, emotes: 0 };
 
   async function fetchJson(url) {
     if (!url) return null;
@@ -42,13 +45,16 @@ if (form) {
         questsIndexUrl ? Promise.all([fetchJson(questsIndexUrl), fetchJson(new URL('filters.json', questsIndexUrl))]) : [null, null],
         questsGraphUrl ? fetchJson(questsGraphUrl).catch(() => null) : null,
         npcsIndexUrl ? Promise.all([fetchJson(npcsIndexUrl), fetchJson(new URL('filters.json', npcsIndexUrl))]).catch(() => [null, null]) : [null, null],
-      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph, [npcRows, npcFilters]]) => ({
+        emotesIndexUrl ? Promise.all([fetchJson(emotesIndexUrl), fetchJson(new URL('filters.json', emotesIndexUrl))]).catch(() => [null, null]) : [null, null],
+      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph, [npcRows, npcFilters], [emoteRows, emoteFilters]]) => ({
         items: itemRows || [],
         itemCategories: itemFilters?.categories || {},
         quests: questRows || [],
         questCategories: questFilters?.categories || {},
         npcs: npcRows || [],
         npcPlaces: npcFilters?.places || {},
+        emotes: emoteRows || [],
+        emoteCategories: emoteFilters?.categories || { '1': '通常', '2': '特别', '3': '表情' },
         duties: (questGraph?.duties || []).map(d => ({
           id: Number(d[0]),
           name: String(d[1] || ''),
@@ -155,17 +161,59 @@ if (form) {
         if (npcHits.length > 5) npcHits.pop();
       }
 
-      const itemTotal = gearTotal + otherItemTotal;
-      lastTotals = { items: itemTotal, quests: questHits.length, duties: dutyHits.length, npcs: npcTotal };
+      // 5. Emotes (name, ID, /zh, /zhShort, /en, /enShort)
+      const isSlashQuery = query.startsWith('/');
+      const bareQuery = isSlashQuery ? query.slice(1) : query;
+      const emoteHits = [];
+      let emoteTotal = 0;
+      const emoteLimit = isSlashQuery ? 8 : 5;
+      for (const row of data.emotes) {
+        const [id, name, cat, icon, cmdZh, cmdZhShort, cmdEn, cmdEnShort] = row;
+        const nameLow = name.toLowerCase();
+        const idStr = String(id);
+        const cmds = [cmdZh, cmdZhShort, cmdEn, cmdEnShort].filter(Boolean).map(c => c.toLowerCase());
+        let rank = 9;
+        let matchedCmd = '';
 
-      // Build ordered sections: prefer current section unless another section has an exact match.
+        if (!isSlashQuery) {
+          if (nameLow === query || idStr === query) rank = 0;
+          else if (nameLow.startsWith(query) || idStr.startsWith(query)) rank = 1;
+          else if (nameLow.includes(query) || idStr.includes(query)) rank = 2;
+        }
+        for (const c of cmds) {
+          const bare = c.startsWith('/') ? c.slice(1) : c;
+          let cmdRank = 9;
+          if (c === query || (bareQuery && bare === bareQuery)) cmdRank = 0;
+          else if (c.startsWith(query) || (bareQuery && bare.startsWith(bareQuery))) cmdRank = 1;
+          else if (c.includes(query) || (bareQuery && bare.includes(bareQuery))) cmdRank = 2;
+          if (cmdRank < rank) {
+            rank = cmdRank;
+            matchedCmd = c;
+          }
+        }
+        if (rank >= 9) continue;
+        emoteTotal++;
+        const categoryName = data.emoteCategories[String(cat)] || '情感动作';
+        const cmdHint = matchedCmd && matchedCmd !== (cmdZh || '').toLowerCase()
+          ? matchedCmd
+          : (cmdZh || cmdEn || '');
+        if (emoteHits.length === emoteLimit && emoteHits[emoteLimit - 1].rank < rank) continue;
+        emoteHits.push({ id, name, icon, categoryName, cmdZh: cmdZh || '', cmdEn: cmdEn || '', cmdHint, rank });
+        emoteHits.sort((a, b) => a.rank - b.rank || a.name.length - b.name.length || a.id - b.id);
+        if (emoteHits.length > emoteLimit) emoteHits.pop();
+      }
+
+      const itemTotal = gearTotal + otherItemTotal;
+      lastTotals = { items: itemTotal, quests: questHits.length, duties: dutyHits.length, npcs: npcTotal, emotes: emoteTotal };
+
+      // Build ordered sections: prefer slash-triggered emotes or current section unless another has an exact match.
       const sections = [
         {
           key: 'gear',
           title: `装备 · ${gearTotal}`,
           entries: gearHits,
           bestRank: gearHits[0]?.rank ?? 9,
-          priority: preferQuest || preferNpc ? 2 : 0,
+          priority: preferQuest || preferNpc || preferEmote ? 2 : 0,
           render(entry) {
             const link = document.createElement('a');
             link.href = new URL(`items/${entry.id}.html`, assets).href;
@@ -185,7 +233,7 @@ if (form) {
           title: `其他物品 · ${otherItemTotal}`,
           entries: otherItemHits,
           bestRank: otherItemHits[0]?.rank ?? 9,
-          priority: preferQuest || preferNpc ? 3 : 1,
+          priority: preferQuest || preferNpc || preferEmote ? 3 : 1,
           render(entry) {
             const link = document.createElement('a');
             link.href = new URL(`items/${entry.id}.html`, assets).href;
@@ -267,9 +315,34 @@ if (form) {
             return link;
           },
         },
+        {
+          key: 'emotes',
+          title: `情感动作 · ${emoteTotal}`,
+          entries: emoteHits,
+          bestRank: emoteHits[0]?.rank ?? 9,
+          priority: isSlashQuery ? -1 : (preferEmote ? 0 : 4),
+          render(entry) {
+            const link = document.createElement('a');
+            link.href = new URL(`emotes/${entry.id}.html`, assets).href;
+            const image = document.createElement('img');
+            image.src = iconUrl(entry.icon, assets);
+            image.alt = '';
+            const label = document.createElement('span');
+            label.textContent = entry.name;
+            const meta = document.createElement('small');
+            const cmdPart = entry.cmdHint || entry.cmdZh || entry.cmdEn;
+            meta.textContent = cmdPart ? `${cmdPart} · ${entry.categoryName}` : entry.categoryName;
+            link.append(image, label, meta);
+            return link;
+          },
+        },
       ].filter(s => s.entries.length > 0);
 
       sections.sort((a, b) => {
+        if (isSlashQuery) {
+          if (a.key === 'emotes') return -1;
+          if (b.key === 'emotes') return 1;
+        }
         const aExact = a.bestRank === 0 ? 0 : 1;
         const bExact = b.bestRank === 0 ? 0 : 1;
         return aExact - bExact || a.priority - b.priority;
@@ -285,14 +358,19 @@ if (form) {
         }
       }
 
-      if (itemTotal || questHits.length || npcTotal) {
+      if (itemTotal || questHits.length || npcTotal || emoteTotal) {
         const footer = document.createElement('div');
         footer.className = 'lookup-footer';
         const footerLinks = [];
+        if (emoteTotal) {
+          const url = new URL(emotesUrl);
+          url.searchParams.set('q', rawQuery);
+          footerLinks.push([`查看全部 ${emoteTotal} 个动作 →`, url.href, (isSlashQuery || preferEmote) ? 0 : 4]);
+        }
         if (itemTotal) {
           const url = new URL(itemsUrl);
           url.searchParams.set('q', rawQuery);
-          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest || preferNpc ? 1 : 0]);
+          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest || preferNpc || preferEmote || isSlashQuery ? 1 : 0]);
         }
         if (questHits.length) {
           const url = new URL(questsUrl);
@@ -314,7 +392,7 @@ if (form) {
         fragment.append(footer);
       } else if (!dutyHits.length) {
         const empty = document.createElement('p');
-        empty.textContent = '没有找到匹配的物品、任务、副本或 NPC';
+        empty.textContent = '没有找到匹配的物品、任务、副本、NPC 或情感动作';
         fragment.append(empty);
       }
 
@@ -333,13 +411,18 @@ if (form) {
       event.preventDefault();
       return;
     }
-    const targetUrl = (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs > 0)
-      ? npcsUrl
-      : (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
-        ? questsUrl
-        : (lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.items > 0)
-          ? itemsUrl
-          : (preferNpc ? npcsUrl : preferQuest ? questsUrl : itemsUrl);
+    const isSlash = rawQuery.startsWith('/');
+    const targetUrl = (isSlash && lastTotals.emotes > 0)
+      ? emotesUrl
+      : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes > 0)
+        ? emotesUrl
+        : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.emotes === 0 && lastTotals.npcs > 0)
+          ? npcsUrl
+          : (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
+            ? questsUrl
+            : (lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes === 0 && lastTotals.items > 0)
+              ? itemsUrl
+              : (preferEmote ? emotesUrl : preferNpc ? npcsUrl : preferQuest ? questsUrl : itemsUrl);
     form.action = targetUrl.href;
   });
 

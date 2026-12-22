@@ -2111,7 +2111,7 @@ function start() {
       ...((u.shopUnlocks || []).map(name => ['解锁商店', name])),
       ...(u.action ? [['解锁技能', u.action]] : []),
       ...((u.generalActions || []).map(name => ['共通技能', name])),
-      ...(u.emote ? [['情感动作', u.emote]] : []),
+      ...(u.emote && !u.emoteRef ? [['情感动作', u.emote]] : []),
       ...(u.reputation > 0 ? [['友好度', `+${u.reputation}`]] : []),
     ];
     const groupsList = [
@@ -2123,12 +2123,28 @@ function start() {
       ['水晶奖励', r.catalyst || []],
     ];
     const hasExp = r.expValue > 0 || r.exp !== '0';
-    const hasAny = unlockEntries.length > 0 || r.gil !== '0' || hasExp || groupsList.some(([, arr]) => arr.length > 0);
+    const hasAny = Boolean(u.emoteRef) || unlockEntries.length > 0 || r.gil !== '0' || hasExp || groupsList.some(([, arr]) => arr.length > 0);
     if (!hasAny) {
       rewardsEl.append(el('p', '无奖励记录。', 'qw-loading-note'));
     } else {
-      if (unlockEntries.length) {
+      if (unlockEntries.length || u.emoteRef) {
         const unlockList = el('div', null, 'qw-unlock-list');
+        if (u.emoteRef) {
+          const chip = el('a', null, 'qw-unlock-chip');
+          chip.href = u.emoteRef.href;
+          chip.append(el('span', '情感动作'));
+          if (u.emoteRef.icon) {
+            const img = document.createElement('img');
+            img.src = u.emoteRef.icon;
+            img.alt = '';
+            img.width = 18;
+            img.height = 18;
+            img.style.objectFit = 'contain';
+            chip.append(img);
+          }
+          chip.append(el('strong', u.emoteRef.name));
+          unlockList.append(chip);
+        }
         for (const [label, value] of unlockEntries) {
           const chip = el('span', null, 'qw-unlock-chip');
           chip.append(el('span', label), el('strong', value));

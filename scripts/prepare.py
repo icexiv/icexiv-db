@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 
 if __package__:
+    from .emote_data import prepare_emotes
     from .export_loader import (
         CATEGORIES, ROOT,
         catalog_metadata, category_name, load_lookups, open_database, write_json,
@@ -17,6 +18,7 @@ if __package__:
     from .npc_data import prepare_npcs
     from .quest_data import prepare_quests
 else:
+    from emote_data import prepare_emotes
     from export_loader import (
         CATEGORIES, ROOT,
         catalog_metadata, category_name, load_lookups, open_database, write_json,
@@ -156,6 +158,9 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
         npc_asset_path = prepare_npcs(
             root=root, conn=conn, lookups=lookups, emit_json=emit_json, digest=digest,
         )
+        emote_asset_path = prepare_emotes(
+            root=root, conn=conn, lookups=lookups, emit_json=emit_json, digest=digest,
+        )
     finally:
         conn.close()
 
@@ -165,6 +170,7 @@ def prepare(input_path=None, *, root=ROOT, emit_json=write_json):
         "assetPath": asset_path,
         "questAssetPath": quest_asset_path,
         "npcAssetPath": npc_asset_path,
+        "emoteAssetPath": emote_asset_path,
     })
     print(f"Prepared {len(item_rows)} item search records -> static/{asset_path}")
 

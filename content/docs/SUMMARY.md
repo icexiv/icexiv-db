@@ -16,6 +16,7 @@
   - [recipes](database/recipes.md)
   - [shops](database/shops.md)
   - [npcs](database/npcs.md)
+  - [emotes](database/emotes.md)
   - [maps](database/maps.md)
   - [item_relations](database/item_relations.md)
   - [achievements](database/achievements.md)

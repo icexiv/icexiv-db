@@ -28,6 +28,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
       locals.rewritten = true;
       return context.rewrite('/npcs' + search);
     }
+    if (pathname === '/emotes/index.html') {
+      locals.rewritten = true;
+      return context.rewrite('/emotes' + search);
+    }
     if (pathname === '/labs/quest-atlas.html') {
       locals.rewritten = true;
       return context.rewrite('/labs/quest-atlas' + search);
@@ -43,6 +47,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (pathname === '/npcs' || pathname === '/npcs/' || pathname === '/npcs/page/1' || pathname === '/npcs/page/1.html') {
       return context.redirect('/npcs/index.html' + search, 301);
     }
+    if (pathname === '/emotes' || pathname === '/emotes/') {
+      return context.redirect('/emotes/index.html' + search, 301);
+    }
     if ((pathname === '/updates' || pathname === '/updates/') && latestChangelog) {
       return context.redirect(latestChangelog.url + search, 301);
     }
@@ -56,7 +63,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       params.set('quest', match[1]);
       return context.redirect(`/quests/index.html?${params.toString()}`, 301);
     }
-    if ((match = pathname.match(/^\/(items|npcs)\/(\d+)\/?$/))) {
+    if ((match = pathname.match(/^\/(items|npcs|emotes)\/(\d+)\/?$/))) {
       return context.redirect(`/${match[1]}/${match[2]}.html${search}`, 301);
     }
     if ((match = pathname.match(/^\/(items|quests|npcs)\/page\/(\d+)\/?$/))) {

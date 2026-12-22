@@ -15,7 +15,7 @@
 
 ## 全局跨 Tab 核心实体枢纽
 
-全站数据围绕五个核心游戏主键互相咬合：**物品（`Item.#`）**、**任务（`Quest.#`）**、**副本（`ContentFinderCondition.#` / `InstanceContent.#`）**、**地图与点位（`Map.#` / `Level.#`）**、以及 **NPC（`ENpcResident.#` / `ENpcBase.#`）**。
+全站数据围绕六个核心游戏主键互相咬合：**物品（`Item.#`）**、**任务（`Quest.#`）**、**副本（`ContentFinderCondition.#` / `InstanceContent.#`）**、**地图与点位（`Map.#` / `Level.#`）**、**NPC（`ENpcResident.#` / `ENpcBase.#`）**、以及 **情感动作（`Emote.#`）**。
 
 #pele.diagram(r#"""
 flowchart LR
@@ -26,10 +26,13 @@ flowchart LR
     duty["ContentFinderCondition / InstanceContent"]
     npc["ENpcResident / ENpcBase"]
     map["Level / Map / MapMarker"]
+    emote["Emote / TextCommand"]
 
     item ---|"成品 / 材料 / 秘籍"| recipe
     item ---|"商品 / 货币 / 消耗"| shop
     item ---|"奖励 / 交纳 / 剧情引用"| quest
+    item ---|"演技教材 (ItemAction=2633)"| emote
+    quest ---|"EmoteReward / BannerCondition"| emote
     quest ---|"开启 / 解锁 / 前置 / 单人战"| duty
     quest ---|"发布 / 交付 / 交纳"| npc
     npc ---|"ENpcData0..31 商店图谱"| shop
@@ -38,7 +41,7 @@ flowchart LR
     npc -.->|"穿戴装备同款反查"| item
 
     classDef gameSheet fill:#fcf2e8,stroke:#a45a29,color:#592e17,stroke-width:1.5px
-    class item,recipe,shop,quest,duty,npc,map gameSheet
+    class item,recipe,shop,quest,duty,npc,map,emote gameSheet
 """#)
 
 ---
@@ -432,3 +435,57 @@ flowchart LR
 | 外观与穿搭 | `ENpcBase`、`NpcEquip`、`ModelChara`、`Race`、`Tribe`、`Stain` | `ENpcBase.ModelChara`、`NpcEquip`、26 字节 `Customize`、`Model*` + `Dye`/`Dye2`、`NpcEquip.Glasses0..1` | [`npcs`](npcs.md)、[`lookups`](lookups.md)（`races` / `tribes`） |
 | 点位、商店与任务 | `Level`（`Type=8`）、`Map`、`PlaceName` | `Level.Object = ENpcBase.#`、`shop_npcs.actor_id`、`quests.issuer / target` | [`npcs`](npcs.md)（`npc_locations`）+ 直接反查 [`shops`](shops.md) / [`quests`](quests.md) / [`maps`](maps.md) |
 | 九宫幻卡与老主顾 | `TripleTriad`、`TripleTriadCard`、`TripleTriadCardResident`、`TripleTriadCompetition`、`TripleTriadRule`、`Fate`、`SatisfactionNpc` | `ENpcBase.ENpcData0..31 -> TripleTriad.#`（含间接处理器）、`TripleTriadCardResident.Acquisition`、`SatisfactionNpc.Npc` | [`npcs`](npcs.md)（`triple_triad_json` / `satisfaction_json`）、[`item_relations`](item_relations.md)（`triple_triad`） |
+
+---
+
+## 四、情感动作图鉴（`/emotes/`）
+
+情感动作图鉴以 `Emote.csv` 中满足 `Order > 0 AND TextCommand > 0 AND EmoteCategory IN (1, 2, 3)` 的有效玩家情感动作建立独立实体表 `emotes`，并通过 `emote_sources` 聚合纯游戏原生获取途径（初始自带、演技教材道具、任务直接奖励、肖像条件表 `BannerCondition` 解析出的成就与任务解锁，以及官方获取提示），同时支持与物品页和任务页双向互链。
+
+#pele.diagram(r#"""
+flowchart LR
+    emote["Emote"]
+    ecat["EmoteCategory"]
+    emode["EmoteMode"]
+    tc["TextCommand"]
+    log["LogMessage"]
+    atl["ActionTimeline"]
+    item["Item + ItemAction (2633)"]
+    quest["Quest (EmoteReward)"]
+    bcond["BannerCondition (UnlockType1=5)"]
+    bhint["BannerObtainHintType"]
+    ach["Achievement"]
+    cfc["ContentFinderCondition"]
+
+    emote -->|EmoteCategory| ecat
+    emote -->|EmoteMode| emode
+    emote -->|TextCommand| tc
+    emote -->|"LogMessageTargeted / Untargeted"| log
+    emote -->|"ActionTimeline0..6"| atl
+    item -->|"Data0 = UnlockLink"| emote
+    quest -->|EmoteReward| emote
+    bcond -->|"UnlockCriteria10 = Emote.#"| emote
+    bcond -->|UnlockHint| bhint
+    bcond -->|"UnlockType2=11"| ach
+    bcond -->|"UnlockType2=2"| quest
+    bcond -->|"UnlockType2=32"| cfc
+
+    emote --> tEmotes(["emotes"])
+    ecat --> tLookups(["lookups (emote_categories)"])
+    item --> tSources(["emote_sources"])
+    quest --> tSources
+    bcond --> tSources
+    tSources <-->|"kind='item' 穿透商店/NPC/任务"| tRel(["item_relations"])
+
+    classDef gameSheet fill:#fcf2e8,stroke:#a45a29,color:#592e17,stroke-width:1.5px
+    classDef dbTable fill:#e8f2fa,stroke:#2b6cb0,color:#1a365d,stroke-width:1.5px
+    class emote,ecat,emode,tc,log,atl,item,quest,bcond,bhint,ach,cfc gameSheet
+    class tEmotes,tLookups,tSources,tRel dbTable
+"""#)
+
+### 情感动作 Tab 上游 CSV 速查
+
+| 子模块 | 涉及 CSV | 核心连接键 | SQLite 落表 / 复用 |
+| --- | --- | --- | --- |
+| 动作主体与指令 | `Emote`、`EmoteCategory`、`EmoteMode`、`TextCommand`、`LogMessage`、`ActionTimeline` | `Emote.#`、`EmoteCategory`、`TextCommand`、`LogMessage*`、`ActionTimeline0..6` | [`emotes`](emotes.md)、[`lookups`](lookups.md)（`emote_categories`） |
+| 原生获取途径 | `Item`、`ItemAction`（`2633`）、`Quest`、`BannerCondition`（`UnlockType1=5`）、`BannerObtainHintType`、`Achievement`、`ContentFinderCondition` | `Emote.UnlockLink`、`Quest.EmoteReward`、`BannerCondition.UnlockCriteria10/UnlockType2/UnlockCriteria2` | [`emotes`](emotes.md)（`emote_sources`）+ 穿透反查 [`item_relations`](item_relations.md) / [`quests`](quests.md) / [`achievements`](achievements.md) |

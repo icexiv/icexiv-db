@@ -580,4 +580,48 @@ mod tests {
                 .to_rgba8();
         assert_eq!(decoded_sp.dimensions(), (64, 32));
     }
+
+    #[test]
+    fn resolves_emote_icon_sqpack_paths() {
+        assert_eq!(
+            icon_paths(246201, true),
+            [
+                "ui/icon/246000/246201_hr1.tex".to_string(),
+                "ui/icon/246000/246201.tex".to_string(),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn verifies_all_emote_icons_decode_from_local_sqpack() {
+        let data_dir = PathBuf::from(
+            std::env::var("DB_ASSETS_DATA_DIR").unwrap_or_else(|_| "../../cdn/data".to_string()),
+        );
+        let game_dir = PathBuf::from(
+            std::env::var("DB_ASSETS_GAME_DIR")
+                .unwrap_or_else(|_| "/home/azurice/LinuxGames/ffxiv/game".to_string()),
+        );
+        let emote_icons = crate::data::load_emote_icons(&data_dir).unwrap();
+        assert_eq!(emote_icons.len(), 295, "expected 295 unique emote icons");
+        let sqpack = crate::sqpack::open_sqpack(&game_dir).await.unwrap();
+        let mut decoded = 0usize;
+        for icon_id in &emote_icons {
+            let candidates = icon_paths(*icon_id, true);
+            let mut found = None;
+            for path in &candidates {
+                if let Some(bytes) = read_optional(&sqpack, path).await.unwrap() {
+                    found = Some(bytes);
+                    break;
+                }
+            }
+            let tex = found.unwrap_or_else(|| panic!("emote icon {icon_id} missing from SqPack"));
+            let webp = tex_to_webp(&tex, None)
+                .unwrap_or_else(|e| panic!("emote icon {icon_id} failed to decode: {e:#}"));
+            assert_eq!(&webp[0..4], b"RIFF");
+            decoded += 1;
+        }
+        assert_eq!(decoded, 295);
+        println!("Verified {decoded}/295 emote icons from {}", game_dir.display());
+    }
 }

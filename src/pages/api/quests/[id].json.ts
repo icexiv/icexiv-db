@@ -62,7 +62,19 @@ export const GET: APIRoute = ({ params }) => {
     soloBattles: q.soloBattles,
     dialogues: q.dialogues,
     requirements: q.requirements,
-    unlocks: q.unlocks,
+    unlocks: {
+      ...q.unlocks,
+      ...(q.unlocks.emoteRef
+        ? {
+            emoteRef: {
+              id: q.unlocks.emoteRef.id,
+              name: q.unlocks.emoteRef.name,
+              icon: iconUrl(q.unlocks.emoteRef.icon),
+              href: detailUrl('emotes', q.unlocks.emoteRef.id),
+            },
+          }
+        : {}),
+    },
     rewards: {
       gil: q.rewards.gil,
       exp: q.rewards.exp,

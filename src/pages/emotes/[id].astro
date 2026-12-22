@@ -1,0 +1,440 @@
+---
+import Site from '../../layouts/Site.astro';
+import Fields, { type FieldRow } from '../../components/Fields.astro';
+import ItemInline from '../../components/ItemInline.astro';
+import MapCoordButton, { type MapPinItem } from '../../components/MapCoordButton.astro';
+import NotFound from '../../components/NotFound.astro';
+import QuestRow from '../../components/QuestRow.astro';
+import SectionAnchor from '../../components/SectionAnchor.astro';
+import { emoteDetail, type QuestRelationEntry, type ShopSourceEntry } from '../../lib/data';
+import type { ShopNpcInfo } from '../../lib/item-relations';
+import { hasPreview, iconUrl } from '../../lib/media';
+import { catalogUrl, detailUrl, headingId } from '../../lib/urls';
+import '../../styles/emotes.css';
+
+const raw = Astro.params.id ?? '';
+const match = raw.match(/^(\d+)(?:\.html)?$/);
+const emote = match ? emoteDetail(Number(match[1])) : null;
+if (!emote) Astro.response.status = 404;
+
+const commands: { cmd: string; label: string }[] = emote
+  ? [
+      ...(emote.cmdZh ? [{ cmd: emote.cmdZh, label: '中文' }] : []),
+      ...(emote.cmdZhShort ? [{ cmd: emote.cmdZhShort, label: '中文简写' }] : []),
+      ...(emote.cmdEn ? [{ cmd: emote.cmdEn, label: '英文' }] : []),
+      ...(emote.cmdEnShort ? [{ cmd: emote.cmdEnShort, label: '英文简写' }] : []),
+    ]
+  : [];
+
+const hasLogs = Boolean(emote && (emote.logTargeted || emote.logUntargeted));
+const hasAnySource = Boolean(
+  emote && (
+    emote.sources.isDefault ||
+    emote.sources.items.length > 0 ||
+    emote.sources.quests.length > 0 ||
+    emote.sources.achievements.length > 0 ||
+    emote.sources.hints.length > 0
+  ),
+);
+
+const rows: FieldRow[] = emote
+  ? [
+      ['动作 ID', emote.id],
+      ['分类', emote.categoryName],
+      ['收录版本', emote.patchLabel],
+      ['菜单排序', String(emote.sortOrder)],
+      ['图标 ID', emote.icon],
+      ...(emote.unlockLink > 0 ? [['解锁键值', String(emote.unlockLink)] as FieldRow] : []),
+      ...(emote.emoteMode > 0 ? [['姿态模式', String(emote.emoteMode)] as FieldRow] : []),
+      ...(emote.flagLabels.length > 0 ? [['可用场景 / 特性', emote.flagLabels.join('、')] as FieldRow] : []),
+    ]
+  : [];
+
+function splitLogParts(text: string): { text: string; isToken: boolean }[] {
+  return text
+    .split(/(〈玩家〉|〈目标〉)/g)
+    .filter(Boolean)
+    .map(part => ({
+      text: part,
+      isToken: part === '〈玩家〉' || part === '〈目标〉',
+    }));
+}
+
+const formatNpcLoc = (npc: ShopNpcInfo) => [npc.place, npc.coord].filter(Boolean).join(' ');
+
+function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPinItem[]; activeIndex: number } {
+  if (!target.mapId) return { activeIndex: 0 };
+  const sameMap = npcs.filter(n => n.mapId === target.mapId && n.mapX !== undefined && n.mapY !== undefined);
+  if (sameMap.length <= 1) return { activeIndex: 0 };
+  const activeIndex = Math.max(0, sameMap.indexOf(target));
+  return {
+    pins: sameMap.map(n => ({
+      label: n.name,
+      x: n.mapX!,
+      y: n.mapY!,
+      place: n.place,
+      note: n.tabName && n.tabName !== n.name ? n.tabName : undefined,
+    })),
+    activeIndex,
+  };
+}
+---
+{!emote ? <NotFound message={`未找到情感动作 ${raw}。`}/> : <Site title={emote.name} section="emotes" path={`emotes/${emote.id}.html`} description={`最终幻想 XIV 情感动作「${emote.name}」${emote.cmdZh ? `（${emote.cmdZh}）` : ''}的斜杠指令、演出文本与获取途径。`}>
+  <main class="emote-detail-main">
+    <p class="back-link"><a href={catalogUrl('emotes')}>← 情感动作目录</a></p>
+    <section id="emote-detail">
+      <div class="detail-heading">
+        <p class="item-icon item-icon-detail"><img src={iconUrl(emote.icon)} width="48" height="48" alt=""/></p>
+        <div>
+          <h1 id={headingId(emote.name)}>{emote.name}</h1>
+          <div class="emote-heading-meta">
+            <span class="muted">{emote.categoryName} · No. {emote.id} · {emote.patchLabel}</span>
+          </div>
+          {emote.flagLabels.length > 0 && (
+            <div class="emote-flag-list">
+              {emote.flagLabels.map(flag => <span class="emote-badge">{flag}</span>)}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {commands.length > 0 && (
+        <div class="emote-cmd-panel" aria-label="斜杠指令">
+          <div class="emote-cmd-panel-head">
+            <span>文本指令（点击复制）</span>
+          </div>
+          <div class="emote-cmd-chips">
+            {commands.map(({ cmd, label }) => (
+              <button type="button" class="emote-cmd-chip" data-cmd={cmd} title={`点击复制 ${cmd}`}>
+                <span>{cmd}</span>
+                <small>{label}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {emote.cmdDesc && (
+        <section class="emote-section">
+          <h2 id="动作说明" class="anchored-heading">动作说明<SectionAnchor id="动作说明" label="动作说明"/></h2>
+          <p class="emote-desc-text">{emote.cmdDesc}</p>
+        </section>
+      )}
+
+      {hasLogs && (
+        <section class="emote-section">
+          <h2 id="聊天演出文本" class="anchored-heading">聊天演出文本<SectionAnchor id="聊天演出文本" label="聊天演出文本"/></h2>
+          <ul class="emote-log-list">
+            {emote.logTargeted && (
+              <li class="emote-log-item">
+                <span class="emote-log-label">有目标</span>
+                <span class="emote-log-text">
+                  {splitLogParts(emote.logTargeted).map(p =>
+                    p.isToken ? <span class="emote-log-token">{p.text}</span> : p.text
+                  )}
+                </span>
+              </li>
+            )}
+            {emote.logUntargeted && (
+              <li class="emote-log-item">
+                <span class="emote-log-label">无目标</span>
+                <span class="emote-log-text">
+                  {splitLogParts(emote.logUntargeted).map(p =>
+                    p.isToken ? <span class="emote-log-token">{p.text}</span> : p.text
+                  )}
+                </span>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+
+      <section class="emote-section" id="emote-sources">
+        <h2 id="获取途径" class="anchored-heading">获取途径<SectionAnchor id="获取途径" label="获取途径"/></h2>
+        {!hasAnySource ? (
+          <p class="muted">该动作需通过游戏内特定进度解锁，当前原生数据表未直接记录具体解锁来源。</p>
+        ) : (
+          <div class="emote-source-stack">
+            {emote.sources.isDefault && (
+              <p class="emote-source-default">
+                <strong>初始自带</strong> · 角色创建后默认拥有或随版本自动习得，无需额外道具或任务解锁。
+              </p>
+            )}
+
+            {emote.sources.items.map(src => (
+              <div class="emote-source-card">
+                <div class="emote-source-card-head">
+                  <a class="emote-source-item-link" href={detailUrl('items', src.item.id)}>
+                    <img src={iconUrl(src.item.icon)} width="32" height="32" alt=""/>
+                    <span>{src.item.name}</span>
+                  </a>
+                  <div class="relation-meta">
+                    <span class="relation-badge">演技教材</span>
+                    {src.marketable
+                      ? <span class="relation-tag">可交易</span>
+                      : src.untradable && <span class="relation-tag">不可交易</span>}
+                  </div>
+                </div>
+                <div class="emote-source-card-body">
+                  {src.shopSources.length > 0 ? (
+                    src.shopSources.map(group => (
+                      <div class="emote-sub-block">
+                        <h3>教材来源 · {group.label}（{group.total}）</h3>
+                        {(group.kind === 'shop_gil' || group.kind === 'shop_exchange') ? (
+                          <ul class="relation-rows shop-offers">
+                            {(group.entries as ShopSourceEntry[]).slice(0, 6).map(entry => {
+                              const headNpcs = entry.npcs.slice(0, 3);
+                              const restNpcs = entry.npcs.slice(3);
+                              return (
+                                <li class="shop-offer">
+                                  <div class="shop-offer-head">
+                                    <div class="shop-trade-expr">
+                                      <div class="shop-atoms">
+                                        {entry.free ? (
+                                          <span class="shop-free-badge">免费领取</span>
+                                        ) : (
+                                          entry.costs.map((cost, idx) => (
+                                            <>
+                                              {idx > 0 && <span class="shop-plus">+</span>}
+                                              <ItemInline
+                                                item={cost.item}
+                                                fallbackLabel={cost.currencyLabel ?? '货币'}
+                                                hq={cost.hq}
+                                                qtyLabel={cost.qtyLabel}
+                                                note={cost.collectabilityLabel}
+                                              />
+                                            </>
+                                          ))
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div class="relation-meta">
+                                      {group.kind === 'shop_exchange' && <span class="relation-badge">{entry.kindLabel}</span>}
+                                      {entry.requirements.map(req => req.questId ? (
+                                        <a href={detailUrl('quests', req.questId)} class="relation-tag relation-tag-link">{req.label}</a>
+                                      ) : (
+                                        <span class="relation-tag">{req.label}</span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                  {entry.npcs.length > 0 && (
+                                    <div class="shop-npcs">
+                                      <ul class="shop-npc-list">
+                                        {headNpcs.map(npc => {
+                                          const loc = formatNpcLoc(npc);
+                                          const pinGroup = buildNpcPins(entry.npcs, npc);
+                                          return (
+                                            <li class="shop-npc">
+                                              <div class="shop-npc-head">
+                                                {npc.actorType === 'npc' && npc.actorId > 0
+                                                  ? <a class="shop-npc-name shop-npc-link" href={detailUrl('npcs', npc.actorId)}>{npc.name}</a>
+                                                  : <span class="shop-npc-name">{npc.name}</span>}
+                                                {npc.tabName && npc.tabName !== npc.name && <span class="shop-npc-tab">{npc.tabName}</span>}
+                                              </div>
+                                              {(loc || npc.unlockQuest) && (
+                                                <div class="shop-npc-meta">
+                                                  {loc && (npc.mapId && npc.mapX !== undefined && npc.mapY !== undefined ? (
+                                                    <MapCoordButton
+                                                      mapId={npc.mapId}
+                                                      x={npc.mapX}
+                                                      y={npc.mapY}
+                                                      text={loc}
+                                                      place={npc.place}
+                                                      label={npc.name}
+                                                      note={npc.tabName && npc.tabName !== npc.name ? npc.tabName : undefined}
+                                                      pins={pinGroup.pins}
+                                                      activeIndex={pinGroup.activeIndex}
+                                                      class="shop-npc-loc"
+                                                    />
+                                                  ) : (
+                                                    <span class="shop-npc-loc">{loc}</span>
+                                                  ))}
+                                                  {npc.unlockQuest && (
+                                                    <a href={detailUrl('quests', npc.unlockQuest.id)} class="relation-tag relation-tag-link">
+                                                      解锁：{npc.unlockQuest.name}
+                                                    </a>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </li>
+                                          );
+                                        })}
+                                      </ul>
+                                      {restNpcs.length > 0 && (
+                                        <p class="muted" style="margin-top:6px;font-size:.78rem">
+                                          另有 {restNpcs.length} 处出售点，详见 <a href={detailUrl('items', src.item.id)}>教材物品页 →</a>
+                                        </p>
+                                      )}
+                                    </div>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : group.kind === 'quest' ? (
+                          <ul class="relation-rows">
+                            {(group.entries as QuestRelationEntry[]).slice(0, 6).map(q => (
+                              <QuestRow
+                                questId={q.questId}
+                                questName={q.questName}
+                                level={q.level}
+                                sectionShort={q.sectionShort}
+                                genreName={q.genreName}
+                                roleLabel={q.roleLabel}
+                                qtyLabel={q.qtyLabel}
+                                tags={q.tags}
+                              />
+                            ))}
+                          </ul>
+                        ) : (
+                          <p class="muted" style="font-size:.86rem">
+                            详见 <a href={detailUrl('items', src.item.id)}>{src.item.name} 物品详情页 →</a>
+                          </p>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <p class="muted" style="font-size:.86rem">
+                      该演技教材未在常驻 NPC 商店或任务奖励表中收录，具体获取方式可参考下方提示或前往 <a href={detailUrl('items', src.item.id)}>物品详情页</a>。
+                    </p>
+                  )}
+
+                  {src.siblingEmotes.length > 0 && (
+                    <div class="emote-sub-block">
+                      <h3>同教材同时解锁的其他情感动作（{src.siblingEmotes.length}）</h3>
+                      <ul class="emote-sibling-list">
+                        {src.siblingEmotes.map(sib => (
+                          <li>
+                            <a class="emote-sibling-link" href={detailUrl('emotes', sib.id)}>
+                              <img src={iconUrl(sib.icon)} width="24" height="24" alt=""/>
+                              <span>{sib.name}</span>
+                              {sib.cmdZh && <span class="emote-sibling-cmd">{sib.cmdZh}</span>}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {emote.sources.quests.length > 0 && (
+              <div class="emote-source-card">
+                <div class="emote-source-card-head">
+                  <strong>任务奖励解锁</strong>
+                  <span class="relation-badge">{emote.sources.quests.length} 个任务</span>
+                </div>
+                <div class="emote-source-card-body">
+                  <ul class="relation-rows">
+                    {emote.sources.quests.map(q => (
+                      <QuestRow
+                        questId={q.id}
+                        questName={q.name}
+                        level={q.level}
+                        sectionShort={q.sectionShort}
+                        genreName={q.genreName}
+                        roleLabel={q.via === 'banner_condition' ? '任务解锁' : '情感动作奖励'}
+                      />
+                    ))}
+                  </ul>
+                  {emote.sources.quests.some(q => q.prereqQuest || q.hintText) && (
+                    <div class="emote-hint-meta">
+                      {emote.sources.quests.map(q => (
+                        <>
+                          {q.prereqQuest && (
+                            <a href={detailUrl('quests', q.prereqQuest.id)} class="relation-tag relation-tag-link">
+                              前置任务：{q.prereqQuest.name}
+                            </a>
+                          )}
+                          {q.hintText && <span class="relation-tag">{q.hintText}</span>}
+                        </>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {emote.sources.achievements.map(ach => (
+              <div class="emote-source-card">
+                <div class="emote-source-card-head">
+                  <span class="emote-ach-title">
+                    <span>成就「{ach.name}」</span>
+                    <span class="muted numeric">#{ach.id}</span>
+                  </span>
+                  <span class="relation-badge">成就解锁</span>
+                </div>
+                <div class="emote-source-card-body">
+                  {ach.description && <p class="emote-ach-desc">{ach.description}</p>}
+                  {(ach.prereqQuest || ach.hintText) && (
+                    <div class="emote-hint-meta">
+                      {ach.prereqQuest && (
+                        <a href={detailUrl('quests', ach.prereqQuest.id)} class="relation-tag relation-tag-link">
+                          前置任务：{ach.prereqQuest.name}
+                        </a>
+                      )}
+                      {ach.hintText && <span class="relation-tag">{ach.hintText}</span>}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            {emote.sources.hints.length > 0 && (
+              <div class="emote-source-card">
+                <div class="emote-source-card-head">
+                  <strong>官方来源提示</strong>
+                  <span class="relation-badge">肖像条件表</span>
+                </div>
+                <div class="emote-source-card-body">
+                  {emote.sources.hints.map(h => (
+                    <div class="emote-hint-meta">
+                      <span class="relation-badge">{h.label}</span>
+                      {h.dutyName && <span class="relation-tag">副本：{h.dutyName}</span>}
+                      {h.prereqQuest && (
+                        <a href={detailUrl('quests', h.prereqQuest.id)} class="relation-tag relation-tag-link">
+                          前置任务：{h.prereqQuest.name}
+                        </a>
+                      )}
+                      {h.hintText && <span class="muted" style="font-size:.82rem">{h.hintText}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {emote.variants.length > 0 && (
+        <section class="emote-section">
+          <h2 id="伴随变体动作" class="anchored-heading">伴随变体动作<SectionAnchor id="伴随变体动作" label="伴随变体动作"/></h2>
+          <p class="muted" style="margin-bottom:10px;font-size:.85rem">共享同一解锁键值（UnlockLink #{emote.unlockLink}），在特定地形或有无目标条件下自动切换。</p>
+          <ul class="emote-variant-list">
+            {emote.variants.map(v => (
+              <li class="emote-variant-item">
+                <strong class="numeric">#{v.emote}</strong>
+                <span>{v.name || '条件变体'}</span>
+                {v.timelines.length > 0 && (
+                  <span class="emote-variant-keys">{v.timelines.map(([, key]) => key).join(', ')}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section class="emote-section">
+        <h2 id="基础信息" class="anchored-heading">基础信息<SectionAnchor id="基础信息" label="基础信息"/></h2>
+        <Fields id="emote-fields" {rows}/>
+      </section>
+    </section>
+
+    {emote.preview && hasPreview && <db-preview data-spec={JSON.stringify(emote.preview)}></db-preview>}
+  </main>
+  <script>
+    import '../../client/emote-detail.js';
+    import '../../client/catalog-return.js';
+  </script>
+</Site>}

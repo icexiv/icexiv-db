@@ -20,6 +20,18 @@ import {
 } from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
 import {
+  createEmoteRegistry,
+  type EmoteAchievementSource,
+  type EmoteCatalogRow,
+  type EmoteDetail,
+  type EmoteHintSource,
+  type EmoteItemSource,
+  type EmotePreviewSpec,
+  type EmoteQuestSource,
+  type EmoteRef,
+  type EmoteVariant,
+} from './emote-data';
+import {
   createNpcRegistry,
   type NpcDetail,
   type NpcEquipSlot,
@@ -35,6 +47,15 @@ import type { Section } from './urls';
 export type {
   AchievementRelationEntry,
   BookRecipeEntry,
+  EmoteAchievementSource,
+  EmoteCatalogRow,
+  EmoteDetail,
+  EmoteHintSource,
+  EmoteItemSource,
+  EmotePreviewSpec,
+  EmoteQuestSource,
+  EmoteRef,
+  EmoteVariant,
   IngredientRecipe,
   ItemRef,
   MirageOutfitPartEntry,
@@ -186,6 +207,7 @@ export interface QuestUnlocks {
   action: string;
   generalActions: string[];
   emote: string;
+  emoteRef?: { id: string; name: string; icon: string };
   other: string;
   instanceUnlock: string;
   dutyUnlocks: string[];
@@ -297,6 +319,7 @@ const hasShopMapIds = hasShops
 const hasMaps = existingTables.has('maps');
 const hasNpcs = existingTables.has('npcs') && existingTables.has('npc_locations');
 const hasAchievements = existingTables.has('achievements');
+const hasEmotes = existingTables.has('emotes') && existingTables.has('emote_sources');
 const hasQuestLinks = existingTables.has('quest_links');
 const hasQuestDialogues = existingTables.has('quest_dialogues');
 const hasQuestDuties = existingTables.has('quest_duties') && existingTables.has('duties');
@@ -343,11 +366,13 @@ const receipt = JSON.parse(readFileSync(resolveDataFile('prepared.json'), 'utf8'
   assetPath: string;
   questAssetPath?: string;
   npcAssetPath?: string;
+  emoteAssetPath?: string;
 };
 
 const itemCount = Number(db.prepare('SELECT COUNT(*) AS cnt FROM items').get<{ cnt: number }>()?.cnt ?? 0);
 const questCount = Number(db.prepare('SELECT COUNT(*) AS cnt FROM quests').get<{ cnt: number }>()?.cnt ?? 0);
 const npcCount = hasNpcs ? Number(db.prepare('SELECT COUNT(*) AS cnt FROM npcs').get<{ cnt: number }>()?.cnt ?? 0) : 0;
+const emoteCount = hasEmotes ? Number(db.prepare('SELECT COUNT(*) AS cnt FROM emotes').get<{ cnt: number }>()?.cnt ?? 0) : 0;
 const questSource = meta.quest_source_json ? JSON.parse(meta.quest_source_json) as { textCount?: number } : {};
 
 export const items: ItemCatalogMeta = {
@@ -372,6 +397,13 @@ export const npcs: CatalogMeta = {
   pageSize: PAGE_SIZE,
   pageCount: Math.max(1, Math.ceil(npcCount / PAGE_SIZE)),
   assetPath: receipt.npcAssetPath ?? '',
+};
+
+export const emotes: CatalogMeta = {
+  count: emoteCount,
+  pageSize: Math.max(1, emoteCount),
+  pageCount: 1,
+  assetPath: receipt.emoteAssetPath ?? '',
 };
 
 const npcRegistry = createNpcRegistry({
@@ -399,6 +431,27 @@ const relationRegistry = createRelationRegistry({
   lookup,
   toItemRef,
 });
+
+const emoteRegistry = createEmoteRegistry({
+  db,
+  hasEmotes,
+  sectionShort: SECTION_SHORT,
+  lookup,
+  toItemRef,
+  loadItemSources: itemId => relationRegistry.loadItemRelations(itemId).sources,
+});
+
+export function emoteDetail(id: number): EmoteDetail | null {
+  return emoteRegistry.emoteDetail(id);
+}
+
+export function emotesByItem(itemId: number): EmoteRef[] {
+  return emoteRegistry.emotesByItem(itemId);
+}
+
+export function emoteCatalogRows(): EmoteCatalogRow[] {
+  return emoteRegistry.emoteCatalogRows();
+}
 
 const stmts: Record<string, SqliteStatement> = {
   health: db.prepare('SELECT 1 AS ok'),
@@ -974,12 +1027,14 @@ export function questDetail(questId: number): Quest | null {
   const mountSpeedZones = (rawRewards.mountSpeedZones ?? [])
     .map(pid => lookup<string>('places', pid))
     .filter((v): v is string => Boolean(v));
+  const rewardEmoteRef = rawRewards.emote ? emoteRegistry.emoteRefById(Number(rawRewards.emote)) : null;
   const unlocks: QuestUnlocks = {
     action: rawRewards.action ? (lookup<string>('actions', rawRewards.action) ?? '') : '',
     generalActions: (rawRewards.generalActions ?? [])
       .map(gid => lookup<string>('general_actions', gid))
       .filter((v): v is string => Boolean(v)),
-    emote: rawRewards.emote ? (lookup<string>('emotes', rawRewards.emote) ?? '') : '',
+    emote: rewardEmoteRef?.name ?? (rawRewards.emote ? (lookup<string>('emotes', rawRewards.emote) ?? '') : ''),
+    ...(rewardEmoteRef ? { emoteRef: { id: rewardEmoteRef.id, name: rewardEmoteRef.name, icon: rewardEmoteRef.icon } } : {}),
     other: otherEntry?.name ?? '',
     instanceUnlock,
     dutyUnlocks,
