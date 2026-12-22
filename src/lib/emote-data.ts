@@ -71,6 +71,17 @@ export interface EmotePreviewSpec {
   variants?: { emote: number; name: string; timelines: [number, string][] }[];
 }
 
+export interface EmoteFlagMeta {
+  key: string;
+  icon: string;
+  label: string;
+  shortLabel: string;
+  accent?: boolean;
+  card: boolean;
+}
+
+export type EmoteVersionProvenance = 'native' | 'item' | 'quest' | 'fallback';
+
 export interface EmoteCatalogRow {
   id: string;
   name: string;
@@ -83,6 +94,7 @@ export interface EmoteCatalogRow {
   cmdEnShort: string;
   srcMask: number;
   flags: number;
+  flagItems: EmoteFlagMeta[];
   patch: number;
   patchLabel: string;
 }
@@ -96,10 +108,12 @@ export interface EmoteDetail {
   icon: string;
   patch: number;
   patchLabel: string;
+  patchProvenance: EmoteVersionProvenance;
   emoteMode: number;
   unlockLink: number;
   flags: number;
   flagLabels: string[];
+  flagItems: EmoteFlagMeta[];
   cmdZh: string;
   cmdZhShort: string;
   cmdEn: string;
@@ -138,26 +152,82 @@ const SOURCE_KIND_BIT: Record<string, number> = {
   achievement: SRC_ACHIEVEMENT,
 };
 
+const FALLBACK_VERSION = '5.5 以前';
+const EXPANSION_BUCKETS: Record<number, string> = {
+  0: '2.x',
+  1: '3.x',
+  2: '4.x',
+  3: '5.x',
+  4: '6.x',
+  5: '7.x',
+};
+
 export function formatEmotePatch(patch: number): string {
-  if (!Number.isFinite(patch) || patch <= 1) return '5.5 以前';
+  if (!Number.isFinite(patch) || patch <= 1) return FALLBACK_VERSION;
   const major = Math.floor(patch / 100);
   const minor = patch % 100;
   return minor % 10 === 0 ? `${major}.${minor / 10}` : `${major}.${String(minor).padStart(2, '0')}`;
 }
 
-export function emoteFlagLabels(flags: number): string[] {
-  const out: string[] = [];
-  if (flags & 64) out.push('循环 / 持续姿态');
-  if (flags & 512) out.push('面部表情');
-  if (flags & 1) out.push('坐椅可用');
-  if (flags & 2) out.push('席地可用');
-  if (flags & 4) out.push('骑乘可用');
-  if (flags & 128) out.push('水面可用');
-  if (flags & 256) out.push('潜水可用');
-  if (flags & 8) out.push('坐姿动作');
-  if (flags & 16) out.push('亮出武器');
-  if (flags & 32) out.push('收回武器');
+export function emoteVersionRank(label: string): number {
+  if (!label || label === FALLBACK_VERSION) return 0;
+  const num = label.match(/^(\d+)\.(\d+)(.*)$/);
+  if (num) {
+    const major = Number(num[1]);
+    const minor = num[2].length === 1 ? Number(num[2]) * 10 : Number(num[2]);
+    const precision = num[3].trim() ? 1 : 2;
+    return major * 1000 + minor * 10 + precision;
+  }
+  const exp = label.match(/^(\d+)\.x$/);
+  if (exp) return Number(exp[1]) * 1000;
+  return 0;
+}
+
+export function resolveEmoteVersion(
+  nativePatch: number,
+  itemPatches: string[],
+  hasQuestSource: boolean,
+  nonSeasonalQuestExps: number[],
+): { label: string; provenance: EmoteVersionProvenance } {
+  if (Number.isFinite(nativePatch) && nativePatch > 1) {
+    return { label: formatEmotePatch(nativePatch), provenance: 'native' };
+  }
+  if (itemPatches.length > 0 && !hasQuestSource) {
+    const valid = itemPatches.filter(p => {
+      if (!p || p.startsWith('1.x')) return false;
+      const rank = emoteVersionRank(p);
+      return rank > 0 && rank < 5502;
+    });
+    if (valid.length > 0) {
+      valid.sort((a, b) => emoteVersionRank(a) - emoteVersionRank(b));
+      return { label: valid[0], provenance: 'item' };
+    }
+  }
+  if (nonSeasonalQuestExps.length > 0) {
+    const exp = Math.min(...nonSeasonalQuestExps);
+    const bucket = EXPANSION_BUCKETS[exp];
+    if (bucket) return { label: bucket, provenance: 'quest' };
+  }
+  return { label: FALLBACK_VERSION, provenance: 'fallback' };
+}
+
+export function emoteFlagItems(flags: number): EmoteFlagMeta[] {
+  const out: EmoteFlagMeta[] = [];
+  if (flags & 64) out.push({ key: 'loop', icon: 'loop', label: '循环 / 持续姿态', shortLabel: '循环', accent: true, card: true });
+  if (flags & 512) out.push({ key: 'facial', icon: 'facial', label: '面部表情', shortLabel: '表情', card: false });
+  if (flags & 1) out.push({ key: 'chair', icon: 'chair', label: '坐椅子上时可用', shortLabel: '坐椅可用', card: true });
+  if (flags & 2) out.push({ key: 'ground', icon: 'ground', label: '坐在地面时可用', shortLabel: '席地可用', card: true });
+  if (flags & 4) out.push({ key: 'mounted', icon: 'mounted', label: '骑乘时可用', shortLabel: '骑乘可用', card: true });
+  if (flags & 128) out.push({ key: 'swimming', icon: 'swimming', label: '在水面时可用', shortLabel: '水面可用', card: true });
+  if (flags & 256) out.push({ key: 'diving', icon: 'diving', label: '在水下时可用', shortLabel: '水下可用', card: true });
+  if (flags & 8) out.push({ key: 'sit', icon: 'chair', label: '坐姿动作', shortLabel: '坐姿', card: false });
+  if (flags & 16) out.push({ key: 'draws_weapon', icon: 'weapon', label: '亮出武器', shortLabel: '亮出武器', card: true });
+  if (flags & 32) out.push({ key: 'sheathes_weapon', icon: 'weapon', label: '收回武器', shortLabel: '收回武器', card: true });
   return out;
+}
+
+export function emoteFlagLabels(flags: number): string[] {
+  return emoteFlagItems(flags).map(item => item.label);
 }
 
 export function createEmoteRegistry(opts: {
@@ -186,7 +256,12 @@ export function createEmoteRegistry(opts: {
           ORDER BY category, sort_order, id
         `),
         allSourceMasks: db.prepare(`
-          SELECT emote_id, kind FROM emote_sources
+          SELECT es.emote_id, es.kind, es.target_id, i.patch AS item_patch,
+                 q.expansion AS quest_expansion, q.festival AS quest_festival
+          FROM emote_sources es
+          LEFT JOIN items i ON es.kind = 'item' AND i.id = es.target_id
+          LEFT JOIN quests q ON es.kind = 'quest' AND q.id = es.target_id
+          ORDER BY es.emote_id, es.pos
         `),
         emoteById: db.prepare('SELECT * FROM emotes WHERE id = ?'),
         emoteRefById: db.prepare(
@@ -209,7 +284,7 @@ export function createEmoteRegistry(opts: {
           'SELECT id, name, icon, category, patch, untradable, search_category, preview_json FROM items WHERE id = ?',
         ),
         questById: db.prepare(
-          'SELECT id, name, level, section, genre, category FROM quests WHERE id = ?',
+          'SELECT id, name, level, section, genre, category, expansion, festival FROM quests WHERE id = ?',
         ),
         questNameById: db.prepare('SELECT id, name FROM quests WHERE id = ?'),
         achievementById: hasAchievements
@@ -277,11 +352,33 @@ export function createEmoteRegistry(opts: {
   function emoteCatalogRows(): EmoteCatalogRow[] {
     if (!stmts) return [];
     const masks = new Map<number, number>();
-    for (const s of stmts.allSourceMasks.all<{ emote_id: number; kind: string }>()) {
+    const itemPatchesByEmote = new Map<number, string[]>();
+    const hasQuestByEmote = new Set<number>();
+    const nonSeasonQuestExps = new Map<number, number[]>();
+    for (const s of stmts.allSourceMasks.all<{
+      emote_id: number;
+      kind: string;
+      target_id: number;
+      item_patch: string | null;
+      quest_expansion: number | null;
+      quest_festival: number | null;
+    }>()) {
+      const eid = Number(s.emote_id);
       const bit = SOURCE_KIND_BIT[s.kind] ?? 0;
       if (bit) {
-        const eid = Number(s.emote_id);
         masks.set(eid, (masks.get(eid) ?? 0) | bit);
+      }
+      if (s.kind === 'item' && s.item_patch) {
+        const list = itemPatchesByEmote.get(eid) ?? [];
+        list.push(s.item_patch);
+        itemPatchesByEmote.set(eid, list);
+      } else if (s.kind === 'quest') {
+        hasQuestByEmote.add(eid);
+        if (s.quest_expansion !== null && Number(s.quest_festival || 0) === 0) {
+          const list = nonSeasonQuestExps.get(eid) ?? [];
+          list.push(Number(s.quest_expansion));
+          nonSeasonQuestExps.set(eid, list);
+        }
       }
     }
     const rows = stmts.allEmotes.all<{
@@ -301,7 +398,14 @@ export function createEmoteRegistry(opts: {
       const id = Number(r.id);
       const cat = Number(r.category);
       const patch = Number(r.patch || 1);
+      const flags = Number(r.flags || 0);
       const srcMask = masks.get(id) || SRC_OTHER;
+      const version = resolveEmoteVersion(
+        patch,
+        itemPatchesByEmote.get(id) ?? [],
+        hasQuestByEmote.has(id),
+        nonSeasonQuestExps.get(id) ?? [],
+      );
       return {
         id: String(id),
         name: r.name,
@@ -313,9 +417,10 @@ export function createEmoteRegistry(opts: {
         cmdEn: r.cmd_en || '',
         cmdEnShort: r.cmd_en_short || '',
         srcMask,
-        flags: Number(r.flags || 0),
+        flags,
+        flagItems: emoteFlagItems(flags),
         patch,
-        patchLabel: formatEmotePatch(patch),
+        patchLabel: version.label,
       };
     });
   }
@@ -368,6 +473,9 @@ export function createEmoteRegistry(opts: {
     const quests: EmoteQuestSource[] = [];
     const achievements: EmoteAchievementSource[] = [];
     const hints: EmoteHintSource[] = [];
+    const itemPatches: string[] = [];
+    const nonSeasonQuestExps: number[] = [];
+    let hasQuestSource = false;
     let previewItemId = 0;
 
     for (const s of srcRows) {
@@ -391,6 +499,7 @@ export function createEmoteRegistry(opts: {
           preview_json: string | null;
         }>(targetId);
         if (itemRow) {
+          if (itemRow.patch) itemPatches.push(itemRow.patch);
           const itemRef = toItemRef(itemRow.id, itemRow.name, itemRow.icon, itemRow.category, itemRow.patch);
           const shopSources = loadItemSources(itemRow.id);
           const siblingEmotes = emotesByItem(itemRow.id).filter(e => Number(e.id) !== eid);
@@ -413,6 +522,7 @@ export function createEmoteRegistry(opts: {
           }
         }
       } else if (s.kind === 'quest') {
+        hasQuestSource = true;
         const qRow = stmts.questById.get<{
           id: number;
           name: string;
@@ -420,8 +530,13 @@ export function createEmoteRegistry(opts: {
           section: string;
           genre: number;
           category: number;
+          expansion: number;
+          festival: number;
         }>(targetId);
         if (qRow) {
+          if (Number(qRow.festival || 0) === 0) {
+            nonSeasonQuestExps.push(Number(qRow.expansion));
+          }
           const genre = lookup<{ name: string }>('quest_genres', qRow.genre);
           const qCat = lookup<{ name: string }>('quest_categories', qRow.category)?.name ?? '';
           quests.push({
@@ -499,6 +614,9 @@ export function createEmoteRegistry(opts: {
       };
     }
 
+    const version = resolveEmoteVersion(patch, itemPatches, hasQuestSource, nonSeasonQuestExps);
+    const flagItems = emoteFlagItems(flags);
+
     return {
       id: String(eid),
       name: row.name,
@@ -507,11 +625,13 @@ export function createEmoteRegistry(opts: {
       sortOrder: Number(row.sort_order),
       icon: String(row.icon),
       patch,
-      patchLabel: formatEmotePatch(patch),
+      patchLabel: version.label,
+      patchProvenance: version.provenance,
       emoteMode: Number(row.emote_mode || 0),
       unlockLink: Number(row.unlock_link || 0),
       flags,
-      flagLabels: emoteFlagLabels(flags),
+      flagLabels: flagItems.map(item => item.label),
+      flagItems,
       cmdZh: row.cmd_zh || '',
       cmdZhShort: row.cmd_zh_short || '',
       cmdEn: row.cmd_en || '',

@@ -22,13 +22,13 @@ function sourceTags(mask: number): string[] {
   return out;
 }
 ---
-<Site title="情感动作图鉴" section="emotes" path="emotes/index.html" description="浏览最终幻想 XIV 国服全部玩家情感动作，支持按分类、获取方式、动作特性及中英文斜杠指令检索。">
+<Site title="情感动作图鉴" section="emotes" path="emotes/index.html" description="浏览最终幻想 XIV 国服全部玩家情感动作，支持按分类、版本、获取方式、动作特性及中英文斜杠指令检索。">
   {indexUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>}
   {filtersUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>}
   <div class="catalog-intro">
     <div>
       <h1>情感动作图鉴</h1>
-      <p class="source-note">国服玩家情感动作目录 · {emotes.count.toLocaleString('zh-CN')} 条收录（含中英文斜杠指令与原生获取途径）</p>
+      <p class="source-note">国服玩家情感动作目录 · {emotes.count.toLocaleString('zh-CN')} 条收录（含中英文斜杠指令、游戏内特性图标与版本分组）</p>
     </div>
   </div>
   <main id="emote-catalog-page"
@@ -55,11 +55,13 @@ function sourceTags(mask: number): string[] {
             <span class="boot-field emote-filter-query"><span>名称 / 斜杠指令 / ID</span><span class="boot-control">输入动作名、/指令、简写或编号…</span></span>
             <span class="boot-field"><span>获取方式</span><span class="boot-control">全部来源</span></span>
             <span class="boot-field"><span>动作特性</span><span class="boot-control">全部特性</span></span>
+            <span class="boot-field"><span>收录版本</span><span class="boot-control">全部版本</span></span>
             <span class="emote-reset-btn is-hidden" aria-hidden="true">重置筛选</span>
           </div>
         </div>
         <div class="results-toolbar emote-results-toolbar">
-          <span class="boot-sort" style="margin-left:0">排序 <span class="boot-pill">游戏内顺序（默认）</span></span>
+          <span class="boot-pill">按照版本分组</span>
+          <span class="boot-sort">排序 <span class="boot-pill">游戏内顺序（默认）</span></span>
         </div>
         <ul class="emote-grid emote-boot-grid">
           {bootCards.map(() => (
@@ -77,30 +79,49 @@ function sourceTags(mask: number): string[] {
     <div id="emote-catalog">
       <p id="emote-catalog-status" class="muted" style="padding:12px clamp(16px,2vw,24px) 0">共 {rows.length} 条情感动作</p>
       <ul class="emote-grid">
-        {rows.map(row => (
-          <li>
-            <a class="emote-card" href={detailUrl('emotes', row.id)}>
-              <img class="emote-card-icon" src={iconUrl(row.icon)} width="40" height="40" loading="lazy" decoding="async" alt=""/>
-              <span class="emote-card-body">
-                <span class="emote-card-head">
-                  <span class="emote-card-name">{row.name}</span>
-                  <span class="emote-card-cat">{row.categoryName}</span>
+        {rows.map(row => {
+          const cardFlags = row.flagItems.filter(f => f.card);
+          return (
+            <li>
+              <a class="emote-card" href={detailUrl('emotes', row.id)}>
+                <img class="emote-card-icon" src={iconUrl(row.icon)} width="40" height="40" loading="lazy" decoding="async" alt=""/>
+                <span class="emote-card-body">
+                  <span class="emote-card-head">
+                    <span class="emote-card-name">{row.name}</span>
+                    <span class="emote-card-cat">{row.categoryName}</span>
+                  </span>
+                  <span class="emote-card-cmds">
+                    {row.cmdZh && <span>{row.cmdZh}</span>}
+                    {row.cmdEn && <span>{row.cmdEn}</span>}
+                  </span>
+                  <span class="emote-card-meta">
+                    <span class="emote-card-tags">
+                      {sourceTags(row.srcMask).map(tag => (
+                        <span class="emote-badge emote-badge-accent">{tag}</span>
+                      ))}
+                      {row.patchLabel && row.patchLabel !== '5.5 以前' && (
+                        <span class="emote-badge">{row.patchLabel}</span>
+                      )}
+                    </span>
+                    {cardFlags.length > 0 && (
+                      <span class="emote-card-flags" aria-label="动作特性">
+                        {cardFlags.map(f => (
+                          <span
+                            class={f.accent ? 'emote-flag-icon is-accent' : 'emote-flag-icon'}
+                            data-flag={f.icon}
+                            role="img"
+                            title={f.label}
+                            aria-label={f.label}
+                          />
+                        ))}
+                      </span>
+                    )}
+                  </span>
                 </span>
-                <span class="emote-card-cmds">
-                  {row.cmdZh && <span>{row.cmdZh}</span>}
-                  {row.cmdEn && <span>{row.cmdEn}</span>}
-                </span>
-                <span class="emote-card-meta">
-                  {sourceTags(row.srcMask).map(tag => (
-                    <span class="emote-badge emote-badge-accent">{tag}</span>
-                  ))}
-                  {Boolean(row.flags & 64) && <span class="emote-badge">循环</span>}
-                  {row.patch > 1 && <span class="emote-badge">{row.patchLabel}</span>}
-                </span>
-              </span>
-            </a>
-          </li>
-        ))}
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </div>
   </main>

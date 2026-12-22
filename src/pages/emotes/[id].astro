@@ -37,11 +37,18 @@ const hasAnySource = Boolean(
   ),
 );
 
+const PROVENANCE_NOTE: Record<string, string> = {
+  native: '',
+  item: '（关联演技教材版本）',
+  quest: '（关联任务资料片）',
+  fallback: '',
+};
+
 const rows: FieldRow[] = emote
   ? [
       ['动作 ID', emote.id],
       ['分类', emote.categoryName],
-      ['收录版本', emote.patchLabel],
+      ['收录版本', `${emote.patchLabel}${PROVENANCE_NOTE[emote.patchProvenance] ?? ''}`],
       ['菜单排序', String(emote.sortOrder)],
       ['图标 ID', emote.icon],
       ...(emote.unlockLink > 0 ? [['解锁键值', String(emote.unlockLink)] as FieldRow] : []),
@@ -90,9 +97,14 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
           <div class="emote-heading-meta">
             <span class="muted">{emote.categoryName} · No. {emote.id} · {emote.patchLabel}</span>
           </div>
-          {emote.flagLabels.length > 0 && (
+          {emote.flagItems.length > 0 && (
             <div class="emote-flag-list">
-              {emote.flagLabels.map(flag => <span class="emote-badge">{flag}</span>)}
+              {emote.flagItems.map(flag => (
+                <span class={flag.accent ? 'emote-badge emote-flag-badge is-accent' : 'emote-badge emote-flag-badge'}>
+                  <span class="emote-flag-icon" data-flag={flag.icon} aria-hidden="true"/>
+                  <span>{flag.label}</span>
+                </span>
+              ))}
             </div>
           )}
         </div>

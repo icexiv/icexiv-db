@@ -243,6 +243,46 @@ class EmotePipelineTests(unittest.TestCase):
             self.assertEqual(flt["counts"]["quest"], 2)
             self.assertEqual(flt["counts"]["achievement"], 1)
             self.assertEqual(flt["counts"]["other"], 1)
+            self.assertIn("versionOrder", flt)
+            self.assertIn("versions", flt)
+            self.assertIn("expansions", flt)
+            by_id = {row[0]: row for row in idx}
+            # #207 native 550 -> '5.5', #296 native 720 -> '7.2', #113 non-seasonal exp=0 -> '2.x', #1 default -> '5.5 以前'
+            self.assertEqual(by_id[207][12], "5.5")
+            self.assertEqual(by_id[296][12], "7.2")
+            self.assertEqual(by_id[113][12], "2.x")
+            self.assertEqual(by_id[1][12], "5.5 以前")
+
+    def test_emote_version_resolution_and_ordering(self):
+        from scripts.emote_data import (
+            emote_version_major,
+            emote_version_sort_key,
+            resolve_emote_version,
+        )
+
+        # Native Emote.Patch > 1 always wins
+        self.assertEqual(resolve_emote_version(755, ["5.1"], True, [0]), ("7.55", "native"))
+        self.assertEqual(resolve_emote_version(550, [], False, []), ("5.5", "native"))
+
+        # Pure textbook emote reuses pre-5.5 item patch (ignoring 1.x anomalies and >=5.5 reruns)
+        self.assertEqual(resolve_emote_version(1, ["5.21"], False, []), ("5.21", "item"))
+        self.assertEqual(resolve_emote_version(1, ["4.45 及以前"], False, []), ("4.45 及以前", "item"))
+        self.assertEqual(resolve_emote_version(1, ["1.x（具体版本未知）"], False, []), ("5.5 以前", "fallback"))
+        self.assertEqual(resolve_emote_version(1, ["6.1"], False, []), ("5.5 以前", "fallback"))
+
+        # Seasonal quest + rerun item must NOT use the later rerun item patch
+        self.assertEqual(resolve_emote_version(1, ["5.0"], True, []), ("5.5 以前", "fallback"))
+
+        # Non-seasonal quest without item maps cleanly to expansion bucket
+        self.assertEqual(resolve_emote_version(1, [], True, [2]), ("4.x", "quest"))
+        self.assertEqual(resolve_emote_version(1, [], True, [0]), ("2.x", "quest"))
+
+        # Semantic chronological ordering
+        labels = ["5.5 以前", "2.x", "3.x", "3.0", "4.45 及以前", "4.45", "5.5", "7.2", "7.21", "7.25", "7.5", "7.51", "7.55"]
+        self.assertEqual(sorted(labels, key=emote_version_sort_key), labels)
+        self.assertEqual(emote_version_major("7.55"), "7")
+        self.assertEqual(emote_version_major("3.x"), "3")
+        self.assertEqual(emote_version_major("5.5 以前"), "")
 
 
 class ExportActionAssetsTests(unittest.TestCase):

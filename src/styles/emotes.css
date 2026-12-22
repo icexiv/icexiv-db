@@ -4,7 +4,7 @@
 
 .emote-filters {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr)) auto;
   align-items: end;
   gap: 8px 12px;
   padding: 8px clamp(16px, 2vw, 24px) 9px;
@@ -51,19 +51,41 @@
 #emote-catalog-page .emote-results-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 12px;
   margin: 0;
   padding: 8px clamp(16px, 2vw, 24px);
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
+#emote-catalog-page .emote-group-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .78rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+#emote-catalog-page .emote-group-btn:hover {
+  border-color: var(--accent);
+}
+#emote-catalog-page .emote-group-btn[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--accent);
+  border-color: currentColor;
+  font-weight: 500;
+}
 #emote-catalog-page .emote-sort-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
+  margin: 0 0 0 auto;
   color: var(--dim);
   font-size: .76rem;
   white-space: nowrap;
@@ -81,7 +103,7 @@
 /* Catalog card grid */
 .emote-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   gap: 8px;
   margin: 0;
   padding: 12px clamp(16px, 2vw, 24px) 20px;
@@ -90,6 +112,31 @@
 .emote-grid > li {
   display: flex;
   min-width: 0;
+}
+.emote-grid > .result-heading {
+  display: flex;
+  align-items: baseline;
+  grid-column: 1 / -1;
+  padding: 6px 10px;
+  margin-top: 8px;
+  border-radius: 6px;
+  background: var(--rail);
+  border: 1px solid var(--line);
+}
+.emote-grid > .result-heading:first-child {
+  margin-top: 0;
+}
+.emote-grid > .result-heading h2 {
+  margin: 0;
+  font-size: .92rem;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.emote-grid > .result-heading small {
+  font-weight: 400;
+  font-size: .78rem;
+  color: var(--dim);
 }
 .emote-card {
   display: flex;
@@ -147,9 +194,11 @@
 }
 .emote-card-cmds {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 8px;
   min-width: 0;
+  min-height: 1.05rem;
   font: .76rem/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--dim);
 }
@@ -157,14 +206,78 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
+  min-width: 0;
 }
 .emote-card-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 20px;
   margin-top: 2px;
+}
+.emote-card-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.emote-card-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  flex: none;
+}
+
+/* In-game feature icons (extracted from ui/uld/emote_hr1.tex + loop/weapon SVGs).
+   Mask-tinted via currentColor so icons stay razor-sharp in both light & dark themes. */
+.emote-flag-icon {
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ink);
+  opacity: .68;
+  background-color: currentColor;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  transition: opacity 120ms;
+}
+.emote-flag-icon.is-accent {
+  opacity: .88;
+}
+.emote-card:hover .emote-card-flags .emote-flag-icon {
+  opacity: .94;
+}
+.emote-flag-icon[data-flag="chair"]    { -webkit-mask-image: url('/emote-flags/chair.png');    mask-image: url('/emote-flags/chair.png'); }
+.emote-flag-icon[data-flag="ground"]   { -webkit-mask-image: url('/emote-flags/ground.png');   mask-image: url('/emote-flags/ground.png'); }
+.emote-flag-icon[data-flag="mounted"]  { -webkit-mask-image: url('/emote-flags/mounted.png');  mask-image: url('/emote-flags/mounted.png'); }
+.emote-flag-icon[data-flag="swimming"] { -webkit-mask-image: url('/emote-flags/swimming.png'); mask-image: url('/emote-flags/swimming.png'); }
+.emote-flag-icon[data-flag="diving"]   { -webkit-mask-image: url('/emote-flags/diving.png');   mask-image: url('/emote-flags/diving.png'); }
+.emote-flag-icon[data-flag="loop"]     { -webkit-mask-image: url('/emote-flags/loop.svg');     mask-image: url('/emote-flags/loop.svg'); }
+.emote-flag-icon[data-flag="weapon"]   { -webkit-mask-image: url('/emote-flags/weapon.svg');   mask-image: url('/emote-flags/weapon.svg'); }
+.emote-flag-icon[data-flag="facial"]   { -webkit-mask-image: url('/emote-flags/facial.svg');   mask-image: url('/emote-flags/facial.svg'); }
+
+.emote-flag-badge {
+  gap: 5px;
+  padding: 2px 8px;
+  font-size: .74rem;
+  color: var(--ink);
+}
+.emote-flag-badge .emote-flag-icon {
+  width: 14px;
+  height: 14px;
+  opacity: .82;
+}
+.emote-flag-badge.is-accent {
+  background: var(--selected);
 }
 .emote-badge {
   display: inline-flex;
@@ -453,10 +566,11 @@
     grid-column: 1 / -1;
   }
   .emote-reset-btn {
-    grid-column: 1 / -1;
+    grid-column: auto;
     justify-self: end;
-    height: 30px;
-    padding: 0 6px;
+    align-self: end;
+    height: 32px;
+    padding: 0 8px;
   }
   .emote-filter-field :is(input, select) {
     height: 32px;
@@ -465,6 +579,11 @@
   #emote-catalog-page .emote-results-toolbar {
     padding: 6px 12px;
     gap: 6px 8px;
+  }
+  #emote-catalog-page .emote-group-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: .74rem;
   }
   #emote-catalog-page .emote-sort-label {
     font-size: .74rem;

@@ -1,4 +1,4 @@
-// Instant client-side filtering & sorting for the Emote catalog (/emotes/).
+// Instant client-side filtering, version grouping & sorting for the Emote catalog (/emotes/).
 import { iconUrl } from './assets.js';
 
 const page = document.querySelector('#emote-catalog-page');
@@ -9,6 +9,8 @@ if (page && root && page.dataset.indexUrl) {
   const indexUrl = new URL(page.dataset.indexUrl, location.href);
   const filtersUrl = new URL(page.dataset.filtersUrl, location.href);
   const detailBase = new URL(page.dataset.detailBase || 'emotes/', location.href);
+
+  const FALLBACK_VERSION = '5.5 以前';
 
   const SOURCES = [
     ['default', '初始自带', 1],
@@ -21,68 +23,89 @@ if (page && root && page.dataset.indexUrl) {
   const FEATURES = [
     ['', '全部特性', 0],
     ['loop', '循环 / 持续姿态', 64],
-    ['chair', '坐椅可用', 1],
-    ['ground', '席地可用', 2],
-    ['mounted', '骑乘可用', 4],
+    ['chair', '坐椅子上时可用', 1],
+    ['ground', '坐在地面时可用', 2],
+    ['mounted', '骑乘时可用', 4],
+    ['swimming', '在水面时可用', 128],
+    ['diving', '在水下时可用', 256],
+    ['water', '水中可用（水面 / 水下）', 128 | 256],
     ['weapon', '武器相关', 16 | 32],
-    ['water', '水中可用', 128 | 256],
+  ];
+
+  // Ordered feature icons displayed on catalog cards (matching ui/uld/emote_hr1.tex + loop/weapon).
+  const CARD_FLAGS = [
+    { bit: 64, icon: 'loop', label: '循环 / 持续姿态', accent: true },
+    { bit: 1, icon: 'chair', label: '坐椅子上时可用', accent: false },
+    { bit: 2, icon: 'ground', label: '坐在地面时可用', accent: false },
+    { bit: 4, icon: 'mounted', label: '骑乘时可用', accent: false },
+    { bit: 128, icon: 'swimming', label: '在水面时可用', accent: false },
+    { bit: 256, icon: 'diving', label: '在水下时可用', accent: false },
+    { bit: 16, icon: 'weapon', label: '亮出武器', accent: false },
+    { bit: 32, icon: 'weapon', label: '收回武器', accent: false },
   ];
 
   const SORTS = [
     ['order', '游戏内顺序（默认）'],
+    ['patch', '版本 · 从新到旧'],
+    ['patch-asc', '版本 · 从旧到新'],
     ['id', '编号'],
     ['name', '名称'],
-    ['patch', '版本（新到旧）'],
   ];
 
-  function formatPatch(patch) {
-    if (!Number.isFinite(patch) || patch <= 1) return '';
+  function formatNativePatch(patch) {
+    if (!Number.isFinite(patch) || patch <= 1) return FALLBACK_VERSION;
     const major = Math.floor(patch / 100);
     const minor = patch % 100;
     return minor % 10 === 0 ? `${major}.${minor / 10}` : `${major}.${String(minor).padStart(2, '0')}`;
   }
 
-  function readStateFromUrl() {
+  function versionLabelOf(row) {
+    return row[12] || formatNativePatch(row[10]);
+  }
+
+  function versionMajor(label) {
+    if (!label || label === FALLBACK_VERSION) return '';
+    const m = label.match(/^(\d+)\./);
+    return m ? m[1] : '';
+  }
+
+  function versionRankFallback(label) {
+    if (!label || label === FALLBACK_VERSION) return 0;
+    const num = label.match(/^(\d+)\.(\d+)(.*)$/);
+    if (num) {
+      const major = Number(num[1]);
+      const minor = num[2].length === 1 ? Number(num[2]) * 10 : Number(num[2]);
+      const precision = num[3].trim() ? 1 : 2;
+      return major * 1000 + minor * 10 + precision;
+    }
+    const exp = label.match(/^(\d+)\.x$/);
+    if (exp) return Number(exp[1]) * 1000;
+    return 0;
+  }
+
+  function readStateFromUrl(validPatches) {
     const params = new URLSearchParams(location.search);
     const rawCat = params.get('cat') || 'all';
     const rawSrc = params.get('src') || '';
     const rawFeat = params.get('feat') || '';
+    const rawPatch = params.get('patch') || '';
     const rawSort = params.get('sort') || 'order';
     return {
       query: (params.get('q') || '').trim(),
       cat: ['all', '1', '2', '3'].includes(rawCat) ? rawCat : 'all',
       src: SOURCES.some(([k]) => k === rawSrc) ? rawSrc : '',
       feat: FEATURES.some(([k]) => k === rawFeat) ? rawFeat : '',
+      patch: validPatches && !validPatches.has(rawPatch) ? '' : rawPatch,
+      byPatch: params.get('versions') === '1',
       sort: SORTS.some(([k]) => k === rawSort) ? rawSort : 'order',
     };
   }
-
-  let state = readStateFromUrl();
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
     if (text != null) node.textContent = text;
     if (className) node.className = className;
     return node;
-  }
-
-  function buildUrl() {
-    const next = new URL(location.href);
-    for (const key of ['q', 'cat', 'src', 'feat', 'sort']) next.searchParams.delete(key);
-    if (state.query) next.searchParams.set('q', state.query);
-    if (state.cat !== 'all') next.searchParams.set('cat', state.cat);
-    if (state.src) next.searchParams.set('src', state.src);
-    if (state.feat) next.searchParams.set('feat', state.feat);
-    if (state.sort !== 'order') next.searchParams.set('sort', state.sort);
-    return next.pathname + next.search;
-  }
-
-  function syncUrl(replace = false) {
-    const target = buildUrl();
-    const current = location.pathname + location.search;
-    if (target === current) return;
-    if (replace) history.replaceState(null, '', target);
-    else history.pushState(null, '', target);
   }
 
   function sourceLabels(mask) {
@@ -103,6 +126,47 @@ if (page && root && page.dataset.indexUrl) {
     const counts = filters.counts || {};
     const catCounts = counts.categories || {};
     const collator = new Intl.Collator('zh-CN');
+
+    // Build version ordering map & valid patch filter values from filters.json (with safe fallback)
+    const versionOrder = Array.isArray(filters.versionOrder) && filters.versionOrder.length > 0
+      ? filters.versionOrder
+      : [...new Set(rows.map(versionLabelOf))].sort((a, b) => versionRankFallback(a) - versionRankFallback(b));
+    const versionRank = new Map(versionOrder.map((label, idx) => [label, idx]));
+    const rankOf = label => versionRank.get(label) ?? versionRankFallback(label);
+
+    const versionEntries = Array.isArray(filters.versions) && filters.versions.length > 0
+      ? filters.versions
+      : [...versionOrder].reverse().map(label => [label, rows.filter(r => versionLabelOf(r) === label).length]);
+    const expansionEntries = Array.isArray(filters.expansions) ? filters.expansions : [];
+
+    const validPatches = new Set(['']);
+    for (const [maj] of expansionEntries) validPatches.add(String(maj));
+    for (const [ver] of versionEntries) validPatches.add(String(ver));
+
+    let state = readStateFromUrl(validPatches);
+
+    function buildUrl() {
+      const next = new URL(location.href);
+      for (const key of ['q', 'cat', 'src', 'feat', 'patch', 'versions', 'sort']) {
+        next.searchParams.delete(key);
+      }
+      if (state.query) next.searchParams.set('q', state.query);
+      if (state.cat !== 'all') next.searchParams.set('cat', state.cat);
+      if (state.src) next.searchParams.set('src', state.src);
+      if (state.feat) next.searchParams.set('feat', state.feat);
+      if (state.patch) next.searchParams.set('patch', state.patch);
+      if (state.byPatch) next.searchParams.set('versions', '1');
+      if (state.sort !== 'order') next.searchParams.set('sort', state.sort);
+      return next.pathname + next.search;
+    }
+
+    function syncUrl(replace = false) {
+      const target = buildUrl();
+      const current = location.pathname + location.search;
+      if (target === current) return;
+      if (replace) history.replaceState(null, '', target);
+      else history.pushState(null, '', target);
+    }
 
     const tabsBar = el('div', null, 'catalog-tabs-bar');
     const viewTabs = el('div', null, 'view-tabs');
@@ -132,7 +196,7 @@ if (page && root && page.dataset.indexUrl) {
     statusCount.id = 'emote-catalog-status';
 
     const mobileMq = window.matchMedia('(max-width: 768px)');
-    let filtersOpen = !mobileMq.matches || Boolean(state.query || state.src || state.feat);
+    let filtersOpen = !mobileMq.matches || Boolean(state.query || state.src || state.feat || state.patch);
     const filterToggle = el('button', null, 'catalog-filter-toggle');
     filterToggle.type = 'button';
     filterToggle.title = '收起或展开筛选面板';
@@ -148,7 +212,7 @@ if (page && root && page.dataset.indexUrl) {
     actions.append(statusCount, filterToggle);
     tabsBar.append(viewTabs, actions);
 
-    // Filter controls
+    // Filter controls (keep 获取方式 as the first <select> for consistency & test stability)
     const filterBox = el('div', null, 'filter-box emote-filter-box');
     const filterRow = el('div', null, 'emote-filters');
 
@@ -180,6 +244,42 @@ if (page && root && page.dataset.indexUrl) {
     featSelect.value = state.feat;
     featField.append(featSelect);
 
+    const patchField = el('label', null, 'emote-filter-field');
+    patchField.append(el('span', '收录版本'));
+    const patchSelect = document.createElement('select');
+    patchSelect.setAttribute('aria-label', '按收录版本筛选');
+    patchSelect.append(new Option('全部版本', ''));
+    const versionsByMajor = new Map();
+    const otherVersions = [];
+    for (const [ver, cnt] of versionEntries) {
+      const maj = versionMajor(ver);
+      if (maj) {
+        if (!versionsByMajor.has(maj)) versionsByMajor.set(maj, []);
+        versionsByMajor.get(maj).push([ver, cnt]);
+      } else {
+        otherVersions.push([ver, cnt]);
+      }
+    }
+    for (const [maj, expLabel, expCount] of expansionEntries) {
+      const group = document.createElement('optgroup');
+      group.label = expLabel;
+      group.append(new Option(`全部 ${maj}.x (${expCount})`, String(maj)));
+      for (const [ver, cnt] of versionsByMajor.get(String(maj)) || []) {
+        group.append(new Option(`${ver} (${cnt})`, ver));
+      }
+      patchSelect.append(group);
+    }
+    if (otherVersions.length > 0) {
+      const group = document.createElement('optgroup');
+      group.label = '早期 / 未细分版本';
+      for (const [ver, cnt] of otherVersions) {
+        group.append(new Option(`${ver} (${cnt})`, ver));
+      }
+      patchSelect.append(group);
+    }
+    patchSelect.value = state.patch;
+    patchField.append(patchSelect);
+
     const resetBtn = el('button', '重置筛选', 'emote-reset-btn is-hidden');
     resetBtn.type = 'button';
     resetBtn.disabled = true;
@@ -190,15 +290,24 @@ if (page && root && page.dataset.indexUrl) {
       state.cat = 'all';
       state.src = '';
       state.feat = '';
+      state.patch = '';
       syncControlValues();
       render({ push: true });
     });
 
-    filterRow.append(qField, srcField, featField, resetBtn);
+    filterRow.append(qField, srcField, featField, patchField, resetBtn);
     filterBox.append(filterRow);
 
-    // Results toolbar
+    // Results toolbar (aligned with /items/: version-grouping toggle on left, sort select on right)
     const resultsToolbar = el('div', null, 'results-toolbar emote-results-toolbar');
+    const groupBtn = el('button', '按照版本分组', 'emote-group-btn');
+    groupBtn.type = 'button';
+    groupBtn.setAttribute('aria-pressed', String(state.byPatch));
+    groupBtn.addEventListener('click', () => {
+      state.byPatch = !state.byPatch;
+      render({ push: true });
+    });
+
     const sortLabel = el('label', null, 'emote-sort-label');
     sortLabel.append(el('span', '排序'));
     const sortSelect = document.createElement('select');
@@ -208,12 +317,13 @@ if (page && root && page.dataset.indexUrl) {
     }
     sortSelect.value = state.sort;
     sortLabel.append(sortSelect);
-    resultsToolbar.append(sortLabel);
+    resultsToolbar.append(groupBtn, sortLabel);
 
     function syncControlValues() {
       qInput.value = state.query;
       srcSelect.value = state.src;
       featSelect.value = state.feat;
+      patchSelect.value = state.patch;
       sortSelect.value = state.sort;
     }
 
@@ -221,7 +331,11 @@ if (page && root && page.dataset.indexUrl) {
       filterBox.hidden = !filtersOpen;
       filterToggle.setAttribute('aria-expanded', String(filtersOpen));
       filterToggleText.textContent = filtersOpen ? '收起筛选' : '筛选';
-      const activeFilters = (state.query ? 1 : 0) + (state.src ? 1 : 0) + (state.feat ? 1 : 0);
+      const activeFilters =
+        (state.query ? 1 : 0) +
+        (state.src ? 1 : 0) +
+        (state.feat ? 1 : 0) +
+        (state.patch ? 1 : 0);
       filterBadge.hidden = activeFilters === 0;
       filterBadge.textContent = activeFilters > 0 ? String(activeFilters) : '';
       const hasAnyFilter = activeFilters > 0 || state.cat !== 'all';
@@ -229,6 +343,7 @@ if (page && root && page.dataset.indexUrl) {
       resetBtn.disabled = !hasAnyFilter;
       resetBtn.tabIndex = hasAnyFilter ? 0 : -1;
       resetBtn.setAttribute('aria-hidden', String(!hasAnyFilter));
+      groupBtn.setAttribute('aria-pressed', String(state.byPatch));
     }
 
     filterToggle.addEventListener('click', () => {
@@ -262,15 +377,86 @@ if (page && root && page.dataset.indexUrl) {
       state.feat = featSelect.value;
       render({ push: true });
     });
+    patchSelect.addEventListener('change', () => {
+      state.patch = patchSelect.value;
+      render({ push: true });
+    });
     sortSelect.addEventListener('change', () => {
       state.sort = sortSelect.value;
       render({ push: true });
     });
 
+    function buildCard(row) {
+      const [id, name, cat, icon, cmdZh, , cmdEn, , srcMask, flags] = row;
+      const versionLabel = versionLabelOf(row);
+      const li = document.createElement('li');
+      const a = el('a', null, 'emote-card');
+      a.href = new URL(`${id}.html`, detailBase).href;
+
+      const img = document.createElement('img');
+      img.className = 'emote-card-icon';
+      img.src = iconUrl(icon, assets);
+      img.width = 40;
+      img.height = 40;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.alt = '';
+
+      const body = el('span', null, 'emote-card-body');
+      const head = el('span', null, 'emote-card-head');
+      head.append(
+        el('span', name, 'emote-card-name'),
+        el('span', categories[String(cat)] || '', 'emote-card-cat'),
+      );
+
+      const cmds = el('span', null, 'emote-card-cmds');
+      if (cmdZh) cmds.append(el('span', cmdZh));
+      if (cmdEn) cmds.append(el('span', cmdEn));
+
+      const meta = el('span', null, 'emote-card-meta');
+      const tags = el('span', null, 'emote-card-tags');
+      for (const tag of sourceLabels(srcMask)) {
+        tags.append(el('span', tag, 'emote-badge emote-badge-accent'));
+      }
+      if (!state.byPatch && versionLabel && versionLabel !== FALLBACK_VERSION) {
+        tags.append(el('span', versionLabel, 'emote-badge'));
+      }
+      meta.append(tags);
+
+      const activeFlags = CARD_FLAGS.filter(f => (flags & f.bit) !== 0);
+      if (activeFlags.length > 0) {
+        const flagBar = el('span', null, 'emote-card-flags');
+        flagBar.setAttribute('aria-label', '动作特性');
+        for (const f of activeFlags) {
+          const iconNode = el('span', null, f.accent ? 'emote-flag-icon is-accent' : 'emote-flag-icon');
+          iconNode.dataset.flag = f.icon;
+          iconNode.setAttribute('role', 'img');
+          iconNode.title = f.label;
+          iconNode.setAttribute('aria-label', f.label);
+          flagBar.append(iconNode);
+        }
+        meta.append(flagBar);
+      }
+
+      body.append(head, cmds, meta);
+      a.append(img, body);
+      li.append(a);
+      return li;
+    }
+
+    function compareWithinGroup(a, b) {
+      if (state.sort === 'id') return a[0] - b[0];
+      if (state.sort === 'name') return collator.compare(a[1], b[1]) || a[0] - b[0];
+      // Default in-game order (category -> sort_order -> id)
+      return a[2] - b[2] || a[11] - b[11] || a[0] - b[0];
+    }
+
     function render({ push = false, skipUrl = false } = {}) {
       const catNum = state.cat !== 'all' ? Number(state.cat) : 0;
       const srcBit = SOURCES.find(([k]) => k === state.src)?.[2] || 0;
       const featMask = FEATURES.find(([k]) => k === state.feat)?.[2] || 0;
+      const patchFilter = state.patch;
+      const patchIsMajor = /^\d+$/.test(patchFilter);
       const q = state.query.toLowerCase();
       const bareQ = q.startsWith('/') ? q.slice(1) : q;
 
@@ -280,6 +466,14 @@ if (page && root && page.dataset.indexUrl) {
         if (catNum && cat !== catNum) continue;
         if (srcBit && !(srcMask & srcBit)) continue;
         if (featMask && !(flags & featMask)) continue;
+        if (patchFilter) {
+          const vLabel = versionLabelOf(row);
+          if (patchIsMajor) {
+            if (versionMajor(vLabel) !== patchFilter) continue;
+          } else if (vLabel !== patchFilter) {
+            continue;
+          }
+        }
         if (q) {
           const hay = [
             name.toLowerCase(),
@@ -293,14 +487,6 @@ if (page && root && page.dataset.indexUrl) {
           if (!hit) continue;
         }
         matched.push(row);
-      }
-
-      if (state.sort === 'id') {
-        matched.sort((a, b) => a[0] - b[0]);
-      } else if (state.sort === 'name') {
-        matched.sort((a, b) => collator.compare(a[1], b[1]) || a[0] - b[0]);
-      } else if (state.sort === 'patch') {
-        matched.sort((a, b) => b[10] - a[10] || a[2] - b[2] || a[11] - b[11] || a[0] - b[0]);
       }
 
       if (!skipUrl) syncUrl(!push);
@@ -322,52 +508,55 @@ if (page && root && page.dataset.indexUrl) {
       emptyNotice.hidden = true;
 
       const frag = document.createDocumentFragment();
-      for (const row of matched) {
-        const [id, name, cat, icon, cmdZh, cmdZhShort, cmdEn, cmdEnShort, srcMask, flags, patch] = row;
-        const li = document.createElement('li');
-        const a = el('a', null, 'emote-card');
-        a.href = new URL(`${id}.html`, detailBase).href;
-
-        const img = document.createElement('img');
-        img.className = 'emote-card-icon';
-        img.src = iconUrl(icon, assets);
-        img.width = 40;
-        img.height = 40;
-        img.loading = 'lazy';
-        img.decoding = 'async';
-        img.alt = '';
-
-        const body = el('span', null, 'emote-card-body');
-        const head = el('span', null, 'emote-card-head');
-        head.append(
-          el('span', name, 'emote-card-name'),
-          el('span', categories[String(cat)] || '', 'emote-card-cat'),
-        );
-
-        const cmds = el('span', null, 'emote-card-cmds');
-        if (cmdZh) cmds.append(el('span', cmdZhShort ? `${cmdZh} (${cmdZhShort})` : cmdZh));
-        if (cmdEn) cmds.append(el('span', cmdEnShort ? `${cmdEn} (${cmdEnShort})` : cmdEn));
-
-        const meta = el('span', null, 'emote-card-meta');
-        for (const tag of sourceLabels(srcMask)) {
-          meta.append(el('span', tag, 'emote-badge emote-badge-accent'));
+      if (state.byPatch) {
+        const dir = state.sort === 'patch-asc' ? 1 : -1;
+        const grouped = new Map();
+        for (const row of matched) {
+          const label = versionLabelOf(row);
+          let list = grouped.get(label);
+          if (!list) {
+            list = [];
+            grouped.set(label, list);
+          }
+          list.push(row);
         }
-        if (flags & 64) meta.append(el('span', '循环', 'emote-badge'));
-        const patchLabel = formatPatch(patch);
-        if (patchLabel) meta.append(el('span', patchLabel, 'emote-badge'));
-
-        body.append(head, cmds, meta);
-        a.append(img, body);
-        li.append(a);
-        frag.append(li);
+        const orderedVersions = [...grouped.keys()].sort((a, b) => {
+          const ra = rankOf(a);
+          const rb = rankOf(b);
+          if (ra !== rb) return dir * (ra - rb);
+          return collator.compare(a, b);
+        });
+        for (const versionLabel of orderedVersions) {
+          const list = grouped.get(versionLabel);
+          list.sort(compareWithinGroup);
+          const headingLi = el('li', null, 'result-heading');
+          const h2 = el('h2', versionLabel);
+          h2.append(el('small', ` · ${list.length} 条`));
+          headingLi.append(h2);
+          frag.append(headingLi);
+          for (const row of list) {
+            frag.append(buildCard(row));
+          }
+        }
+      } else {
+        if (state.sort === 'patch') {
+          matched.sort((a, b) => rankOf(versionLabelOf(b)) - rankOf(versionLabelOf(a)) || compareWithinGroup(a, b));
+        } else if (state.sort === 'patch-asc') {
+          matched.sort((a, b) => rankOf(versionLabelOf(a)) - rankOf(versionLabelOf(b)) || compareWithinGroup(a, b));
+        } else {
+          matched.sort(compareWithinGroup);
+        }
+        for (const row of matched) {
+          frag.append(buildCard(row));
+        }
       }
 
       grid.replaceChildren(frag);
     }
 
     window.addEventListener('popstate', () => {
-      state = readStateFromUrl();
-      if (state.query || state.src || state.feat) filtersOpen = true;
+      state = readStateFromUrl(validPatches);
+      if (state.query || state.src || state.feat || state.patch) filtersOpen = true;
       syncControlValues();
       render({ skipUrl: true });
     });

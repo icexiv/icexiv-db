@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 if __package__:
@@ -21,6 +22,105 @@ _KIND_BIT = {
     "quest": SRC_QUEST,
     "achievement": SRC_ACHIEVEMENT,
 }
+
+FALLBACK_VERSION = "5.5 以前"
+
+_EXPANSION_BUCKET = {
+    0: "2.x",
+    1: "3.x",
+    2: "4.x",
+    3: "5.x",
+    4: "6.x",
+    5: "7.x",
+}
+
+EXPANSION_LABELS = {
+    "7": "7.x 黄金的遗产",
+    "6": "6.x 晓月之终途",
+    "5": "5.x 暗影之逆焰",
+    "4": "4.x 红莲之狂潮",
+    "3": "3.x 苍穹之禁城",
+    "2": "2.x 重生之境",
+}
+
+_VERSION_NUM_RE = re.compile(r"^(\d+)\.(\d+)(.*)$")
+_VERSION_EXP_RE = re.compile(r"^(\d+)\.x$")
+
+
+def format_native_emote_patch(patch: int) -> str:
+    """Format an Emote.Patch integer (e.g. 550 -> '5.5', 755 -> '7.55')."""
+    if patch <= 1:
+        return ""
+    major, minor = divmod(patch, 100)
+    return f"{major}.{minor // 10}" if minor % 10 == 0 else f"{major}.{minor:02d}"
+
+
+def emote_version_sort_key(label: str) -> tuple[int, int, int]:
+    """Semantic ascending sort key for emote version labels.
+
+    Orders exact patches chronologically (7.5 < 7.51 < 7.55), places range labels
+    like '4.45 及以前' immediately below exact '4.45', places expansion buckets
+    like '3.x' at the base of that expansion, and '5.5 以前' at (0, 0, 0).
+    """
+    if not label or label == FALLBACK_VERSION:
+        return (0, 0, 0)
+    m = _VERSION_NUM_RE.match(label)
+    if m:
+        major = int(m.group(1))
+        minor_s = m.group(2)
+        minor = int(minor_s) * 10 if len(minor_s) == 1 else int(minor_s)
+        suffix = m.group(3).strip()
+        return (major, minor, 1 if suffix else 2)
+    m = _VERSION_EXP_RE.match(label)
+    if m:
+        return (int(m.group(1)), 0, 0)
+    return (0, 0, 0)
+
+
+def emote_version_major(label: str) -> str:
+    """Return the major expansion digit ('2'..'7') for a version label, or '' for fallback."""
+    if not label or label == FALLBACK_VERSION:
+        return ""
+    m = re.match(r"^(\d+)\.", label)
+    return m.group(1) if m else ""
+
+
+def resolve_emote_version(
+    native_patch: int,
+    item_patches: list[str],
+    has_quest_source: bool,
+    non_seasonal_quest_exps: list[int],
+) -> tuple[str, str]:
+    """Resolve the canonical display version label and provenance from SQLite facts only.
+
+    Precedence:
+    1. Native Emote.Patch > 1 (5.5+ exact patch from Emote.csv).
+    2. Pre-5.5 演技教材 item patch from items.patch when the emote has no quest source
+       (avoids misattributing later cash-shop reruns of earlier seasonal quest emotes).
+    3. Non-seasonal quest expansion (quests.festival == 0) -> '2.x'..'5.x'.
+    4. Honest fallback: '5.5 以前'.
+    """
+    if native_patch > 1:
+        return format_native_emote_patch(native_patch), "native"
+
+    if item_patches and not has_quest_source:
+        valid = [
+            p
+            for p in item_patches
+            if p
+            and not p.startswith("1.x")
+            and (0, 0, 0) < emote_version_sort_key(p) < (5, 50, 2)
+        ]
+        if valid:
+            best = min(valid, key=emote_version_sort_key)
+            return best, "item"
+
+    if non_seasonal_quest_exps:
+        exp = min(non_seasonal_quest_exps)
+        if exp in _EXPANSION_BUCKET:
+            return _EXPANSION_BUCKET[exp], "quest"
+
+    return FALLBACK_VERSION, "fallback"
 
 
 def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, digest: str) -> str:
@@ -42,20 +142,56 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
         return ""
 
     src_masks: dict[int, int] = {}
+    emote_item_ids: dict[int, list[int]] = {}
+    emote_quest_ids: dict[int, list[int]] = {}
     has_sources = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'emote_sources'"
     ).fetchone()
     if has_sources:
-        for emote_id, kind in conn.execute("SELECT emote_id, kind FROM emote_sources"):
-            bit = _KIND_BIT.get(str(kind))
+        for emote_id, kind, target_id in conn.execute(
+            "SELECT emote_id, kind, target_id FROM emote_sources ORDER BY emote_id, pos"
+        ):
+            eid = int(emote_id)
+            kind_s = str(kind)
+            bit = _KIND_BIT.get(kind_s)
             if bit:
-                eid = int(emote_id)
                 src_masks[eid] = src_masks.get(eid, 0) | bit
+            if kind_s == "item":
+                emote_item_ids.setdefault(eid, []).append(int(target_id))
+            elif kind_s == "quest":
+                emote_quest_ids.setdefault(eid, []).append(int(target_id))
+
+    item_patches: dict[int, str] = {}
+    has_items = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'items'"
+    ).fetchone()
+    if has_items and emote_item_ids:
+        all_iids = sorted({iid for iids in emote_item_ids.values() for iid in iids})
+        placeholders = ",".join("?" for _ in all_iids)
+        for iid, patch_str in conn.execute(
+            f"SELECT id, patch FROM items WHERE id IN ({placeholders})", all_iids
+        ):
+            if patch_str:
+                item_patches[int(iid)] = str(patch_str)
+
+    quest_meta: dict[int, tuple[int, int]] = {}
+    has_quests = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'quests'"
+    ).fetchone()
+    if has_quests and emote_quest_ids:
+        all_qids = sorted({qid for qids in emote_quest_ids.values() for qid in qids})
+        placeholders = ",".join("?" for _ in all_qids)
+        for qid, exp, fest in conn.execute(
+            f"SELECT id, expansion, festival FROM quests WHERE id IN ({placeholders})", all_qids
+        ):
+            quest_meta[int(qid)] = (int(exp), int(fest))
 
     raw_categories = lookups.get("emote_categories") or {"1": "通常", "2": "特别", "3": "表情"}
     categories = {str(k): str(v) for k, v in sorted(raw_categories.items(), key=lambda kv: int(kv[0]))}
 
     cat_counts: dict[str, int] = {}
+    version_counts: dict[str, int] = {}
+    expansion_counts: dict[str, int] = {}
     counts = {
         "total": len(emote_rows),
         "default": 0,
@@ -81,8 +217,22 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
         if mask == 0:
             mask = SRC_OTHER
 
+        i_patches = [item_patches[iid] for iid in emote_item_ids.get(eid, ()) if iid in item_patches]
+        q_ids = emote_quest_ids.get(eid, ())
+        non_season_exps = [
+            quest_meta[qid][0]
+            for qid in q_ids
+            if qid in quest_meta and quest_meta[qid][1] == 0
+        ]
+        version_label, _ = resolve_emote_version(patch, i_patches, bool(q_ids), non_season_exps)
+
         cat_key = str(category)
         cat_counts[cat_key] = cat_counts.get(cat_key, 0) + 1
+        version_counts[version_label] = version_counts.get(version_label, 0) + 1
+        maj = emote_version_major(version_label)
+        if maj:
+            expansion_counts[maj] = expansion_counts.get(maj, 0) + 1
+
         if mask & SRC_DEFAULT:
             counts["default"] += 1
         if mask & SRC_ITEM:
@@ -107,9 +257,17 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
             flags,
             patch,
             sort_order,
+            version_label,
         ])
 
-    asset_path = f"generated/emotes-{sha256(b'emote-catalog-v1\0' + digest.encode())[:16]}"
+    version_order = sorted(version_counts, key=emote_version_sort_key)
+    versions_desc = [[v, version_counts[v]] for v in reversed(version_order)]
+    expansions_desc = [
+        [maj, EXPANSION_LABELS.get(maj, f"{maj}.x"), expansion_counts[maj]]
+        for maj in sorted(expansion_counts, key=int, reverse=True)
+    ]
+
+    asset_path = f"generated/emotes-{sha256(b'emote-catalog-v2\0' + digest.encode())[:16]}"
     assets = root / "static" / asset_path
     emit_json(assets / "index.json", index_rows)
     emit_json(assets / "filters.json", {
@@ -121,6 +279,9 @@ def prepare_emotes(*, root, conn: sqlite3.Connection, lookups: dict, emit_json, 
             ["achievement", "成就", SRC_ACHIEVEMENT],
             ["other", "其他", SRC_OTHER],
         ],
+        "versionOrder": version_order,
+        "versions": versions_desc,
+        "expansions": expansions_desc,
         "counts": {**counts, "categories": cat_counts},
     })
     print(f"Prepared {len(index_rows)} emote search records -> static/{asset_path}")

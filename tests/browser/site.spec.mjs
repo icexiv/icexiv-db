@@ -1541,18 +1541,84 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(page.locator('#emote-catalog-status')).toContainText('295');
     await expect(page.locator('.emote-card')).toHaveCount(295);
 
+    // Feature icons extracted from ui/uld/emote_hr1.tex render on catalog cards with official tooltips
+    const amazedCard = page.locator('#emote-catalog .emote-card[href$="/emotes/1.html"]');
+    await expect(amazedCard).toBeVisible();
+    for (const [flag, title] of [
+      ['chair', '坐椅子上时可用'],
+      ['ground', '坐在地面时可用'],
+      ['mounted', '骑乘时可用'],
+      ['swimming', '在水面时可用'],
+      ['diving', '在水下时可用'],
+    ]) {
+      const icon = amazedCard.locator(`.emote-card-flags .emote-flag-icon[data-flag="${flag}"]`);
+      await expect(icon).toBeVisible();
+      await expect(icon).toHaveAttribute('title', title);
+    }
+    const breathCard = page.locator('#emote-catalog .emote-card[href$="/emotes/158.html"]');
+    await expect(breathCard.locator('.emote-card-flags .emote-flag-icon[data-flag="loop"]')).toBeVisible();
+    const victoryCard = page.locator('#emote-catalog .emote-card[href$="/emotes/110.html"]');
+    await expect(victoryCard.locator('.emote-card-flags .emote-flag-icon[data-flag="weapon"]')).toHaveAttribute('title', '亮出武器');
+
     // Filter by category tab "表情" (pure label without parenthesized count, aligned with /items/, /quests/, /npcs/)
     await page.getByRole('button', { name: '表情', exact: true }).click();
     await expect(page.locator('.emote-card')).toHaveCount(29);
     await expect(page).toHaveURL(/cat=3/);
 
-    // Reset restores all 295 without shifting filter box height
+    // Reset restores all 295 without shifting filter box height or control rects
+    const readFilterRects = () => page.evaluate(() => {
+      const els = {
+        query: document.querySelector('#emote-catalog .emote-filter-query input'),
+        src: document.querySelectorAll('#emote-catalog .emote-filters select')[0],
+        feat: document.querySelectorAll('#emote-catalog .emote-filters select')[1],
+        patch: document.querySelectorAll('#emote-catalog .emote-filters select')[2],
+      };
+      return Object.fromEntries(Object.entries(els).map(([k, el]) => {
+        const r = el.getBoundingClientRect();
+        return [k, { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }];
+      }));
+    });
+    const rectsBefore = await readFilterRects();
     const filterBox = page.locator('#emote-catalog .emote-filter-box');
     const boxBefore = await filterBox.boundingBox();
     await page.getByRole('button', { name: '重置筛选' }).click();
     await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(295);
     const boxAfter = await filterBox.boundingBox();
     expect(Math.round(boxBefore.height)).toBe(Math.round(boxAfter.height));
+    expect(await readFilterRects()).toEqual(rectsBefore);
+
+    // Toggle "按照版本分组" -> URL syncs ?versions=1, chronological group headings with counts
+    const groupBtn = page.getByRole('button', { name: '按照版本分组' });
+    await expect(groupBtn).toHaveAttribute('aria-pressed', 'false');
+    await groupBtn.click();
+    await expect(groupBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/versions=1/);
+    const headings = page.locator('#emote-catalog .emote-grid > .result-heading');
+    expect(await headings.count()).toBeGreaterThanOrEqual(20);
+    await expect(headings.first()).toContainText('7.55');
+    await expect(headings.first()).toContainText('条');
+    await expect(headings.last()).toContainText('5.5 以前');
+    await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(295);
+
+    // Filter by major expansion (7.x) and specific minor patch (7.4) with URL sync
+    const patchSelect = page.locator('#emote-catalog .emote-filters select').nth(2);
+    await patchSelect.selectOption('7');
+    await expect(page).toHaveURL(/patch=7(?:&|$)/);
+    await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(51);
+    await expect(headings.first()).toContainText('7.55');
+    await expect(headings.last()).toContainText('7.0');
+
+    await patchSelect.selectOption('7.4');
+    await expect(page).toHaveURL(/patch=7\.4/);
+    await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(11);
+    await expect(headings).toHaveCount(1);
+
+    // Reset clears patch filter while keeping group toggle controllable
+    await page.getByRole('button', { name: '重置筛选' }).click();
+    await expect(page.locator('#emote-catalog .emote-card')).toHaveCount(295);
+    await groupBtn.click();
+    await expect(groupBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(headings).toHaveCount(0);
 
     // Filter by source "成就" -> 4 squadron exercises
     await page.locator('#emote-catalog .emote-filters select').first().selectOption('achievement');
@@ -1571,9 +1637,11 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(results.locator('h2').first()).toContainText('情感动作');
     await expect(results.locator('a[href$="/emotes/121.html"]')).toBeVisible();
 
-    // Navigate to /emotes/207.html and verify 1:N sibling + textbook + preview
+    // Navigate to /emotes/207.html and verify 1:N sibling + textbook + preview + detail flag icons + resolved item patch (5.21)
     await page.goto('emotes/207.html');
     await expect(page.locator('h1')).toHaveText('看书');
+    await expect(page.locator('.emote-heading-meta')).toContainText('5.21');
+    await expect(page.locator('.emote-flag-list .emote-flag-badge .emote-flag-icon')).toHaveCount(5);
     await expect(page.locator('#emote-sources a[href$="/items/30111.html"]')).toBeVisible();
     await expect(page.locator('#emote-sources a[href$="/emotes/296.html"]')).toBeVisible();
     await expect(page.locator('db-preview')).toHaveCount(1);
@@ -1584,6 +1652,14 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     await expect(page.locator('.item-unlocked-emotes a[href$="/emotes/207.html"]')).toBeVisible();
     await expect(page.locator('.item-unlocked-emotes a[href$="/emotes/296.html"]')).toBeVisible();
 
+    // Navigate to /emotes/1.html and verify all 5 in-game usability icons on detail page
+    await page.goto('emotes/1.html');
+    await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="chair"]')).toBeVisible();
+    await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="ground"]')).toBeVisible();
+    await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="mounted"]')).toBeVisible();
+    await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="swimming"]')).toBeVisible();
+    await expect(page.locator('.emote-flag-list .emote-flag-icon[data-flag="diving"]')).toBeVisible();
+
     // Achievement-sourced emote (#158 深呼吸) reuses achievements table for points & category
     await page.goto('emotes/158.html');
     await expect(page.locator('#emote-sources .achievement-row')).toContainText('可靠的队长1');
@@ -1593,8 +1669,11 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
 
   test('mobile 390x844 has zero horizontal overflow on emote catalog and detail pages', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    for (const url of ['emotes/index.html', 'emotes/158.html', 'emotes/207.html', 'items/30111.html']) {
+    for (const url of ['emotes/index.html', 'emotes/index.html?versions=1', 'emotes/1.html', 'emotes/158.html', 'emotes/207.html', 'items/30111.html']) {
       await page.goto(url);
+      if (url.startsWith('emotes/index.html')) {
+        await expect(page.locator('#emote-catalog .emote-card').first()).toBeVisible();
+      }
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(overflow, `${url} horizontal overflow`).toBeLessThanOrEqual(0);
     }
