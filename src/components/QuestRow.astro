@@ -28,7 +28,7 @@ const {
 } = Astro.props;
 const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
 ---
-<li class="relation-row">
+<li class="relation-row relation-row-linkable">
   {questIcon ? (
     <span class="relation-quest-icon" data-quest-icon={questIcon} title={questIconLabel(questIcon)}>
       <img src={questIconUrl(questIcon)} width="22" height="22" loading="lazy" decoding="async" alt=""/>
@@ -38,7 +38,7 @@ const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
   )}
   <span class="relation-level">Lv.{level}</span>
   <div class="relation-main">
-    <a href={detailUrl('quests', questId)}>{questName}</a>
+    <a class="relation-row-link" href={detailUrl('quests', questId)}>{questName}</a>
     {genreName && <span class="relation-sub">{genreName}</span>}
   </div>
   {hasMeta && (

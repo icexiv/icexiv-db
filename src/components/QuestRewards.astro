@@ -39,10 +39,10 @@ const hasRewards = Boolean(u?.emoteRef) || unlockEntries.length > 0 || r.gil !==
     : <div class="quest-rewards">
       {unlockEntries.map(([label, value]) => <p><strong>{label}</strong> {value}</p>)}
       {u?.emoteRef && (
-        <p class="quest-reward-item">
+        <p class="quest-reward-item quest-reward-linkable">
           <strong>情感动作</strong>
           <img class="item-icon" src={iconUrl(u.emoteRef.icon)} alt=""/>
-          <a href={detailUrl('emotes', u.emoteRef.id)}>{u.emoteRef.name}</a>
+          <a class="quest-reward-link" href={detailUrl('emotes', u.emoteRef.id)}>{u.emoteRef.name}</a>
         </p>
       )}
       {r.gil !== '0' && <p><strong>金币</strong> {Number(r.gil).toLocaleString('zh-CN')} G</p>}
@@ -56,10 +56,10 @@ const hasRewards = Boolean(u?.emoteRef) || unlockEntries.length > 0 || r.gil !==
       {groups.map(([label, list]) => list.length > 0 && <>
         <p><strong>{label}</strong></p>
         <div class="quest-reward-list">{list.map(entry => (
-          <p class="quest-reward-item">
+          <p class:list={['quest-reward-item', entry.id && 'quest-reward-linkable']}>
             <img class="item-icon" src={iconUrl(entry.icon)} alt=""/>
             <span>
-              {entry.id ? <a href={detailUrl('items', entry.id)}>{entry.name}</a> : entry.name}
+              {entry.id ? <a class="quest-reward-link" href={detailUrl('items', entry.id)}>{entry.name}</a> : entry.name}
               {entry.qtyLabel && ` ${entry.qtyLabel}`}
               {entry.tags.length > 0 && <small class="quest-reward-tags">{entry.tags.join(' · ')}</small>}
             </span>
@@ -72,10 +72,10 @@ const hasRewards = Boolean(u?.emoteRef) || unlockEntries.length > 0 || r.gil !==
   <section class="quest-turnins-section">
     <h2 id="交纳物品">交纳物品</h2>
     <div class="quest-reward-list">{turnIns.map(entry => (
-      <p class="quest-reward-item">
+      <p class:list={['quest-reward-item', entry.id && 'quest-reward-linkable']}>
         <img class="item-icon" src={iconUrl(entry.icon)} alt=""/>
         <span>
-          {entry.id ? <a href={detailUrl('items', entry.id)}>{entry.name}</a> : entry.name}
+          {entry.id ? <a class="quest-reward-link" href={detailUrl('items', entry.id)}>{entry.name}</a> : entry.name}
           {entry.qtyLabel && ` ${entry.qtyLabel}`}
           {entry.tags.length > 0 && <small class="quest-reward-tags">{entry.tags.join(' · ')}</small>}
         </span>

@@ -258,9 +258,9 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderRecipeBookRow = entry => {
-      const li = mods.element('li', null, 'recipe-use-row');
+      const li = mods.element('li', null, 'recipe-use-row relation-row-linkable');
       const main = mods.element('div', null, 'recipe-use-main');
-      const link = mods.element('a', null, 'shop-item-link');
+      const link = mods.element('a', null, 'shop-item-link relation-row-link');
       link.href = itemHref(entry.product.id);
       link.append(makeIcon(entry.product.icon, 24, 'shop-item-icon'), mods.element('span', entry.product.name ?? ''));
       main.append(link);
@@ -277,9 +277,9 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderRecipeUseRow = entry => {
-      const box = mods.element('div', null, 'recipe-use-row');
+      const box = mods.element('div', null, 'recipe-use-row relation-row-linkable');
       const main = mods.element('div', null, 'recipe-use-main');
-      const link = mods.element('a', null, 'shop-item-link');
+      const link = mods.element('a', null, 'shop-item-link relation-row-link');
       link.href = itemHref(entry.product.id);
       link.append(makeIcon(entry.product.icon, 24, 'shop-item-icon'), mods.element('span', entry.product.name ?? ''));
       main.append(link);
@@ -298,13 +298,13 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderQuestRow = entry => {
-      const li = mods.element('li', null, 'relation-row');
+      const li = mods.element('li', null, 'relation-row relation-row-linkable');
       li.append(
         mods.element('span', entry.sectionShort ?? '', 'relation-mark'),
         mods.element('span', `Lv.${entry.level ?? ''}`, 'relation-level'),
       );
       const main = mods.element('div', null, 'relation-main');
-      const link = mods.element('a', entry.questName ?? '');
+      const link = mods.element('a', entry.questName ?? '', 'relation-row-link');
       link.href = questHref(entry.questId);
       main.append(link, mods.element('span', entry.genreName ?? '', 'relation-sub'));
 
@@ -319,10 +319,10 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderGenericRow = entry => {
-      const li = mods.element('li', null, 'relation-row');
+      const li = mods.element('li', null, entry.href ? 'relation-row relation-row-linkable' : 'relation-row');
       const main = mods.element('div', null, 'relation-main');
       if (entry.href) {
-        const link = mods.element('a', entry.title ?? '');
+        const link = mods.element('a', entry.title ?? '', 'relation-row-link');
         link.href = new URL(entry.href, assetRoot).href;
         main.append(link);
       } else {
@@ -355,13 +355,14 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderTripleTriadRow = entry => {
-      const li = mods.element('li', null, 'relation-row tt-source-row');
+      const hasPrimaryLink = Boolean(entry.item || entry.npc || entry.href);
+      const li = mods.element('li', null, hasPrimaryLink ? 'relation-row tt-source-row relation-row-linkable' : 'relation-row tt-source-row');
       const main = mods.element('div', null, 'relation-main tt-source-main');
       if (entry.item) {
-        main.append(renderShopAtom({item: entry.item, qtyLabel: ''}, 20));
+        main.append(renderShopAtom({item: entry.item, qtyLabel: ''}, 20, 'shop-item-link relation-row-link'));
       } else if (entry.npc) {
         const wrap = mods.element('span', null, 'tt-npc-wrap');
-        const link = mods.element('a', entry.npc.name ?? '', 'shop-npc-link');
+        const link = mods.element('a', entry.npc.name ?? '', 'shop-npc-link relation-row-link');
         link.href = npcHref(entry.npc.id);
         wrap.append(link);
         const loc = [entry.npc.place, entry.npc.coord].filter(Boolean).join(' ');
@@ -374,7 +375,7 @@ export default class GameRelationPanel extends HTMLElement {
         }
         main.append(wrap);
       } else if (entry.href) {
-        const link = mods.element('a', entry.title ?? '');
+        const link = mods.element('a', entry.title ?? '', 'relation-row-link');
         link.href = new URL(entry.href, assetRoot).href;
         main.append(link);
       } else {
@@ -407,9 +408,9 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderMirageUseRow = entry => {
-      const li = mods.element('li', null, 'relation-row');
+      const li = mods.element('li', null, 'relation-row relation-row-linkable');
       const main = mods.element('div', null, 'relation-main');
-      main.append(renderShopAtom({item: entry.outfit, qtyLabel: ''}, 24, 'shop-item-link shop-item-link-lg'));
+      main.append(renderShopAtom({item: entry.outfit, qtyLabel: ''}, 24, 'shop-item-link shop-item-link-lg relation-row-link'));
       const meta = mods.element('div', null, 'relation-meta');
       meta.append(mods.element('span', '幻化柜打包', 'relation-badge'));
       if (entry.partCount > 0) meta.append(mods.element('span', `共 ${entry.partCount} 件部件`, 'relation-tag'));

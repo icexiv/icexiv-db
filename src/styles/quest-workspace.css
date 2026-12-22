@@ -629,6 +629,22 @@ html.js .quest-workspace-page #qw-shell { display:flex !important; }
   display:flex; align-items:center; gap:8px; padding:5px 8px;
   border:1px solid var(--line); border-radius:6px; background:var(--rail); font-size:.78rem;
 }
+.qw-reward-item.is-linkable {
+  position:relative; isolation:isolate; cursor:pointer; transition:background-color 120ms, border-color 120ms;
+}
+.qw-reward-item.is-linkable:hover {
+  border-color:color-mix(in srgb, var(--line) 45%, var(--accent)); background:var(--selected);
+}
+.qw-reward-item.is-linkable .qw-reward-link::after {
+  content:""; position:absolute; inset:0; z-index:1; border-radius:6px;
+}
+.qw-reward-item.is-linkable .qw-reward-link:focus-visible { outline:none; }
+.qw-reward-item.is-linkable .qw-reward-link:focus-visible::after {
+  outline:2px solid var(--ring); outline-offset:2px;
+}
+.qw-reward-item.is-linkable:hover .qw-reward-link {
+  text-decoration:underline; text-underline-offset:3px;
+}
 .qw-reward-item img { width:24px; height:24px; flex:none; border-radius:4px; background:#efefef; object-fit:cover; }
 .qw-reward-item-text { display:grid; min-width:0; flex:1; gap:1px; }
 .qw-reward-item-text a { color:var(--ink); font-weight:550; text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

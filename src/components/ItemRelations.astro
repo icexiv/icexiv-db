@@ -165,9 +165,9 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
           >
             <ul class="relation-rows relation-grid-2 recipe-book-list" data-relation-list>
               {(group.entries as BookRecipeEntry[]).map(entry => (
-                <li class="recipe-use-row">
+                <li class="recipe-use-row relation-row-linkable">
                   <div class="recipe-use-main">
-                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link">
+                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link relation-row-link">
                       <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
                       <span>{entry.product.name}</span>
                     </a>
@@ -195,9 +195,9 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
           >
             <div class="relation-rows relation-grid-2 recipe-products" data-relation-list>
               {(group.entries as UseProductEntry[]).map(entry => (
-                <div class="recipe-use-row">
+                <div class="recipe-use-row relation-row-linkable">
                   <div class="recipe-use-main">
-                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link">
+                    <a href={detailUrl('items', entry.product.id)} class="shop-item-link relation-row-link">
                       <img src={iconUrl(entry.product.icon)} alt="" width="24" height="24" loading="lazy" decoding="async" class="shop-item-icon"/>
                       <span>{entry.product.name}</span>
                     </a>
@@ -530,14 +530,15 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
             <ul class="relation-rows" data-relation-list>
               {(group.entries as TripleTriadRelationEntry[]).map(entry => {
                 const npcLoc = entry.npc ? [entry.npc.place, entry.npc.coord].filter(Boolean).join(' ') : '';
+                const hasPrimaryLink = Boolean(entry.item || entry.npc || entry.href);
                 return (
-                  <li class="relation-row tt-source-row">
+                  <li class:list={['relation-row', 'tt-source-row', hasPrimaryLink && 'relation-row-linkable']}>
                     <div class="relation-main tt-source-main">
                       {entry.item ? (
-                        <ItemInline item={entry.item} iconSize={20}/>
+                        <ItemInline item={entry.item} iconSize={20} linkClass="relation-row-link"/>
                       ) : entry.npc ? (
                         <span class="tt-npc-wrap">
-                          <a href={detailUrl('npcs', entry.npc.id)} class="shop-npc-link">{entry.npc.name}</a>
+                          <a href={detailUrl('npcs', entry.npc.id)} class="shop-npc-link relation-row-link">{entry.npc.name}</a>
                           {npcLoc && (entry.npc.mapId && entry.npc.mapX !== undefined && entry.npc.mapY !== undefined ? (
                             <MapCoordButton
                               mapId={entry.npc.mapId}
@@ -553,7 +554,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
                           ))}
                         </span>
                       ) : entry.href ? (
-                        <a href={entry.href}>{entry.title}</a>
+                        <a class="relation-row-link" href={entry.href}>{entry.title}</a>
                       ) : (
                         <span class="tt-source-title">{entry.title}</span>
                       )}
@@ -610,9 +611,9 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
           >
             <ul class="relation-rows" data-relation-list>
               {(group.entries as MirageOutfitUseEntry[]).map(entry => (
-                <li class="relation-row">
+                <li class="relation-row relation-row-linkable">
                   <div class="relation-main">
-                    <ItemInline item={entry.outfit} iconSize={24} large/>
+                    <ItemInline item={entry.outfit} iconSize={24} large linkClass="relation-row-link"/>
                   </div>
                   <div class="relation-meta">
                     <span class="relation-badge">幻化柜打包</span>
@@ -634,9 +635,9 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
           >
             <ul class="relation-rows" data-relation-list>
               {(group.entries as GenericRelationEntry[]).map(entry => (
-                <li class="relation-row">
+                <li class:list={['relation-row', entry.href && 'relation-row-linkable']}>
                   <div class="relation-main">
-                    {entry.href ? <a href={entry.href}>{entry.title}</a> : <span>{entry.title}</span>}
+                    {entry.href ? <a class="relation-row-link" href={entry.href}>{entry.title}</a> : <span>{entry.title}</span>}
                   </div>
                   <div class="relation-meta">
                     {entry.qty ? <span class="relation-qty">×{entry.qty}</span> : null}

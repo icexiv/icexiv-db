@@ -583,9 +583,17 @@ td .item-icon {margin-right:8px}
 .relation-group {scroll-margin-top:calc(var(--topbar-h) + 1rem)}
 .relation-group + .relation-group {margin-top:1.75rem}
 .relation-group-title {margin:0 0 .7rem;font-size:1.02rem;font-weight:600;line-height:1.45}
-.relation-rows {list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.relation-rows {list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper);transition:border-color 120ms}
 .relation-row {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:11px 14px;border-bottom:1px solid #efefef;font-size:.87rem;line-height:1.5}
 .relation-row:last-child {border-bottom:0}
+.relation-row-linkable {position:relative;isolation:isolate;cursor:pointer;transition:background-color 120ms}
+.relation-row-linkable .relation-row-link::after {content:"";position:absolute;inset:0;z-index:1}
+.relation-row-linkable .relation-row-link:focus-visible {outline:none}
+.relation-row-linkable .relation-row-link:focus-visible::after {outline:2px solid var(--ring);outline-offset:-2px}
+.relation-row-linkable :is(a:not(.relation-row-link),button) {position:relative;z-index:2}
+.relation-row-linkable:hover:not(:has(:is(a:not(.relation-row-link),button):hover)) {background:color-mix(in srgb,var(--selected) 85%,var(--paper))}
+.relation-row-linkable:hover:not(:has(:is(a:not(.relation-row-link),button):hover)) .relation-row-link {color:var(--accent);text-decoration-color:var(--ink)}
+.relation-rows:has(> .relation-row-linkable:only-child:hover:not(:has(:is(a:not(.relation-row-link),button):hover))) {border-color:color-mix(in srgb,var(--line) 45%,var(--accent))}
 .relation-mark {display:grid;place-items:center;flex:none;width:1.45rem;height:1.45rem;border-radius:4px;background:var(--accent);color:var(--paper);font-size:.7rem;font-weight:600}
 .relation-quest-icon {display:inline-grid;place-items:center;flex:none;width:1.45rem;height:1.45rem}
 .relation-quest-icon img {display:block;width:22px;height:22px;object-fit:contain}

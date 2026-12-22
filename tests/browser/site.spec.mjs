@@ -1815,6 +1815,85 @@ test.describe('emotes catalog, detail, search and mobile layout', () => {
     expect(await msqImg.evaluate(el => el.naturalWidth)).toBeGreaterThan(0);
   });
 
+  test('quest rows and single-target source rows are full-row clickable without hijacking secondary links', async ({ page }) => {
+    // 1. Emote #59 (帝国式军礼): clicking quest icon or blank row area navigates to quest 66538 (另一类军礼)
+    await page.goto('emotes/59.html');
+    await expect(page.locator('#emote-sources a a')).toHaveCount(0);
+    const questRow59 = page.locator('#emote-sources .relation-row.relation-row-linkable').first();
+    await expect(questRow59).toBeVisible();
+    const icon59 = questRow59.locator('.relation-quest-icon');
+    await icon59.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const iconBox59 = await icon59.boundingBox();
+    await page.mouse.click(iconBox59.x + iconBox59.width / 2, iconBox59.y + iconBox59.height / 2);
+    await expect(page).toHaveURL(/\/quests\/index\.html\?quest=66538$/);
+    await expect(page.locator('#qwi-title')).toHaveText('另一类军礼');
+
+    // Clicking blank area / right side of the same quest row also navigates to quest 66538
+    await page.goto('emotes/59.html');
+    const row59Again = page.locator('#emote-sources .relation-row.relation-row-linkable').first();
+    await row59Again.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const rowBox59 = await row59Again.boundingBox();
+    await page.mouse.click(rowBox59.x + rowBox59.width * 0.72, rowBox59.y + rowBox59.height / 2);
+    await expect(page).toHaveURL(/\/quests\/index\.html\?quest=66538$/);
+    await expect(page.locator('#qwi-title')).toHaveText('另一类军礼');
+
+    // 2. Emote #113 (深情拥抱): clicking quest icon navigates to main quest 67114,
+    //    while clicking the prerequisite quest link navigates to prereq quest 66045 (not hijacked)
+    await page.goto('emotes/113.html');
+    await expect(page.locator('#emote-sources a a')).toHaveCount(0);
+    const icon113 = page.locator('#emote-sources .relation-row.relation-row-linkable .relation-quest-icon').first();
+    await icon113.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const iconBox113 = await icon113.boundingBox();
+    await page.mouse.click(iconBox113.x + iconBox113.width / 2, iconBox113.y + iconBox113.height / 2);
+    await expect(page).toHaveURL(/\/quests\/index\.html\?quest=67114$/);
+    await expect(page.locator('#qwi-title')).toHaveText('天长地久');
+
+    await page.goto('emotes/113.html');
+    const prereqLink = page.locator('#emote-sources .emote-hint-meta a.relation-tag-link').first();
+    await expect(prereqLink).toHaveAttribute('href', /\/quests\/index\.html\?quest=66045$/);
+    await prereqLink.click();
+    await expect(page).toHaveURL(/\/quests\/index\.html\?quest=66045$/);
+    await expect(page.locator('#qwi-title')).not.toHaveText('天长地久');
+
+    // 3. Emote #207 (看书): textbook source card header is full-row clickable via stretched ::after
+    await page.goto('emotes/207.html');
+    const head207 = page.locator('#emote-sources .emote-source-card-head.is-linkable').first();
+    await expect(head207).toBeVisible();
+    await head207.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const headBox207 = await head207.boundingBox();
+    await page.mouse.click(headBox207.x + headBox207.width - 28, headBox207.y + headBox207.height / 2);
+    await expect(page).toHaveURL(/\/items\/30111\.html$/);
+    await expect(page.locator('h1')).toHaveText('演技教材·看书');
+
+    // 4. Item quest relations (SSR page 1 & paginated page 2) keep full-row clickability
+    if (HAS_V2_RELATIONS) {
+      await page.goto('items/5825.html');
+      const questPanel = page.locator('db-relation-panel[data-direction="source"][data-kind="quest"]');
+      await expect(questPanel.locator('.relation-row.relation-row-linkable')).toHaveCount(10);
+      await questPanel.locator('[data-page-next]').click();
+      await expect(questPanel.locator('[data-page-status]')).toContainText('第 2 /');
+      const page2Row = questPanel.locator('.relation-row.relation-row-linkable').first();
+      await expect(page2Row).toBeVisible();
+      const targetHref = await page2Row.locator('a.relation-row-link').getAttribute('href');
+      const lvl = page2Row.locator('.relation-level');
+      await lvl.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      const lvlBox = await lvl.boundingBox();
+      await page.mouse.click(lvlBox.x + lvlBox.width / 2, lvlBox.y + lvlBox.height / 2);
+      await expect(page).toHaveURL(new RegExp(`${targetHref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    }
+
+    // 5. Secondary pill link inside a stretched recipe-use-row keeps z-index priority over primary link
+    await page.goto('items/10.html');
+    const recipeRow = page.locator('db-relation-panel[data-direction="use"][data-kind="recipe"] .recipe-use-row.relation-row-linkable').first();
+    await expect(recipeRow).toBeVisible();
+    await expect(recipeRow.locator('a a')).toHaveCount(0);
+    const pill = recipeRow.locator('a.recipe-use-pill').first();
+    const pillHref = await pill.getAttribute('href');
+    expect(pillHref).toMatch(/#recipe-\d+$/);
+    await pill.click();
+    await expect(page).toHaveURL(new RegExp(`${pillHref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+  });
+
   test('mobile 390x844 has zero horizontal overflow on emote catalog and detail pages', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const url of ['emotes/index.html', 'emotes/index.html?versions=1', 'emotes/index.html?cat=2', 'emotes/1.html', 'emotes/121.html', 'emotes/158.html', 'emotes/207.html', 'items/30111.html']) {

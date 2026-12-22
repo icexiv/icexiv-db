@@ -611,6 +611,32 @@
   background: var(--rail);
   border-bottom: 1px solid var(--line);
 }
+.emote-source-card-head.is-linkable {
+  position: relative;
+  isolation: isolate;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms;
+}
+.emote-source-card-head.is-linkable:hover:not(:has(:is(a:not(.emote-source-item-link), button):hover)) {
+  background: color-mix(in srgb, var(--selected) 88%, var(--accent) 4%);
+}
+.emote-source-card-head.is-linkable .emote-source-item-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.emote-source-card-head.is-linkable .emote-source-item-link:focus-visible {
+  outline: none;
+}
+.emote-source-card-head.is-linkable .emote-source-item-link:focus-visible::after {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.emote-source-card-head.is-linkable :is(a:not(.emote-source-item-link), button) {
+  position: relative;
+  z-index: 2;
+}
 .emote-source-card-body {
   padding: 12px 14px;
   display: grid;
@@ -625,6 +651,10 @@
   text-decoration: none;
 }
 .emote-source-item-link:hover {
+  text-decoration: none;
+}
+.emote-source-card-head.is-linkable:hover:not(:has(:is(a:not(.emote-source-item-link), button):hover)) .emote-source-item-link span,
+.emote-source-item-link:hover span {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

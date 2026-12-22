@@ -1942,7 +1942,8 @@ function start() {
     const text = el('div', null, 'qw-reward-item-text');
     const labelText = entry.qtyLabel ? `${entry.name} ${entry.qtyLabel}` : entry.name;
     if (entry.href) {
-      const a = el('a', labelText);
+      row.classList.add('is-linkable');
+      const a = el('a', labelText, 'qw-reward-link');
       a.href = entry.href;
       text.append(a);
     } else {

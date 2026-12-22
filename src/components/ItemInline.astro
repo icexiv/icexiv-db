@@ -11,6 +11,7 @@ interface Props {
   hq?: boolean;
   qtyLabel?: string;
   note?: string;
+  linkClass?: string;
 }
 
 const {
@@ -21,11 +22,12 @@ const {
   hq = false,
   qtyLabel,
   note,
+  linkClass,
 } = Astro.props;
 ---
 <span class="shop-atom">
   {item ? (
-    <a href={detailUrl('items', item.id)} class:list={['shop-item-link', large && 'shop-item-link-lg']}>
+    <a href={detailUrl('items', item.id)} class:list={['shop-item-link', large && 'shop-item-link-lg', linkClass]}>
       <img
         src={iconUrl(item.icon)}
         alt=""

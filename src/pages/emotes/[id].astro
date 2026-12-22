@@ -175,7 +175,7 @@ function buildNpcPins(npcs: ShopNpcInfo[], target: ShopNpcInfo): { pins?: MapPin
 
             {emote.sources.items.map(src => (
               <div class="emote-source-card">
-                <div class="emote-source-card-head">
+                <div class="emote-source-card-head is-linkable">
                   <a class="emote-source-item-link" href={detailUrl('items', src.item.id)}>
                     <img src={iconUrl(src.item.icon)} width="32" height="32" alt=""/>
                     <span>{src.item.name}</span>
