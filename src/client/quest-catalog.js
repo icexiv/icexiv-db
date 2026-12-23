@@ -1,6 +1,6 @@
 // Quest catalog: static pages remain the no-JS fallback; this module filters,
 // groups and paginates the full index in the browser.
-import { createQuestIcon, questDetailHref, resolveQuestIcon } from './quest-ui.js';
+import { cleanQuestName, createQuestIcon, questDetailHref, resolveQuestIcon } from './quest-ui.js';
 
 const root = document.querySelector('#quest-catalog');
 const pageRoot = document.querySelector('#quest-catalog-page');
@@ -291,7 +291,7 @@ function start() {
           link.append(el('span', String(stepById.get(id) || '–'), 'quest-step'));
           link.append(createQuestIcon(iconKey, { size: 20, assetRoot }));
           link.append(el('span', String(level), 'quest-level'));
-          link.append(el('span', name, 'quest-name'));
+          link.append(el('span', cleanQuestName(name), 'quest-name'));
           link.append(el('span', places[String(place)] || '', 'quest-place'));
           const rewards = el('span', null, 'quest-rewards-mini');
           if (gil) rewards.append(el('span', `${gil} G`));

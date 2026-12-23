@@ -12,7 +12,15 @@ Maps Quest.EventIconType + Quest.IsRepeatable to static/quest-icons/<key>.png
 
 from __future__ import annotations
 
+import re
+
 QUEST_ICON_KEYS = ("msq", "feature", "feature-repeat", "side", "side-repeat", "leve")
+_PUA_RE = re.compile(r"[\ue000-\uf8ff]\s*")
+
+
+def clean_quest_name(name: str | None) -> str:
+    """Strip FFXIV Private Use Area (U+E000-U+F8FF) glyphs and trailing whitespace from quest names."""
+    return _PUA_RE.sub("", str(name or "")).strip()
 
 
 def resolve_quest_icon(event_icon: int | None, repeatable: int | bool | None = 0) -> str:

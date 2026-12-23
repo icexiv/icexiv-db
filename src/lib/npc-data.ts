@@ -2,7 +2,7 @@
 
 import type { ItemRef } from './item-relations';
 import type { MapPinCoord } from './data';
-import { resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
+import { cleanQuestName, resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
 import type { SqliteDatabase } from './sqlite';
 
 export interface NpcShopTradeItem {
@@ -352,7 +352,7 @@ export function createNpcRegistry(opts: {
     return row
       ? {
           id: String(row.id),
-          name: row.name,
+          name: cleanQuestName(row.name),
           questIcon: resolveQuestIcon(row.event_icon, row.repeatable),
         }
       : undefined;
@@ -534,7 +534,7 @@ export function createNpcRegistry(opts: {
       const category = lookup<{ name: string }>('quest_categories', q.category)?.name ?? '';
       return {
         id: String(q.id),
-        name: q.name,
+        name: cleanQuestName(q.name),
         level: Number(q.level),
         sectionShort: sectionShort[q.section] ?? '未',
         questIcon: resolveQuestIcon(q.event_icon, q.repeatable),

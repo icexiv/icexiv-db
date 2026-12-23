@@ -14,6 +14,11 @@ export const QUEST_ICON_LABELS = {
 };
 
 const QUEST_ICON_KEY_SET = new Set(QUEST_ICON_KEYS);
+const QUEST_PUA_RE = /[\ue000-\uf8ff]\s*/g;
+
+export function cleanQuestName(name) {
+  return String(name ?? '').replace(QUEST_PUA_RE, '').trim();
+}
 
 function defaultRoot() {
   const rootAttr = typeof document !== 'undefined' ? document.documentElement?.dataset?.siteRoot : '';
@@ -96,7 +101,7 @@ export function createQuestIcon(questIcon, {
  */
 export function createQuestRow(entry, { assetRoot } = {}) {
   const questId = entry.questId ?? entry.id;
-  const questName = entry.questName ?? entry.name ?? '';
+  const questName = cleanQuestName(entry.questName ?? entry.name ?? '');
   const level = entry.level ?? '';
   const iconKey = entry.questIcon
     ? normalizeQuestIcon(entry.questIcon)
@@ -172,7 +177,8 @@ export function createQuestChip({
   assetRoot,
 }) {
   const key = questIcon ? normalizeQuestIcon(questIcon) : resolveQuestIcon(eventIcon, repeatable);
-  const displayLabel = label ?? questName;
+  const safeName = cleanQuestName(questName);
+  const displayLabel = label != null ? cleanQuestName(label) : safeName;
   const classes = ['quest-chip', `quest-chip-${variant}`, className].filter(Boolean).join(' ');
   const node = el(asButton ? 'button' : 'a', null, classes);
   if (!disabled || questIcon) node.dataset.questIcon = key;
@@ -182,7 +188,7 @@ export function createQuestChip({
   } else {
     node.href = href || questDetailHref(questId, assetRoot);
   }
-  node.title = title ?? (prefix ? `${prefix}${questName}` : `前往任务：${questName}`);
+  node.title = title != null ? cleanQuestName(title) : (prefix ? `${prefix}${safeName}` : `前往任务：${safeName}`);
 
   if (lead) {
     const leadEl = el('span', lead, 'quest-chip-lead');

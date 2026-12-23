@@ -1,6 +1,6 @@
 ---
 import QuestIcon from './QuestIcon.astro';
-import { normalizeQuestIcon, type QuestIconKey } from '../lib/quest-icons';
+import { cleanQuestName, normalizeQuestIcon, type QuestIconKey } from '../lib/quest-icons';
 import { detailUrl } from '../lib/urls';
 
 interface Props {
@@ -32,6 +32,7 @@ const {
 } = Astro.props;
 
 const iconKey = normalizeQuestIcon(questIcon);
+const displayName = cleanQuestName(questName);
 const resolvedHref = href === null ? undefined : (href ?? (questId ? detailUrl('quests', questId) : undefined));
 const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
 ---
@@ -41,9 +42,9 @@ const hasMeta = Boolean(roleLabel || qtyLabel || tags.length > 0);
   <span class="relation-level">Lv.{level}</span>
   <div class="relation-main">
     {resolvedHref ? (
-      <a id={anchorId} class="relation-row-link" href={resolvedHref}>{questName}</a>
+      <a id={anchorId} class="relation-row-link" href={resolvedHref}>{displayName}</a>
     ) : (
-      <span id={anchorId} class="quest-row-title">{questName}</span>
+      <span id={anchorId} class="quest-row-title">{displayName}</span>
     )}
     {genreName && <span class="relation-sub">{genreName}</span>}
   </div>

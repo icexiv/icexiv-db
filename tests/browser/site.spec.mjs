@@ -2163,8 +2163,20 @@ test('Phase 2 item sources: gathering, fishing, retainer, company craft, leves, 
   await expect(ccUseSec).toBeVisible();
   await expect(ccUseSec.locator('.recipe-use-row').first()).toContainText('部队合建');
 
-  // 5. Leve reward item (#6141 强心剂): unified QuestRow/QuestIcon, pagination & alignment with regular QuestRow
+  // 5. Leve reward item (#6141 强心剂): unified QuestRow/QuestIcon, PUA prefix cleanup, pagination & alignment with regular QuestRow
   await page.goto('items/6141.html');
+  // Verify #68639/#68641/#68642/#68643 quest titles have no FFXIV PUA prefix (U+E0BE/U+E0BF) or leading whitespace
+  const questLinks6141 = await page.locator('#source-quest .quest-row-item .relation-row-link').allTextContents();
+  expect(questLinks6141.length).toBeGreaterThan(0);
+  for (const text of questLinks6141) {
+    expect(text).not.toMatch(/[\ue000-\uf8ff]/);
+    expect(text).toBe(text.trim());
+  }
+  expect(questLinks6141).toContain('祭礼的传统服装');
+  expect(questLinks6141).toContain('净身仪式');
+  expect(questLinks6141).toContain('大鲶大祭不眠不休');
+  expect(questLinks6141).toContain('呜噗噗的礼品');
+
   const levePanel = page.locator('db-relation-panel[data-direction="source"][data-kind="leve"]');
   await expect(levePanel).toBeVisible();
   await expect(levePanel.locator('.leve-row')).toHaveCount(0);

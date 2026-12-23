@@ -92,6 +92,7 @@ OPTIONAL_ARRAYS: dict[str, tuple[str, int]] = {
 
 OTHER_REWARD_PLACEHOLDERS = frozenset({"", "？？？？", "三贝刂 讠式"})
 TEXT_PLACEHOLDERS = frozenset({"", "无", "无。", "空", "空。", "空栏", "空栏。", "-1", "(CUT)"})
+PUA_PREFIX_RE = re.compile(r"[\ue000-\uf8ff]\s*")
 RITEM_RE = re.compile(r"^RITEM(?:\d+|_ADD_\d+)$")
 INSTANCEDUNGEON_RE = re.compile(r"^(?:INSTANCEDUNGEON\d+|CONTENT_START)$")
 QUESTBATTLE_RE = re.compile(r"^QUESTBATTLE\d+$")
@@ -113,6 +114,10 @@ EXPANSIONS = {
     "4": "晓月之终途",
     "5": "金曦之遗辉",
 }
+
+
+def _clean_quest_name(name: str) -> str:
+    return PUA_PREFIX_RE.sub("", name).strip()
 
 
 def _read_table(path: Path) -> tuple[list[str], list[list[str]]]:
@@ -1049,7 +1054,7 @@ def build_quests(csv_dir: Path, item_names: dict[str, str], *, commit: str = "")
     text_count = 0
 
     for row in quest_data:
-        name = _cell(row, columns, "name").strip()
+        name = _clean_quest_name(_cell(row, columns, "name"))
         quest_id = _number(row, columns, "id")
         if not name or quest_id == 0:
             continue

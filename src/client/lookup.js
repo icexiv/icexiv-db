@@ -1,6 +1,6 @@
 // Site-wide unified lookup (Ctrl+K): searches Items, Quests, Duties, NPCs, and Emotes from any page.
 import {iconUrl} from './assets.js';
-import {createQuestIcon, questDetailHref, resolveQuestIcon} from './quest-ui.js';
+import {cleanQuestName, createQuestIcon, questDetailHref, resolveQuestIcon} from './quest-ui.js';
 
 const form = document.querySelector('#item-lookup');
 if (form) {
@@ -128,7 +128,8 @@ if (form) {
       // 3. Quests
       const questHits = [];
       for (const row of data.quests) {
-        const [id, name] = row;
+        const [id, rawName] = row;
+        const name = cleanQuestName(rawName);
         const text = name.toLowerCase();
         const idStr = String(id);
         if (!text.includes(query) && !idStr.includes(query)) continue;

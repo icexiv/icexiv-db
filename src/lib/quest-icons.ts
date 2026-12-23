@@ -32,6 +32,15 @@ export interface QuestRef {
 }
 
 const QUEST_ICON_KEY_SET = new Set<string>(QUEST_ICON_KEYS);
+const QUEST_PUA_RE = /[\ue000-\uf8ff]\s*/g;
+
+/**
+ * Strip FFXIV Private Use Area (U+E000–U+F8FF) prefixes/glyphs (such as U+E0BE level-sync /
+ * U+E0BF) and any immediately following whitespace from quest titles.
+ */
+export function cleanQuestName(name: string | null | undefined): string {
+  return String(name ?? '').replace(QUEST_PUA_RE, '').trim();
+}
 
 const QUEST_ICON_LABELS: Record<QuestIconKey, string> = {
   msq: '主线任务',

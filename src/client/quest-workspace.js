@@ -5,7 +5,7 @@
 // Both views drive the same right-hand Game-Engine Inspector backed by /api/quests/[id].json.
 
 import { attachAtlasGestures } from './atlas-gestures.js';
-import { createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
+import { cleanQuestName, createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
 import { siteRoot } from './site.js';
 
 const root = document.querySelector('#quest-workspace');
@@ -462,7 +462,7 @@ function start() {
       const id = Number(row[0]);
       const extra = indexById.get(id) || { storyIdx: index, gil: 0, expReward: 0, itemRewardCount: 0 };
       return {
-        index, id, name: row[1], section,
+        index, id, name: cleanQuestName(row[1]), section,
         categoryId: row[3], genreId: row[4], level: row[5], expansionId: row[6], placeId: row[7],
         seriesIndex: row[8], seriesTotal: row[9], group,
         rawX: row[11], rawY: row[12], x: row[11], y: row[12], visible: true,

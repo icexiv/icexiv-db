@@ -240,16 +240,20 @@ class DbDataTests(unittest.TestCase):
                 return [vals[c] for c in q_cols]
 
             _write_csv(csv_dir / "Quest.csv", q_cols, [
-                q_row(65810, "基础任务", **{"ItemRewardType": 1, "Reward0": 5106, "ItemCountReward0": 10,
+                q_row(65810, "\ue0be 基础任务", **{"ItemRewardType": 1, "Reward0": 5106, "ItemCountReward0": 10,
                                          "OptionalItemReward0": 30002, "OptionalItemCountReward0": 1,
                                          "OptionalItemIsHQReward0": "True", "QuestClassJobSupply": 5, "SortKey": 1}),
-                q_row(67749, "英雄的轨迹", **{"PreviousQuest0": 65810, "ItemRewardType": 6, "Reward0": 4, "SortKey": 2}),
+                q_row(67749, "\ue0bf 英雄的轨迹", **{"PreviousQuest0": 65810, "ItemRewardType": 6, "Reward0": 4, "SortKey": 2}),
                 q_row(67826, "部族任务", **{"BeastTribe": 8, "ItemRewardType": 7, "Reward0": 2, "SortKey": 3}),
             ])
 
             db_data.build(csv_dir, out)
             conn = sqlite3.connect(out / "icexiv.sqlite")
             try:
+                q_names = dict(conn.execute("SELECT id, name FROM quests").fetchall())
+                self.assertEqual(q_names[65810], "基础任务")
+                self.assertEqual(q_names[67749], "英雄的轨迹")
+                self.assertEqual(q_names[67826], "部族任务")
                 rels = conn.execute(
                     "SELECT target_id, direction, role, item_id, qty, hq, meta_json FROM item_relations WHERE kind = 'quest' ORDER BY target_id, direction, pos"
                 ).fetchall()

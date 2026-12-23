@@ -25,7 +25,7 @@ import {
   type UseProductEntry,
 } from './item-relations';
 import { buildQuestGraph, type QuestGraphData, type QuestNodeRow } from './quest-graph';
-import { resolveQuestIcon, type QuestIconKey } from './quest-icons';
+import { cleanQuestName, resolveQuestIcon, type QuestIconKey } from './quest-icons';
 import {
   createEmoteRegistry,
   type EmoteAchievementSource,
@@ -798,7 +798,7 @@ function fetchQuestNodes(ids: number[]): Map<number, QuestNodeRow> {
       Number(r.id),
       {
         id: Number(r.id),
-        name: r.name,
+        name: cleanQuestName(r.name),
         level: Number(r.level),
         questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
       },
@@ -836,7 +836,7 @@ export function questDetail(questId: number): Quest | null {
   if (!row) return null;
 
   const id = Number(row.id);
-  const name = String(row.name);
+  const name = cleanQuestName(String(row.name));
   const level = Number(row.level);
   const section = String(row.section);
   const genreId = Number(row.genre);
@@ -859,7 +859,7 @@ export function questDetail(questId: number): Quest | null {
     }>(seriesSlug);
     const toNode = (r: { id: number; name: string; level: number; event_icon: number; repeatable: number }): QuestNodeRow => ({
       id: Number(r.id),
-      name: r.name,
+      name: cleanQuestName(r.name),
       level: Number(r.level),
       questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
     });
@@ -881,7 +881,7 @@ export function questDetail(questId: number): Quest | null {
     for (const r of fwd) {
       const node: QuestNodeRow = {
         id: Number(r.id),
-        name: r.name,
+        name: cleanQuestName(r.name),
         level: Number(r.level),
         questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
       };
@@ -893,7 +893,7 @@ export function questDetail(questId: number): Quest | null {
     }>(id);
     nextRows = nxt.map(r => ({
       id: Number(r.id),
-      name: r.name,
+      name: cleanQuestName(r.name),
       level: Number(r.level),
       questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
     }));
@@ -1241,7 +1241,7 @@ export function questSeries(slug: string): Series | null {
   }>(slug);
   const rows: SeriesQuestRow[] = members.map(m => ({
     id: String(m.id),
-    name: m.name,
+    name: cleanQuestName(m.name),
     level: String(m.level),
     place: lookup<string>('places', m.place) ?? '',
     sort: String(m.sort),
@@ -1286,7 +1286,7 @@ export function catalogPage(section: Section, page: number): Page | null {
         }>(offset, offset + info.pageSize)
           .map(r => [
             String(r.id),
-            r.name,
+            cleanQuestName(r.name),
             lookup<{ name: string }>('quest_categories', Number(r.category))?.name ?? '未分类',
             String(r.level),
             lookup<string>('places', Number(r.place)) ?? '',

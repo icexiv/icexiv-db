@@ -8,10 +8,10 @@ import sqlite3
 
 if __package__:
     from .export_loader import sha256
-    from .quest_icons import resolve_quest_icon
+    from .quest_icons import clean_quest_name, resolve_quest_icon
 else:
     from export_loader import sha256
-    from quest_icons import resolve_quest_icon
+    from quest_icons import clean_quest_name, resolve_quest_icon
 
 SRC_DEFAULT = 1
 SRC_ITEM = 2
@@ -48,7 +48,6 @@ EXPANSION_LABELS = {
 
 _VERSION_NUM_RE = re.compile(r"^(\d+)\.(\d+)(.*)$")
 _VERSION_EXP_RE = re.compile(r"^(\d+)\.x$")
-_PUA_PREFIX_RE = re.compile(r"[\ue000-\uf8ff]\s*")
 
 # Bundled static achievement icon keys in static/achievement-icons/<key>.png
 # (extracted from SqPack: #1966 -> 000510_hr1.tex; default -> MainCommand #6 000006_hr1.tex).
@@ -63,7 +62,7 @@ def resolve_achievement_icon(achievement_id: int) -> str:
 
 
 def _clean_quest_name(name: str) -> str:
-    return _PUA_PREFIX_RE.sub("", name).strip()
+    return clean_quest_name(name)
 
 
 def format_native_emote_patch(patch: int) -> str:

@@ -2,7 +2,7 @@
 // Vertical expansion bands x horizontal series columns, with chronological
 // horizontal MSQ series lanes, smooth metro fork-join rails, and floating HUD.
 import { attachAtlasGestures } from './atlas-gestures.js';
-import { createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
+import { cleanQuestName, createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
 import { siteRoot } from './site.js';
 
 const root = document.querySelector('#quest-atlas');
@@ -131,7 +131,7 @@ function start() {
       const group = groupRows[row[10]];
       const id = Number(row[0]);
       return {
-        index, id, name: row[1], section,
+        index, id, name: cleanQuestName(row[1]), section,
         categoryId: row[3], genreId: row[4], level: row[5], expansionId: row[6], placeId: row[7],
         seriesIndex: row[8], seriesTotal: row[9], group,
         x: row[11], y: row[12],

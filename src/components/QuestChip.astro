@@ -1,6 +1,6 @@
 ---
 import QuestIcon from './QuestIcon.astro';
-import { normalizeQuestIcon, type QuestIconKey } from '../lib/quest-icons';
+import { cleanQuestName, normalizeQuestIcon, type QuestIconKey } from '../lib/quest-icons';
 import { detailUrl } from '../lib/urls';
 
 interface Props {
@@ -32,8 +32,9 @@ const {
 } = Astro.props;
 
 const key = normalizeQuestIcon(questIcon);
-const displayLabel = label ?? questName;
-const tooltip = title ?? (prefix ? `${prefix}${questName}` : `前往任务：${questName}`);
+const safeName = cleanQuestName(questName);
+const displayLabel = label !== undefined ? cleanQuestName(label) : safeName;
+const tooltip = title !== undefined ? cleanQuestName(title) : (prefix ? `${prefix}${safeName}` : `前往任务：${safeName}`);
 ---
 <a
   class:list={['quest-chip', `quest-chip-${variant}`, className]}

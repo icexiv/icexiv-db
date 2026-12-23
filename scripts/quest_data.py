@@ -9,9 +9,9 @@ import math
 import sqlite3
 
 if __package__:
-    from .quest_icons import resolve_quest_icon
+    from .quest_icons import clean_quest_name, resolve_quest_icon
 else:
-    from quest_icons import resolve_quest_icon
+    from quest_icons import clean_quest_name, resolve_quest_icon
 
 SECTION_ORDER = {
     "main": 0, "chronicle": 1, "side": 2, "job": 3,
@@ -1357,7 +1357,7 @@ def build_quest_atlas(
         duty_meta = {
             int(r[0]): {
                 "id": int(r[0]),
-                "name": str(r[1]),
+                "name": clean_quest_name(r[1]),
                 "contentType": int(r[2]),
                 "typeName": str(r[3]),
                 "expansion": int(r[4]),
@@ -1598,6 +1598,7 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         }
 
     for qid, name, section, category, genre, level, expansion, place, sort, event_icon, repeatable, rewards_json in rows:
+        name = clean_quest_name(name)
         rewards = json.loads(rewards_json)
         item_reward_count = reward_counts.get(qid, 0) if has_item_relations else len(rewards.get("items", []))
         quest_icon = resolve_quest_icon(event_icon, repeatable)
@@ -1639,7 +1640,7 @@ def prepare_quests(*, root, conn: sqlite3.Connection, lookups: dict[str, dict], 
         "count": len(rows),
     }
 
-    payload = (b"quest-facets-graph-v14\0" + digest.encode() + json.dumps(filters, ensure_ascii=False, sort_keys=True).encode())
+    payload = (b"quest-facets-graph-v15\0" + digest.encode() + json.dumps(filters, ensure_ascii=False, sort_keys=True).encode())
     asset_path = "generated/quests-" + hashlib.sha256(payload).hexdigest()[:16]
     assets = root / "static" / asset_path
     emit_json(assets / "index.json", index_rows)

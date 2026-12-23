@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 const { Database } = require('bun:sqlite');
 const { createRelationRegistry, formatQuestItemMeta } = require('../src/lib/item-relations.ts');
-const { QUEST_ICON_KEYS, resolveLeveIcon, resolveQuestIcon } = require('../src/lib/quest-icons.ts');
+const { QUEST_ICON_KEYS, cleanQuestName, resolveLeveIcon, resolveQuestIcon } = require('../src/lib/quest-icons.ts');
 
 test('formatQuestItemMeta formats currency and tomestone roles', () => {
   const noopLookup = () => undefined;
@@ -177,7 +177,12 @@ test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company
       (12923, '斑铜矿', 21202, 48),
       (10372, '无敌级船体', 26002, 90),
       (6141, '强心剂', 20601, 44);
-    INSERT INTO quests VALUES (69384, '大地之证', 80, 'side', 1, 0, 8);
+    INSERT INTO quests VALUES
+      (69384, '\ue0be 大地之证', 80, 'side', 1, 0, 8),
+      (68639, '\ue0be 祭礼的传统服装', 60, 'beast', 1, 1, 1),
+      (68641, '\ue0be 净身仪式', 60, 'beast', 1, 1, 1),
+      (68642, '\ue0be 大鲶大祭不眠不休', 60, 'beast', 1, 1, 1),
+      (68643, '\ue0bf 呜噗噗的礼品', 60, 'beast', 1, 1, 1);
 
     INSERT INTO gathering_points VALUES
       (300, 0, 60, 211, 397, 2110, 2110, 10.3, 9.5, 40, 12238, 2, '{"kind":"rare","windows":[["02:00","04:00"],["14:00","16:00"]]}'),
@@ -212,6 +217,10 @@ test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company
       (6141, 'source', 'leve', 5, 'reward', 2, 0, NULL, 4, '{"prob":10.0}'),
       (6141, 'source', 'leve', 6, 'reward', 2, 0, NULL, 5, '{"prob":10.0}'),
       (6141, 'source', 'leve', 7, 'reward', 2, 0, NULL, 6, '{"prob":10.0}'),
+      (6141, 'source', 'quest', 68639, 'fixed', 1, 0, NULL, 0, NULL),
+      (6141, 'source', 'quest', 68641, 'fixed', 1, 0, NULL, 1, NULL),
+      (6141, 'source', 'quest', 68642, 'fixed', 1, 0, NULL, 2, NULL),
+      (6141, 'source', 'quest', 68643, 'fixed', 1, 0, NULL, 3, NULL),
       (6141, 'use', 'leve', 2, 'turn_in', 3, 0, NULL, 0, '{"repeats":2}');
   `);
 
@@ -244,6 +253,7 @@ test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company
   assert.equal(gEntry.nodes.length, 2);
   assert.equal(gEntry.timedLabel, '限时 ET 02:00–04:00 / 14:00–16:00');
   assert.equal(gEntry.folklore.name, '矿物传承录·库尔札斯篇');
+  assert.equal(gEntry.reqQuest.name, '大地之证');
   assert.equal(gEntry.reqQuest.questIcon, 'feature');
 
   // 2. Fishing
@@ -275,14 +285,15 @@ test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company
 
   // 5. Leve pagination (initialLimit = 6) + turn-in use (unified QuestRow fields & leve icon)
   const leveItem = registry.loadItemRelations(6141);
-  assert.equal(leveItem.sources[0].kind, 'leve');
-  assert.equal(leveItem.sources[0].total, 7);
-  assert.equal(leveItem.sources[0].entries.length, 6);
-  assert.equal(leveItem.sources[0].entries[0].questIcon, 'leve');
-  assert.equal(leveItem.sources[0].entries[0].roleLabel, '战斗理符 · 佣兵作业');
-  assert.equal(leveItem.sources[0].entries[0].qtyLabel, '×2');
-  assert.deepEqual(leveItem.sources[0].entries[0].tags, ['HQ', '概率 25%']);
-  assert.equal(leveItem.sources[0].entries[0].probLabel, '25%');
+  const leveGroup = leveItem.sources.find(g => g.kind === 'leve');
+  assert.ok(leveGroup);
+  assert.equal(leveGroup.total, 7);
+  assert.equal(leveGroup.entries.length, 6);
+  assert.equal(leveGroup.entries[0].questIcon, 'leve');
+  assert.equal(leveGroup.entries[0].roleLabel, '战斗理符 · 佣兵作业');
+  assert.equal(leveGroup.entries[0].qtyLabel, '×2');
+  assert.deepEqual(leveGroup.entries[0].tags, ['HQ', '概率 25%']);
+  assert.equal(leveGroup.entries[0].probLabel, '25%');
   const page2 = registry.fetchPage(6141, 'source', 'leve', 6, 6);
   assert.equal(page2.entries.length, 1);
   assert.equal(page2.entries[0].name, '理符七');
@@ -292,10 +303,25 @@ test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company
   assert.equal(leveItem.uses[0].entries[0].repeats, 2);
   assert.deepEqual(leveItem.uses[0].entries[0].tags, ['可连交 3 次']);
 
+  // 6. Quest PUA prefix stripping on #68639/#68641/#68642/#68643
+  const questGroup = leveItem.sources.find(g => g.kind === 'quest');
+  assert.ok(questGroup);
+  assert.deepEqual(
+    questGroup.entries.map(e => [e.questId, e.questName]),
+    [
+      ['68639', '祭礼的传统服装'],
+      ['68641', '净身仪式'],
+      ['68642', '大鲶大祭不眠不休'],
+      ['68643', '呜噗噗的礼品'],
+    ],
+  );
+
   db.close();
 });
 
-test('quest-icons.ts and client quest-ui.js stay in sync for leve icon and optional-href QuestRow', () => {
+test('quest-icons.ts and client quest-ui.js stay in sync for leve icon, PUA cleanup, and optional-href QuestRow', () => {
+  assert.equal(cleanQuestName('\ue0be 大鲶大祭不眠不休'), '大鲶大祭不眠不休');
+  assert.equal(cleanQuestName('\ue0bf  祭礼的传统服装 '), '祭礼的传统服装');
   assert.equal(resolveQuestIcon(5, 0), 'leve');
   assert.equal(resolveLeveIcon(1, 1), 'leve');
   assert.equal(resolveLeveIcon(13, 1), 'leve');
@@ -319,9 +345,11 @@ test('quest-icons.ts and client quest-ui.js stay in sync for leve icon and optio
   };
   vm.createContext(ctx);
   const code = readFileSync(`${__dirname}/../src/client/quest-ui.js`, 'utf8').replace(/^export\s+/gm, '');
-  vm.runInContext(`${code}; this.__exports = { QUEST_ICON_KEYS, resolveQuestIcon, resolveLeveIcon, createQuestRow };`, ctx);
+  vm.runInContext(`${code}; this.__exports = { QUEST_ICON_KEYS, cleanQuestName, resolveQuestIcon, resolveLeveIcon, createQuestRow, createQuestChip };`, ctx);
 
   assert.deepEqual([...ctx.__exports.QUEST_ICON_KEYS], [...QUEST_ICON_KEYS]);
+  assert.equal(ctx.__exports.cleanQuestName('\ue0be 大鲶大祭不眠不休'), '大鲶大祭不眠不休');
+  assert.equal(ctx.__exports.cleanQuestName('\ue0bf 呜噗噗的礼品'), '呜噗噗的礼品');
   assert.equal(ctx.__exports.resolveQuestIcon(5, 0), 'leve');
   assert.equal(ctx.__exports.resolveLeveIcon(), 'leve');
 
@@ -344,13 +372,23 @@ test('quest-icons.ts and client quest-ui.js stay in sync for leve icon and optio
   assert.equal(main.children[0].className, 'quest-row-title');
 
   const questRow = ctx.__exports.createQuestRow({
-    questId: '65781',
-    questName: '普通任务',
-    level: 16,
-    questIcon: 'msq',
+    questId: '68642',
+    questName: '\ue0be 大鲶大祭不眠不休',
+    level: 60,
+    questIcon: 'side-repeat',
   }, { assetRoot: 'https://example.test/' });
   assert.equal(questRow.className, 'relation-row relation-row-linkable quest-row-item');
   const qMain = questRow.children.find(c => c.className === 'relation-main');
   assert.equal(qMain.children[0].tag, 'a');
   assert.equal(qMain.children[0].className, 'relation-row-link');
+  assert.equal(qMain.children[0].textContent, '大鲶大祭不眠不休');
+
+  const chip = ctx.__exports.createQuestChip({
+    questId: '68639',
+    questName: '\ue0be 祭礼的传统服装',
+    questIcon: 'side-repeat',
+  }, { assetRoot: 'https://example.test/' });
+  assert.equal(chip.title, '前往任务：祭礼的传统服装');
+  const chipName = chip.children.find(c => c.className === 'quest-chip-name');
+  assert.equal(chipName.textContent, '祭礼的传统服装');
 });

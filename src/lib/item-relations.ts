@@ -1,4 +1,4 @@
-import { resolveLeveIcon, resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
+import { cleanQuestName, resolveLeveIcon, resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
 import type { SqliteDatabase, SqliteStatement } from './sqlite';
 
 export type RelationDirection = 'source' | 'use';
@@ -906,7 +906,7 @@ export function createRelationRegistry(ctx: RelationContext) {
       if (r.repeatable) tags.push('可重复');
       return {
         questId: String(r.quest_id),
-        questName: r.name,
+        questName: cleanQuestName(r.name),
         level: String(r.level),
         sectionShort: sectionShort[r.section] ?? '未',
         questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
@@ -1009,7 +1009,7 @@ export function createRelationRegistry(ctx: RelationContext) {
     for (const r of rows) {
       out.set(Number(r.id), {
         id: String(r.id),
-        name: r.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim(),
+        name: cleanQuestName(r.name),
         questIcon: resolveQuestIcon(r.event_icon, r.repeatable),
       });
     }
@@ -1425,7 +1425,7 @@ export function createRelationRegistry(ctx: RelationContext) {
         if (!dutyUnlockQuest.has(did)) {
           dutyUnlockQuest.set(did, {
             id: String(qd.quest_id),
-            name: qd.name.replace(/[\ue000-\uf8ff]\s*/g, '').trim(),
+            name: cleanQuestName(qd.name),
             questIcon: resolveQuestIcon(qd.event_icon, qd.repeatable),
           });
         }

@@ -47,7 +47,7 @@ CREATE INDEX idx_quests_series ON quests(series_slug, series_index);
 | --- | --- | --- | --- |
 | `id` | `INTEGER` | `Quest.#` | 任务主键 ID |
 | `story_rank` | `INTEGER` | 唯一索引 | 按 `section -> categoryName -> sort -> id` 预排的 0 基序号，用于目录分页 `WHERE story_rank >= ? AND story_rank < ?` |
-| `name` | `TEXT` | `Quest.Name` | 国服中文任务名 |
+| `name` | `TEXT` | `Quest.Name` | 国服中文任务名（已剥离 FFXIV 私有区 PUA 前缀如 `U+E0BE` 等级调整 / `U+E0BF` 及紧随空白） |
 | `level` / `level2` | `INTEGER` | `Quest.ClassJobLevel0..1` | 接取等级与第二职业等级要求 |
 | `expansion` | `INTEGER` | `lookups(kind='expansions')` | 所属资料片 ID |
 | `section` | `TEXT` | 由 `JournalCategory.section` 归类 | 板块代码：`main` / `chronicle` / `side` / `job` / `beast` / `season` / `other` / `unknown` |

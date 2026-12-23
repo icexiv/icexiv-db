@@ -7,6 +7,7 @@ import {
   type RelationGroup,
 } from './item-relations';
 import {
+  cleanQuestName,
   resolveAchievementIcon,
   resolveQuestIcon,
   type QuestIconKey,
@@ -322,7 +323,7 @@ export function createEmoteRegistry(opts: {
     return row
       ? {
           id: String(row.id),
-          name: row.name,
+          name: cleanQuestName(row.name),
           questIcon: resolveQuestIcon(row.event_icon, row.repeatable),
         }
       : undefined;
@@ -424,7 +425,7 @@ export function createEmoteRegistry(opts: {
           nonSeasonQuestExps.set(eid, list);
         }
         if (s.quest_name) {
-          const cleanName = s.quest_name.replace(/[\ue000-\uf8ff]\s*/g, '').trim();
+          const cleanName = cleanQuestName(s.quest_name);
           if (cleanName) {
             const ps = primarySources.get(eid) ?? {};
             if (!ps.quest) {
@@ -620,7 +621,7 @@ export function createEmoteRegistry(opts: {
           const qCat = lookup<{ name: string }>('quest_categories', qRow.category)?.name ?? '';
           quests.push({
             id: String(qRow.id),
-            name: qRow.name,
+            name: cleanQuestName(qRow.name),
             level: Number(qRow.level),
             sectionShort: sectionShort[qRow.section] ?? '未',
             questIcon: resolveQuestIcon(qRow.event_icon, qRow.repeatable),
