@@ -1,7 +1,10 @@
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 const { test } = require('node:test');
+const vm = require('node:vm');
 const { Database } = require('bun:sqlite');
 const { createRelationRegistry, formatQuestItemMeta } = require('../src/lib/item-relations.ts');
+const { QUEST_ICON_KEYS, resolveLeveIcon, resolveQuestIcon } = require('../src/lib/quest-icons.ts');
 
 test('formatQuestItemMeta formats currency and tomestone roles', () => {
   const noopLookup = () => undefined;
@@ -270,17 +273,84 @@ test('createRelationRegistry loads Phase 2 gathering, fishing, retainer, company
   assert.equal(ccMat.uses[0].entries[0].product.name, '无敌级船体');
   assert.equal(ccMat.uses[0].entries[0].qty, 12);
 
-  // 5. Leve pagination (initialLimit = 6) + turn-in use
+  // 5. Leve pagination (initialLimit = 6) + turn-in use (unified QuestRow fields & leve icon)
   const leveItem = registry.loadItemRelations(6141);
   assert.equal(leveItem.sources[0].kind, 'leve');
   assert.equal(leveItem.sources[0].total, 7);
   assert.equal(leveItem.sources[0].entries.length, 6);
+  assert.equal(leveItem.sources[0].entries[0].questIcon, 'leve');
+  assert.equal(leveItem.sources[0].entries[0].roleLabel, '战斗理符 · 佣兵作业');
+  assert.equal(leveItem.sources[0].entries[0].qtyLabel, '×2');
+  assert.deepEqual(leveItem.sources[0].entries[0].tags, ['HQ', '概率 25%']);
   assert.equal(leveItem.sources[0].entries[0].probLabel, '25%');
   const page2 = registry.fetchPage(6141, 'source', 'leve', 6, 6);
   assert.equal(page2.entries.length, 1);
   assert.equal(page2.entries[0].name, '理符七');
+  assert.equal(page2.entries[0].questIcon, 'leve');
   assert.equal(leveItem.uses[0].kind, 'leve');
+  assert.equal(leveItem.uses[0].entries[0].questIcon, 'leve');
   assert.equal(leveItem.uses[0].entries[0].repeats, 2);
+  assert.deepEqual(leveItem.uses[0].entries[0].tags, ['可连交 3 次']);
 
   db.close();
+});
+
+test('quest-icons.ts and client quest-ui.js stay in sync for leve icon and optional-href QuestRow', () => {
+  assert.equal(resolveQuestIcon(5, 0), 'leve');
+  assert.equal(resolveLeveIcon(1, 1), 'leve');
+  assert.equal(resolveLeveIcon(13, 1), 'leve');
+  assert.equal(resolveLeveIcon(5, 10), 'leve');
+
+  class El {
+    constructor(tag) {
+      this.tag = tag;
+      this.children = [];
+      this.dataset = {};
+      this.style = { setProperty() {} };
+      this.className = '';
+      this.textContent = '';
+    }
+    append(...nodes) { this.children.push(...nodes); }
+    setAttribute() {}
+  }
+  const ctx = {
+    URL,
+    document: { createElement: tag => new El(tag), documentElement: { dataset: {} }, baseURI: 'https://example.test/' },
+  };
+  vm.createContext(ctx);
+  const code = readFileSync(`${__dirname}/../src/client/quest-ui.js`, 'utf8').replace(/^export\s+/gm, '');
+  vm.runInContext(`${code}; this.__exports = { QUEST_ICON_KEYS, resolveQuestIcon, resolveLeveIcon, createQuestRow };`, ctx);
+
+  assert.deepEqual([...ctx.__exports.QUEST_ICON_KEYS], [...QUEST_ICON_KEYS]);
+  assert.equal(ctx.__exports.resolveQuestIcon(5, 0), 'leve');
+  assert.equal(ctx.__exports.resolveLeveIcon(), 'leve');
+
+  const leveRow = ctx.__exports.createQuestRow({
+    href: null,
+    questName: '批发委托：测试理符',
+    level: 50,
+    questIcon: 'leve',
+    genreName: '伊修加德',
+    roleLabel: '制作理符 · 炼金术士',
+    qtyLabel: '×1',
+    tags: ['可连交 3 次'],
+  }, { assetRoot: 'https://example.test/' });
+  assert.equal(leveRow.className, 'relation-row quest-row-item');
+  const iconWrap = leveRow.children.find(c => c.className.includes('relation-quest-icon'));
+  assert.equal(iconWrap.dataset.questIcon, 'leve');
+  assert.equal(iconWrap.children[0].src, 'https://example.test/quest-icons/leve.png');
+  const main = leveRow.children.find(c => c.className === 'relation-main');
+  assert.equal(main.children[0].tag, 'span');
+  assert.equal(main.children[0].className, 'quest-row-title');
+
+  const questRow = ctx.__exports.createQuestRow({
+    questId: '65781',
+    questName: '普通任务',
+    level: 16,
+    questIcon: 'msq',
+  }, { assetRoot: 'https://example.test/' });
+  assert.equal(questRow.className, 'relation-row relation-row-linkable quest-row-item');
+  const qMain = questRow.children.find(c => c.className === 'relation-main');
+  assert.equal(qMain.children[0].tag, 'a');
+  assert.equal(qMain.children[0].className, 'relation-row-link');
 });

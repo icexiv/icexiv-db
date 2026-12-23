@@ -1,4 +1,4 @@
-import { resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
+import { resolveLeveIcon, resolveQuestIcon, type QuestIconKey, type QuestRef } from './quest-icons';
 import type { SqliteDatabase, SqliteStatement } from './sqlite';
 
 export type RelationDirection = 'source' | 'use';
@@ -217,11 +217,15 @@ export interface LeveRelationEntry {
   leveId: number;
   name: string;
   level: number;
+  questIcon: QuestIconKey;
   categoryLabel: string;
   typeName: string;
   placeLabel: string;
   qty: number;
   hq: boolean;
+  roleLabel: string;
+  qtyLabel: string;
+  tags: string[];
   probLabel?: string;
   repeats?: number;
   gilReward?: number;
@@ -1996,19 +2000,36 @@ export function createRelationRegistry(ctx: RelationContext) {
       const prob = typeof meta?.prob === 'number' && meta.prob > 0 ? meta.prob : 0;
       const probLabel = prob > 0 ? `${Number.isInteger(prob) ? prob : prob.toFixed(1)}%` : undefined;
       const repeats = Number(meta?.repeats ?? r.repeats ?? 0);
+      const assignType = Number(r.assignment_type || 0);
+      const allowanceCost = Number(r.allowance_cost || 1);
+      const categoryLabel = formatLeveCategory(assignType);
+      const typeName = r.type_name || '';
+      const qty = Number(r.qty || 0);
+      const hq = Boolean(r.hq);
+      const roleLabel = typeName && typeName !== categoryLabel ? `${categoryLabel} · ${typeName}` : categoryLabel;
+      const qtyLabel = qty > 0 ? `×${qty}` : '';
+      const tags: string[] = [];
+      if (hq) tags.push('HQ');
+      if (probLabel) tags.push(`概率 ${probLabel}`);
+      if (direction === 'use' && repeats > 0) tags.push(`可连交 ${repeats + 1} 次`);
+      if (allowanceCost > 1) tags.push(`受理限额 ×${allowanceCost}`);
       return {
         leveId: Number(r.leve_id),
         name: r.name,
         level: Number(r.level || 0),
-        categoryLabel: formatLeveCategory(Number(r.assignment_type || 0)),
-        typeName: r.type_name || '',
+        questIcon: resolveLeveIcon(assignType, allowanceCost),
+        categoryLabel,
+        typeName,
         placeLabel,
-        qty: Number(r.qty || 0),
-        hq: Boolean(r.hq),
+        qty,
+        hq,
+        roleLabel,
+        qtyLabel,
+        tags,
         ...(probLabel ? { probLabel } : {}),
         ...(direction === 'use' && repeats > 0 ? { repeats } : {}),
         ...(Number(r.gil_reward) > 0 ? { gilReward: Number(r.gil_reward) } : {}),
-        ...(Number(r.allowance_cost) > 1 ? { allowanceCost: Number(r.allowance_cost) } : {}),
+        ...(allowanceCost > 1 ? { allowanceCost } : {}),
       };
     });
     return { total, entries };

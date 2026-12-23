@@ -600,6 +600,7 @@ td .item-icon {margin-right:8px}
 .relation-quest-icon {width:1.45rem;height:1.45rem}
 .relation-quest-icon img {width:22px;height:22px}
 .quest-row-step {flex:none;min-width:1.75rem;color:var(--dim);font:500 .74rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;text-align:right}
+.quest-row-title {font-weight:550;color:var(--ink)}
 .quest-chip {
   display:inline-flex;align-items:center;gap:4px;max-width:100%;min-width:0;
   color:var(--ink);text-decoration:none;font:inherit;
@@ -714,9 +715,9 @@ td .item-icon {margin-right:8px}
 .mirage-outfit-note {margin:0 0 10px;color:var(--dim);font-size:.82rem;line-height:1.45}
 .mirage-parts-grid {margin:0}
 
-/* Gathering, Fishing, Retainer, Company Craft & Leve relation rows */
+/* Gathering, Fishing, Retainer & Company Craft relation rows */
 .gather-main,.fish-main {align-items:center}
-.gather-zone,.fish-spot-name,.leve-name,.retainer-job {font-weight:550;color:var(--ink)}
+.gather-zone,.fish-spot-name,.retainer-job {font-weight:550;color:var(--ink)}
 .gather-nodes {display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}
 .gather-coord {font-size:.8rem}
 .gather-folklore {display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:.78rem}

@@ -982,25 +982,16 @@ function buildFishingPins(
           >
             <ul class="relation-rows" data-relation-list>
               {(group.entries as LeveRelationEntry[]).map(entry => (
-                <li class="relation-row leve-row">
-                  <span class="relation-level">Lv.{entry.level}</span>
-                  <div class="relation-main">
-                    <span class="leve-name">{entry.name}</span>
-                    {entry.placeLabel && <span class="relation-sub">{entry.placeLabel}</span>}
-                  </div>
-                  <div class="relation-meta">
-                    <span class="relation-badge">
-                      {entry.typeName && entry.typeName !== entry.categoryLabel
-                        ? `${entry.categoryLabel} · ${entry.typeName}`
-                        : entry.categoryLabel}
-                    </span>
-                    {entry.qty > 0 && <span class="relation-qty">×{entry.qty}</span>}
-                    {entry.hq && <span class="relation-tag">HQ</span>}
-                    {entry.probLabel && <span class="relation-tag">概率 {entry.probLabel}</span>}
-                    {entry.repeats && entry.repeats > 0 && <span class="relation-tag">可连交 {entry.repeats + 1} 次</span>}
-                    {entry.allowanceCost && entry.allowanceCost > 1 && <span class="relation-tag">受理限额 ×{entry.allowanceCost}</span>}
-                  </div>
-                </li>
+                <QuestRow
+                  href={null}
+                  questName={entry.name}
+                  level={entry.level}
+                  questIcon={entry.questIcon}
+                  genreName={entry.placeLabel}
+                  roleLabel={entry.roleLabel}
+                  qtyLabel={entry.qtyLabel}
+                  tags={entry.tags}
+                />
               ))}
             </ul>
             <RelationPager total={group.total} pageSize={group.pageSize} label={`${group.label}分页`}/>

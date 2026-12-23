@@ -1,6 +1,6 @@
 import * as mods from '../item-list.js';
 import {iconUrl} from '../assets.js';
-import {createQuestChip, createQuestRow} from '../quest-ui.js';
+import {createQuestChip, createQuestRow, resolveLeveIcon} from '../quest-ui.js';
 import {siteRoot} from '../site.js';
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -606,24 +606,28 @@ export default class GameRelationPanel extends HTMLElement {
     };
 
     const renderLeveRow = entry => {
-      const li = mods.element('li', null, 'relation-row leve-row');
-      li.append(mods.element('span', `Lv.${entry.level}`, 'relation-level'));
-      const main = mods.element('div', null, 'relation-main');
-      main.append(mods.element('span', entry.name ?? '', 'leve-name'));
-      if (entry.placeLabel) main.append(mods.element('span', entry.placeLabel, 'relation-sub'));
-
-      const meta = mods.element('div', null, 'relation-meta');
-      const typeLabel = entry.typeName && entry.typeName !== entry.categoryLabel
-        ? `${entry.categoryLabel} · ${entry.typeName}`
-        : (entry.categoryLabel ?? '理符');
-      meta.append(mods.element('span', typeLabel, 'relation-badge'));
-      if (entry.qty > 0) meta.append(mods.element('span', `×${entry.qty}`, 'relation-qty'));
-      if (entry.hq) meta.append(mods.element('span', 'HQ', 'relation-tag'));
-      if (entry.probLabel) meta.append(mods.element('span', `概率 ${entry.probLabel}`, 'relation-tag'));
-      if (entry.repeats > 0) meta.append(mods.element('span', `可连交 ${entry.repeats + 1} 次`, 'relation-tag'));
-      if (entry.allowanceCost > 1) meta.append(mods.element('span', `受理限额 ×${entry.allowanceCost}`, 'relation-tag'));
-      li.append(main, meta);
-      return li;
+      const roleLabel = entry.roleLabel || (
+        entry.typeName && entry.typeName !== entry.categoryLabel
+          ? `${entry.categoryLabel} · ${entry.typeName}`
+          : (entry.categoryLabel ?? '理符')
+      );
+      const qtyLabel = entry.qtyLabel ?? (entry.qty > 0 ? `×${entry.qty}` : '');
+      const tags = Array.isArray(entry.tags) ? entry.tags : [
+        ...(entry.hq ? ['HQ'] : []),
+        ...(entry.probLabel ? [`概率 ${entry.probLabel}`] : []),
+        ...(entry.repeats > 0 ? [`可连交 ${entry.repeats + 1} 次`] : []),
+        ...(entry.allowanceCost > 1 ? [`受理限额 ×${entry.allowanceCost}`] : []),
+      ];
+      return createQuestRow({
+        href: null,
+        questName: entry.name ?? '',
+        level: entry.level ?? '',
+        questIcon: entry.questIcon || resolveLeveIcon(),
+        genreName: entry.placeLabel ?? '',
+        roleLabel,
+        qtyLabel,
+        tags,
+      }, { assetRoot });
     };
 
     const renderEntry = (entry, allEntries = []) => {

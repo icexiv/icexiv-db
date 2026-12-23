@@ -8,6 +8,7 @@
  * - feature-repeat: 071342_hr1.tex (EventIconType 8/10, repeatable 1)
  * - side:           071221_hr1.tex (EventIconType 1, repeatable 0)
  * - side-repeat:    071222_hr1.tex (EventIconType 1, repeatable 1)
+ * - leve:           071241_hr1.tex (EventIconType 5, ANNOUNCE LEVE)
  *
  * Achievement icons (static/achievement-icons/<key>.png, extracted from SqPack _hr1.tex):
  * - '510':          000510_hr1.tex (Achievement #1966 可靠的队长1, Achievement.Icon = 510)
@@ -19,6 +20,7 @@ export const QUEST_ICON_KEYS = [
   'feature-repeat',
   'side',
   'side-repeat',
+  'leve',
 ] as const;
 
 export type QuestIconKey = (typeof QUEST_ICON_KEYS)[number];
@@ -37,6 +39,7 @@ const QUEST_ICON_LABELS: Record<QuestIconKey, string> = {
   'feature-repeat': '可重复功能解锁任务',
   side: '支线任务',
   'side-repeat': '可重复支线任务',
+  leve: '理符任务',
 };
 
 export function isQuestIconKey(value: unknown): value is QuestIconKey {
@@ -54,9 +57,22 @@ export function resolveQuestIcon(
   const ev = Number(eventIcon || 0);
   const rep = Boolean(repeatable);
   if (ev === 3) return 'msq';
+  if (ev === 5) return 'leve';
   if (ev === 8 || ev === 10) return rep ? 'feature-repeat' : 'feature';
   if (rep) return 'side-repeat';
   return 'side';
+}
+
+/**
+ * Resolve the in-game FFXIV quest icon for any Levequest row.
+ * All leve categories (Battlecraft, Fieldcraft, Tradecraft, Grand Company, and Large-scale)
+ * share EventIconType #5 (NpcIconAvailable 71240 + 1 -> 071241_hr1.tex).
+ */
+export function resolveLeveIcon(
+  _assignmentType?: number | null,
+  _allowanceCost?: number | null,
+): QuestIconKey {
+  return 'leve';
 }
 
 export function questIconLabel(key: QuestIconKey | string): string {

@@ -7,11 +7,12 @@ Maps Quest.EventIconType + Quest.IsRepeatable to static/quest-icons/<key>.png
 - feature-repeat: 071342_hr1.tex (EventIconType 8/10, repeatable 1)
 - side:           071221_hr1.tex (default, repeatable 0)
 - side-repeat:    071222_hr1.tex (default, repeatable 1)
+- leve:           071241_hr1.tex (EventIconType 5, ANNOUNCE LEVE)
 """
 
 from __future__ import annotations
 
-QUEST_ICON_KEYS = ("msq", "feature", "feature-repeat", "side", "side-repeat")
+QUEST_ICON_KEYS = ("msq", "feature", "feature-repeat", "side", "side-repeat", "leve")
 
 
 def resolve_quest_icon(event_icon: int | None, repeatable: int | bool | None = 0) -> str:
@@ -20,6 +21,8 @@ def resolve_quest_icon(event_icon: int | None, repeatable: int | bool | None = 0
     rep = bool(repeatable)
     if ev == 3:
         return "msq"
+    if ev == 5:
+        return "leve"
     if ev in (8, 10):
         return "feature-repeat" if rep else "feature"
     if rep:

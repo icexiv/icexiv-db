@@ -2,7 +2,7 @@
 // QuestIcon, QuestRow, QuestChip, and QuestSectionBadge.
 // Mirrors src/lib/quest-icons.ts and src/components/{QuestIcon,QuestRow,QuestChip}.astro 1:1.
 
-export const QUEST_ICON_KEYS = ['msq', 'feature', 'feature-repeat', 'side', 'side-repeat'];
+export const QUEST_ICON_KEYS = ['msq', 'feature', 'feature-repeat', 'side', 'side-repeat', 'leve'];
 
 export const QUEST_ICON_LABELS = {
   msq: '主线任务',
@@ -10,6 +10,7 @@ export const QUEST_ICON_LABELS = {
   'feature-repeat': '可重复功能解锁任务',
   side: '支线任务',
   'side-repeat': '可重复支线任务',
+  leve: '理符任务',
 };
 
 const QUEST_ICON_KEY_SET = new Set(QUEST_ICON_KEYS);
@@ -35,9 +36,14 @@ export function resolveQuestIcon(eventIcon, repeatable = 0) {
   const ev = Number(eventIcon || 0);
   const rep = Boolean(repeatable);
   if (ev === 3) return 'msq';
+  if (ev === 5) return 'leve';
   if (ev === 8 || ev === 10) return rep ? 'feature-repeat' : 'feature';
   if (rep) return 'side-repeat';
   return 'side';
+}
+
+export function resolveLeveIcon() {
+  return 'leve';
 }
 
 export function questIconLabel(key) {
@@ -84,7 +90,8 @@ export function createQuestIcon(questIcon, {
 }
 
 /**
- * Create the canonical full-row clickable quest list item (<li class="relation-row ...">).
+ * Create the canonical quest/leve list item (<li class="relation-row ... quest-row-item">).
+ * Supports optional href: linkable when href or questId is provided; non-linkable when href is null/omitted without questId.
  * Matches QuestRow.astro 1:1.
  */
 export function createQuestRow(entry, { assetRoot } = {}) {
@@ -94,8 +101,17 @@ export function createQuestRow(entry, { assetRoot } = {}) {
   const iconKey = entry.questIcon
     ? normalizeQuestIcon(entry.questIcon)
     : resolveQuestIcon(entry.eventIcon, entry.repeatable);
+  const resolvedHref = entry.href === null
+    ? ''
+    : (entry.href || (questId != null && questId !== '' ? questDetailHref(questId, assetRoot) : ''));
 
-  const li = el('li', null, 'relation-row relation-row-linkable quest-row-item');
+  const li = el(
+    'li',
+    null,
+    resolvedHref
+      ? 'relation-row relation-row-linkable quest-row-item'
+      : 'relation-row quest-row-item',
+  );
   if (entry.stepNumber !== undefined) {
     li.append(el('span', String(entry.stepNumber), 'quest-row-step'));
   }
@@ -105,10 +121,16 @@ export function createQuestRow(entry, { assetRoot } = {}) {
   );
 
   const main = el('div', null, 'relation-main');
-  const link = el('a', questName, 'relation-row-link');
-  link.href = entry.href || questDetailHref(questId, assetRoot);
-  if (entry.anchorId) link.id = entry.anchorId;
-  main.append(link);
+  if (resolvedHref) {
+    const link = el('a', questName, 'relation-row-link');
+    link.href = resolvedHref;
+    if (entry.anchorId) link.id = entry.anchorId;
+    main.append(link);
+  } else {
+    const title = el('span', questName, 'quest-row-title');
+    if (entry.anchorId) title.id = entry.anchorId;
+    main.append(title);
+  }
   if (entry.genreName) main.append(el('span', entry.genreName, 'relation-sub'));
   li.append(main);
 

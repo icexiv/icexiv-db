@@ -2163,15 +2163,56 @@ test('Phase 2 item sources: gathering, fishing, retainer, company craft, leves, 
   await expect(ccUseSec).toBeVisible();
   await expect(ccUseSec.locator('.recipe-use-row').first()).toContainText('部队合建');
 
-  // 5. Leve reward item (#6141 强心剂): initialLimit=6 pagination & next page API fetch
+  // 5. Leve reward item (#6141 强心剂): unified QuestRow/QuestIcon, pagination & alignment with regular QuestRow
   await page.goto('items/6141.html');
   const levePanel = page.locator('db-relation-panel[data-direction="source"][data-kind="leve"]');
   await expect(levePanel).toBeVisible();
-  await expect(levePanel.locator('.leve-row')).toHaveCount(6);
+  await expect(levePanel.locator('.leve-row')).toHaveCount(0);
+  await expect(levePanel.locator('.quest-row-item')).toHaveCount(6);
+  await expect(levePanel.locator('.quest-row-item.relation-row-linkable')).toHaveCount(0);
+  const firstLeveIcon = levePanel.locator('.quest-row-item .relation-quest-icon[data-quest-icon="leve"] img').first();
+  await expect(firstLeveIcon).toBeVisible();
+  await expect(firstLeveIcon).toHaveAttribute('src', /quest-icons\/leve\.png$/);
+  await firstLeveIcon.scrollIntoViewIfNeeded();
+  await expect.poll(() => firstLeveIcon.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  // Verify geometric alignment between regular QuestRow (#source-quest) and Leve QuestRow (#source-leve)
+  const alignCheck = await page.evaluate(() => {
+    const qRow = document.querySelector('#source-quest .quest-row-item');
+    const lRow = document.querySelector('#source-leve .quest-row-item');
+    if (!qRow || !lRow) return null;
+    const qIcon = qRow.querySelector('.relation-quest-icon img').getBoundingClientRect();
+    const lIcon = lRow.querySelector('.relation-quest-icon img').getBoundingClientRect();
+    const qLvl = qRow.querySelector('.relation-level').getBoundingClientRect();
+    const lLvl = lRow.querySelector('.relation-level').getBoundingClientRect();
+    return {
+      iconLeftDiff: Math.abs(qIcon.left - lIcon.left),
+      iconSizeMatch: Math.abs(qIcon.width - lIcon.width) <= 0.5 && Math.abs(qIcon.height - lIcon.height) <= 0.5,
+      levelLeftDiff: Math.abs(qLvl.left - lLvl.left),
+    };
+  });
+  expect(alignCheck).not.toBeNull();
+  expect(alignCheck.iconLeftDiff).toBeLessThanOrEqual(1);
+  expect(alignCheck.iconSizeMatch).toBe(true);
+  expect(alignCheck.levelLeftDiff).toBeLessThanOrEqual(1);
+
   await expect(levePanel.locator('[data-page-status]')).toContainText('第 1 /');
   await levePanel.locator('[data-page-next]').click();
   await expect(levePanel.locator('[data-page-status]')).toContainText('第 2 /');
-  await expect(levePanel.locator('.leve-row')).toHaveCount(6);
+  await expect(levePanel.locator('.quest-row-item')).toHaveCount(6);
+  const page2LeveIcon = levePanel.locator('.quest-row-item .relation-quest-icon[data-quest-icon="leve"] img').first();
+  await expect(page2LeveIcon).toHaveAttribute('src', /quest-icons\/leve\.png$/);
+  await expect.poll(() => page2LeveIcon.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+
+  // 5b. CraftLeve turn-in item (#5506 黑胶): unified QuestRow/QuestIcon for use:leve
+  await page.goto('items/5506.html');
+  const leveUsePanel = page.locator('db-relation-panel[data-direction="use"][data-kind="leve"]');
+  await expect(leveUsePanel).toBeVisible();
+  await expect(leveUsePanel.locator('.quest-row-item')).not.toHaveCount(0);
+  const turnInLeveIcon = leveUsePanel.locator('.quest-row-item .relation-quest-icon[data-quest-icon="leve"] img').first();
+  await expect(turnInLeveIcon).toHaveAttribute('src', /quest-icons\/leve\.png$/);
+  await turnInLeveIcon.scrollIntoViewIfNeeded();
+  await expect.poll(() => turnInLeveIcon.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
 
   // 6. Mobile 390x844 zero horizontal overflow check across all 5 Phase 2 views
   await page.setViewportSize({ width: 390, height: 844 });
