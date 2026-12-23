@@ -49,6 +49,12 @@ import {
   type NpcTripleTriad,
 } from './npc-data';
 import { openReadonlySqlite, resolveDataFile, resolveDbPath, type SqliteDatabase, type SqliteStatement } from './sqlite';
+import {
+  createWardrobeRegistry,
+  type ItemWardrobeResponse,
+  type PreviewHints,
+  type WearableSpec,
+} from './preview-wardrobe';
 import type { Section } from './urls';
 
 export type {
@@ -88,6 +94,9 @@ export type {
   ShopUseEntry,
   TripleTriadRelationEntry,
   UseProductEntry,
+  ItemWardrobeResponse,
+  PreviewHints,
+  WearableSpec,
 };
 
 export interface CatalogMeta {
@@ -488,6 +497,12 @@ export function emoteCatalogRows(): EmoteCatalogRow[] {
   return emoteRegistry.emoteCatalogRows();
 }
 
+const wardrobeRegistry = createWardrobeRegistry(db);
+
+export function itemWardrobe(itemId: number): ItemWardrobeResponse | null {
+  return wardrobeRegistry.itemWardrobe(itemId);
+}
+
 const stmts: Record<string, SqliteStatement> = {
   health: db.prepare('SELECT 1 AS ok'),
   itemById: db.prepare('SELECT * FROM items WHERE id = ?'),
@@ -696,6 +711,10 @@ function buildPreviewSpec(
     }
   }
   if (dyeCount > 0) spec.dyeCount = dyeCount;
+  if (spec.kind === 'equipment' || spec.kind === 'weapon' || spec.kind === 'facewear' || spec.kind === 'outfit') {
+    const hints = wardrobeRegistry.itemPreviewHints(itemId);
+    if (hints) spec.previewHints = hints;
+  }
   return spec;
 }
 

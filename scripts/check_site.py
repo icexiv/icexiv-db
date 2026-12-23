@@ -371,6 +371,36 @@ def verify(output: Path, domestic: bool) -> None:
         compat_data = json.loads(body)
         assert compat_data["total"] == api_data["total"] and len(compat_data["entries"]) == 10
 
+        # Check Phase 1 Wardrobe SSR JSON API & error codes.
+        status, headers, body = fetch("/api/items/30690/wardrobe.json")
+        assert status == 200, f"wardrobe API 30690 returned {status}"
+        w30690 = json.loads(body)
+        assert w30690["current"]["id"] == 30690
+        assert w30690["set"] and len(w30690["set"]["members"]) == 5
+        assert any(v["id"] == 30685 for v in w30690["sameModel"]["variants"])
+        cc = headers.get("Cache-Control") or headers.get("cache-control") or ""
+        assert "s-maxage=86400" in cc, f"wardrobe API missing edge Cache-Control: {cc}"
+
+        status, _, body = fetch("/api/items/2900/wardrobe.json")
+        assert status == 200, f"wardrobe API 2900 returned {status}"
+        w2900 = json.loads(body)
+        assert w2900["set"] and len(w2900["set"]["members"]) == 5
+        assert any(m["id"] == 3223 for m in w2900["set"]["members"])
+        assert w2900["sameModel"]["exact"][0]["id"] == 8406
+
+        status, _, body = fetch("/api/items/42773/wardrobe.json")
+        assert status == 200, f"wardrobe API 42773 returned {status}"
+        w42773 = json.loads(body)
+        assert w42773["weaponSeries"] and len(w42773["weaponSeries"]["members"]) == 22
+        assert any(m["id"] == 42794 for m in w42773["weaponSeries"]["members"])
+
+        status, _, _ = fetch("/api/items/not-a-number/wardrobe.json")
+        assert status == 400, f"wardrobe API invalid id expected 400, got {status}"
+        status, _, _ = fetch("/api/items/1/wardrobe.json")
+        assert status == 404, f"wardrobe API non-wearable id expected 404, got {status}"
+        status, _, _ = fetch("/api/items/99999999/wardrobe.json")
+        assert status == 404, f"wardrobe API missing id expected 404, got {status}"
+
         # Inspect HTML pages (home, catalogs, representative items/quests, all prerendered docs & updates).
         status, _, home_html = fetch("/")
         assert status == 200
