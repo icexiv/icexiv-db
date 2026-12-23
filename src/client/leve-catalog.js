@@ -285,11 +285,11 @@ if (page && root && page.dataset.indexUrl) {
       render({ push: true });
     });
 
-    const repeatSwitch = el('button', '仅可连交', 'filter-switch leve-switch');
+    const repeatSwitch = el('button', '仅批发 / 连交', 'filter-switch leve-switch');
     repeatSwitch.type = 'button';
     repeatSwitch.setAttribute('role', 'switch');
     repeatSwitch.setAttribute('aria-checked', String(state.repeat));
-    repeatSwitch.title = '仅显示支持连续交纳（最多 3 次 / 6 次）的理符';
+    repeatSwitch.title = '仅显示可连续交纳的理符：单张理符可交纳 3 次或 6 次（制作「批发委托」/ 捕鱼「大量采集」）';
     repeatSwitch.addEventListener('click', () => {
       state.repeat = !state.repeat;
       state.page = 1;
@@ -320,7 +320,7 @@ if (page && root && page.dataset.indexUrl) {
     filterRow.append(qField, expField, placeField, largeSwitch, repeatSwitch, resetBtn);
     filterBox.append(filterRow);
 
-    // 4. Results toolbar: segmented grouping + segmented sorting + compact top pager
+    // 4. Results toolbar (Row 1): segmented grouping + segmented sorting
     const resultsToolbar = el('div', null, 'results-toolbar leve-results-toolbar');
     const toolbarControls = el('div', null, 'leve-toolbar-controls');
 
@@ -371,11 +371,15 @@ if (page && root && page.dataset.indexUrl) {
     sortControl.append(sortSeg);
 
     toolbarControls.append(groupControl, sortControl);
+    resultsToolbar.append(toolbarControls);
 
+    // 5. Dedicated top pagination row (Row 2): page summary + stable pager buttons
+    const topPagerBar = el('div', null, 'leve-pager-bar');
+    topPagerBar.hidden = true;
+    const topPagerInfo = el('span', '', 'leve-pager-info');
     const topPager = el('nav', null, 'leve-top-pager');
     topPager.setAttribute('aria-label', '理符顶部分页');
-    topPager.hidden = true;
-    resultsToolbar.append(toolbarControls, topPager);
+    topPagerBar.append(topPagerInfo, topPager);
 
     function syncToolbarStates() {
       for (const [modeKey, btn] of groupButtons) {
@@ -456,7 +460,7 @@ if (page && root && page.dataset.indexUrl) {
     const pager = el('nav', null, 'pagination');
     pager.setAttribute('aria-label', '理符目录分页');
 
-    root.replaceChildren(tabsBar, jobBar, filterBox, resultsToolbar, resultsEl, emptyNotice, pager);
+    root.replaceChildren(tabsBar, jobBar, filterBox, resultsToolbar, topPagerBar, resultsEl, emptyNotice, pager);
 
     const commitQuery = () => {
       const nextQuery = qInput.value.trim();
@@ -493,13 +497,15 @@ if (page && root && page.dataset.indexUrl) {
       }
     }
 
-    function buildTopPager(totalPages) {
+    function buildTopPager(total, totalPages) {
       topPager.replaceChildren();
       if (totalPages <= 1) {
-        topPager.hidden = true;
+        topPagerBar.hidden = true;
+        topPagerInfo.textContent = '';
         return;
       }
-      topPager.hidden = false;
+      topPagerBar.hidden = false;
+      topPagerInfo.textContent = `第 ${state.page} / ${totalPages} 页 · 共 ${total.toLocaleString('zh-CN')} 条`;
       const prev = el('button', '上一页');
       prev.type = 'button';
       prev.disabled = state.page <= 1;
@@ -592,7 +598,7 @@ if (page && root && page.dataset.indexUrl) {
       const tags = [];
       if (turnInName) tags.push(`${turnInName} ×${turnInQty || 1}`);
       if (allowanceCost > 1) tags.push(`限额 ×${allowanceCost}`);
-      if (repeats > 0) tags.push(`连交 ×${repeats + 1}`);
+      if (repeats > 0) tags.push(`可连交 ${repeats + 1} 次`);
       if (expReward > 0) tags.push(`${expReward.toLocaleString('zh-CN')} EXP`);
       if (gilReward > 0) tags.push(`${gilReward.toLocaleString('zh-CN')} Gil`);
 
@@ -668,7 +674,7 @@ if (page && root && page.dataset.indexUrl) {
         resultsEl.replaceChildren(frag);
       }
 
-      buildTopPager(paged.totalPages);
+      buildTopPager(paged.total, paged.totalPages);
       buildBottomPager(paged.totalPages);
       if (!skipUrl) syncUrl(!push);
     }

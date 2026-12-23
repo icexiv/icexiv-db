@@ -2553,6 +2553,52 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
   const headingSticky = await page.locator('#leve-catalog .result-heading').first().evaluate(el => getComputedStyle(el).position);
   expect(headingSticky).toBe('sticky');
 
+  // 2b. Dedicated top pagination row (page 1 -> page 4): toolbar height invariant, pager strictly below toolbar, zero overlap & 0px overflow
+  const toolbarEl = page.locator('#leve-catalog .leve-results-toolbar');
+  const pagerBarEl = page.locator('#leve-catalog .leve-pager-bar');
+  await expect(pagerBarEl).toBeVisible();
+  await expect(pagerBarEl.locator('.leve-pager-info')).toContainText('第 1 / 36 页 · 共 1,757 条');
+  const toolbarBoxP1 = await toolbarEl.boundingBox();
+  await pagerBarEl.locator('.leve-top-pager button', { hasText: /^4$/ }).click();
+  await expect(page).toHaveURL(/[?&]page=4\b/);
+  await expect(pagerBarEl.locator('.leve-pager-info')).toContainText('第 4 / 36 页 · 共 1,757 条');
+  const page4Metrics = await page.evaluate(() => {
+    const tb = document.querySelector('#leve-catalog .leve-results-toolbar').getBoundingClientRect();
+    const pb = document.querySelector('#leve-catalog .leve-pager-bar').getBoundingClientRect();
+    const info = document.querySelector('#leve-catalog .leve-pager-info').getBoundingClientRect();
+    const nav = document.querySelector('#leve-catalog .leve-top-pager').getBoundingClientRect();
+    return {
+      toolbarHeight: tb.height,
+      toolbarBottom: tb.bottom,
+      pagerTop: pb.top,
+      pagerHeight: pb.height,
+      infoRight: info.right,
+      navLeft: nav.left,
+      infoTop: info.top,
+      navTop: nav.top,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  expect(Math.abs(page4Metrics.toolbarHeight - toolbarBoxP1.height), 'toolbar height must not change on page 4').toBeLessThanOrEqual(1);
+  expect(page4Metrics.pagerTop, 'pager bar must sit below toolbar with zero overlap').toBeGreaterThanOrEqual(page4Metrics.toolbarBottom - 1);
+  expect(page4Metrics.navLeft, 'pager buttons must not overlap pager info on desktop').toBeGreaterThan(page4Metrics.infoRight);
+  expect(page4Metrics.pagerHeight, 'pager bar stays compact single line on 1280px desktop').toBeLessThanOrEqual(48);
+  expect(page4Metrics.overflow, '/leves/?page=4 should have 0px overflow at 1280px').toBeLessThanOrEqual(0);
+  // Return to page 1 before subsequent filter checks
+  await pagerBarEl.locator('.leve-top-pager button', { hasText: /^1$/ }).click();
+  await expect(pagerBarEl.locator('.leve-pager-info')).toContainText('第 1 / 36 页');
+
+  // 2c. Repeat/wholesale switch copy ("仅批发 / 连交"), tooltip & filtering (294 leves: 256 craft + 38 fisher)
+  const repeatSwitch = page.locator('#leve-catalog .leve-switch', { hasText: '仅批发 / 连交' });
+  await expect(repeatSwitch).toBeVisible();
+  await expect(repeatSwitch).toHaveAttribute('title', /批发委托.*大量采集/);
+  await repeatSwitch.click();
+  await expect(page).toHaveURL(/[?&]repeat=1\b/);
+  await expect(page.locator('#leve-catalog-status')).toContainText('找到 294 / 1,757');
+  await expect(page.locator('#leve-catalog .quest-row-item').first()).toContainText(/可连交 [36] 次/);
+  await repeatSwitch.click();
+  await expect(page.locator('#leve-catalog-status')).toContainText('1,757');
+
   // Sort by 经验 -> defaults to exp-desc (7.0 first in expansion mode); click again -> exp-asc (0-value rows sink, first row has >0 EXP)
   const expSortBtn = page.locator('#leve-catalog .leve-seg-btn[data-sort-field="exp"]');
   await expSortBtn.click();
@@ -2762,8 +2808,10 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
 
   // 7. Mobile 390x844 zero horizontal overflow on 5-tab nav, /leves/ catalog (default & hub/filtered) & /leves/1635.html detail
   await page.setViewportSize({ width: 390, height: 844 });
+  let mobileToolbarHeightP1 = null;
   for (const url of [
     'leves/index.html',
+    'leves/index.html?page=4',
     'leves/index.html?tab=craft&type=11&group=hub&sort=gil-desc',
     'leves/1635.html',
     'leves/1694.html',
@@ -2774,6 +2822,20 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
     await page.goto(url);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `${url} should have 0px horizontal overflow at 390px`).toBeLessThanOrEqual(0);
+    if (url === 'leves/index.html') {
+      await expect(page.locator('#leve-catalog .leve-pager-bar')).toBeVisible();
+      mobileToolbarHeightP1 = await page.locator('#leve-catalog .leve-results-toolbar').evaluate(el => el.getBoundingClientRect().height);
+    }
+    if (url === 'leves/index.html?page=4') {
+      await expect(page.locator('#leve-catalog .leve-pager-bar')).toBeVisible();
+      const mobilePager = await page.evaluate(() => {
+        const tb = document.querySelector('#leve-catalog .leve-results-toolbar').getBoundingClientRect();
+        const pb = document.querySelector('#leve-catalog .leve-pager-bar').getBoundingClientRect();
+        return { toolbarHeight: tb.height, toolbarBottom: tb.bottom, pagerTop: pb.top };
+      });
+      expect(Math.abs(mobilePager.toolbarHeight - mobileToolbarHeightP1), 'mobile toolbar height must not change on page 4').toBeLessThanOrEqual(1);
+      expect(mobilePager.pagerTop, 'mobile pager bar must stay below toolbar without overlap').toBeGreaterThanOrEqual(mobilePager.toolbarBottom - 1);
+    }
   }
   expect(errors).toEqual([]);
 });

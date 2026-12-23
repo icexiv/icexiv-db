@@ -171,11 +171,11 @@
   pointer-events: none;
 }
 
-/* Results toolbar */
+/* Results toolbar (Row 1: grouping + sorting) */
 #leve-catalog-page .leve-results-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: 8px 16px;
   margin: 0;
@@ -246,6 +246,24 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+/* Dedicated top pagination bar (Row 2: page summary + stable pager controls) */
+.leve-pager-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 7px var(--catalog-pad-x);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.leve-pager-info {
+  color: var(--dim);
+  font-size: .78rem;
+  line-height: 1.4;
+  white-space: nowrap;
+}
 .leve-top-pager {
   display: inline-flex;
   align-items: center;
@@ -255,7 +273,10 @@
   max-width: 100%;
   font-variant-numeric: tabular-nums;
 }
-.leve-top-pager button {
+.leve-top-pager :is(button, .leve-boot-page) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   min-width: 28px;
   height: 26px;
@@ -265,24 +286,28 @@
   background: var(--paper);
   color: var(--ink);
   font-size: .74rem;
+  line-height: 1;
   white-space: nowrap;
+}
+.leve-top-pager button {
   cursor: pointer;
 }
 .leve-top-pager button:hover:not(:disabled) {
   border-color: var(--accent);
   background: var(--selected);
 }
-.leve-top-pager button.is-current {
+.leve-top-pager :is(button, .leve-boot-page).is-current {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--paper);
   font-weight: 600;
 }
-.leve-top-pager button:disabled {
+.leve-top-pager button:disabled,
+.leve-top-pager .leve-boot-page.is-disabled {
   opacity: .42;
   cursor: default;
 }
-.leve-top-pager span {
+.leve-top-pager > span:not(.leve-boot-page) {
   padding: 0 3px;
   color: var(--dim);
   font-size: .74rem;
@@ -783,8 +808,24 @@
     padding: 0 8px;
     font-size: .74rem;
   }
+  .leve-pager-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 6px 12px;
+  }
+  .leve-pager-info {
+    font-size: .74rem;
+  }
   .leve-top-pager {
     margin-left: 0;
+    gap: 3px;
+  }
+  .leve-top-pager :is(button, .leve-boot-page) {
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    font-size: .72rem;
   }
   .leve-catalog-list {
     margin: 10px 12px 14px;

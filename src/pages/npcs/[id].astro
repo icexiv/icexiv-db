@@ -273,7 +273,7 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                     genreName={lv.typeName && lv.typeName !== lv.categoryLabel ? `${lv.categoryLabel} · ${lv.typeName}` : lv.categoryLabel}
                     roleLabel={lv.isTurnin ? '接取 / 报告' : '发行'}
                     tags={[
-                      ...(lv.repeats > 0 ? [`连交 ×${lv.repeats + 1}`] : []),
+                      ...(lv.repeats > 0 ? [`可连交 ${lv.repeats + 1} 次`] : []),
                       ...(lv.allowanceCost > 1 ? [`限额 ×${lv.allowanceCost}`] : []),
                     ]}
                   />
@@ -297,7 +297,7 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                     genreName={lv.typeName && lv.typeName !== lv.categoryLabel ? `${lv.categoryLabel} · ${lv.typeName}` : lv.categoryLabel}
                     roleLabel="交纳"
                     tags={[
-                      ...(lv.repeats > 0 ? [`连交 ×${lv.repeats + 1}`] : []),
+                      ...(lv.repeats > 0 ? [`可连交 ${lv.repeats + 1} 次`] : []),
                       ...(lv.allowanceCost > 1 ? [`限额 ×${lv.allowanceCost}`] : []),
                     ]}
                   />

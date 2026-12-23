@@ -148,7 +148,11 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
               {leve.allowanceCost === 1 && <span class="relation-tag">受理限额 ×1</span>}
               {leve.timeLimit > 0 && <span class="relation-tag">限时 {leve.timeLimit} 分钟</span>}
               {leve.maxDifficulty > 0 && <span class="relation-tag">可选难度 +{leve.maxDifficulty}</span>}
-              {leve.repeats > 0 && <span class="relation-badge">可连交 ×{leve.totalDeliveries}</span>}
+              {leve.repeats > 0 && (
+                <span class="relation-badge" title="单张理符可连续交纳 3 次或 6 次（制作「批发委托」/ 捕鱼「大量采集」）">
+                  可连交 {leve.totalDeliveries} 次
+                </span>
+              )}
             </div>
             <h1 id={headingId(leve.name)}>{leve.name}</h1>
           </div>
