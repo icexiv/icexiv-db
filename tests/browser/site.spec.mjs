@@ -2531,17 +2531,85 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
   expect(navLabels).toEqual(['物品', '任务', '理符', 'NPC', '动作']);
   await expect(page.locator('.primary-nav a[aria-current="location"]')).toContainText('理符');
 
-  // 2. /leves/ catalog: pure-text tabs without parenthesized counts, filtering, linked job select & pagination
+  // 2. /leves/ catalog: pure-text tabs without parenthesized counts, job icon tabs, reward sort, sticky grouping & pagination
   const tabTexts = await page.locator('#leve-catalog .view-tabs button').allTextContents();
   expect(tabTexts).toEqual(['全部', '制作', '采集', '战斗', '军队']);
   await expect(page.locator('#leve-catalog-status')).toContainText('1,757');
   await expect(page.locator('#leve-catalog .quest-row-item')).toHaveCount(50);
 
-  // Switch to 制作 tab -> job dropdown narrows to 8 crafters
+  // Redundant job <select> removed: only 资料片 + 发行据点 (with <optgroup>) remain
+  await expect(page.locator('#leve-catalog .leve-filters select')).toHaveCount(2);
+  const placeOptgroups = await page.locator('#leve-catalog .leve-filters select').nth(1).locator('optgroup').count();
+  expect(placeOptgroups).toBe(6); // 2.0..7.0
+
+  // Default 全部 tab shows 全部 + 15 job/GC icon tabs separated by 3 thin dividers
+  await expect(page.locator('#leve-catalog .leve-job-bar')).toBeVisible();
+  await expect(page.locator('#leve-catalog .leve-job-tab')).toHaveCount(16);
+  await expect(page.locator('#leve-catalog .leve-job-tab img')).toHaveCount(15);
+  await expect(page.locator('#leve-catalog .leve-job-sep')).toHaveCount(3);
+
+  // Default grouping is 按资料片 with sticky .result-heading (2.0 重生之境 first on level-asc)
+  await expect(page.locator('#leve-catalog .leve-results.is-grouped .result-heading').first()).toContainText('2.0 重生之境');
+  const headingSticky = await page.locator('#leve-catalog .result-heading').first().evaluate(el => getComputedStyle(el).position);
+  expect(headingSticky).toBe('sticky');
+
+  // Sort by 经验 -> defaults to exp-desc (7.0 first in expansion mode); click again -> exp-asc (0-value rows sink, first row has >0 EXP)
+  const expSortBtn = page.locator('#leve-catalog .leve-seg-btn[data-sort-field="exp"]');
+  await expSortBtn.click();
+  await expect(expSortBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(expSortBtn).toHaveAttribute('data-sort-dir', 'desc');
+  await expect(page).toHaveURL(/[?&]sort=exp-desc\b/);
+  await expect(page.locator('#leve-catalog .result-heading').first()).toContainText('7.0 金曦之遗辉');
+
+  await expSortBtn.click();
+  await expect(expSortBtn).toHaveAttribute('data-sort-dir', 'asc');
+  await expect(page).toHaveURL(/[?&]sort=exp-asc\b/);
+  // Switch to 不分组 (flat) to confirm 0 EXP rows are NOT on page 1 in ascending order
+  await page.locator('#leve-catalog .leve-seg-btn[data-group="none"]').click();
+  await expect(page).toHaveURL(/[?&]group=none\b/);
+  await expect(page.locator('#leve-catalog .result-heading')).toHaveCount(0);
+  await expect(page.locator('#leve-catalog .quest-row-item').first()).toContainText('EXP');
+
+  // Sort by 金币 -> defaults to gil-desc, click again -> gil-asc (first row still has >0 Gil)
+  const gilSortBtn = page.locator('#leve-catalog .leve-seg-btn[data-sort-field="gil"]');
+  await gilSortBtn.click();
+  await expect(gilSortBtn).toHaveAttribute('data-sort-dir', 'desc');
+  await gilSortBtn.click();
+  await expect(gilSortBtn).toHaveAttribute('data-sort-dir', 'asc');
+  await expect(page.locator('#leve-catalog .quest-row-item').first()).toContainText('Gil');
+
+  // Test 采集 (3 icons), 军队 (3 icons), 战斗 (job bar hidden)
+  await page.locator('#leve-catalog .view-tabs button', { hasText: '采集' }).click();
+  await expect(page.locator('#leve-catalog .leve-job-tab img')).toHaveCount(3);
+  await page.locator('#leve-catalog .view-tabs button', { hasText: '军队' }).click();
+  await expect(page.locator('#leve-catalog .leve-job-tab img')).toHaveCount(3);
+  await page.locator('#leve-catalog .view-tabs button', { hasText: '战斗' }).click();
+  await expect(page.locator('#leve-catalog .leve-job-bar')).toBeHidden();
+
+  // Switch to 制作 tab -> 全部 + 8 crafter icon tabs; click 炼金术士 + 按发行据点 + 金币降序
   await page.locator('#leve-catalog .view-tabs button', { hasText: '制作' }).click();
   await expect(page.locator('#leve-catalog-status')).toContainText('1,120');
-  const craftOptionCount = await page.locator('#leve-catalog .leve-filters select').first().locator('option').count();
-  expect(craftOptionCount).toBe(9); // 全部类别 + 8 生产
+  await expect(page.locator('#leve-catalog .leve-job-bar')).toBeVisible();
+  await expect(page.locator('#leve-catalog .leve-job-tab img')).toHaveCount(8);
+
+  await page.locator('#leve-catalog .leve-job-tab[data-type="11"]').click();
+  await expect(page).toHaveURL(/[?&]type=11\b/);
+  await expect(page.locator('#leve-catalog .leve-job-tab[data-type="11"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#leve-catalog .leve-seg-btn[data-group="hub"]').click();
+  await expect(page).toHaveURL(/[?&]group=hub\b/);
+  await gilSortBtn.click(); // toggle back to gil-desc
+  await expect(gilSortBtn).toHaveAttribute('data-sort-dir', 'desc');
+  const firstHubHeading = await page.locator('#leve-catalog .result-heading').first().textContent();
+  expect(firstHubHeading).toMatch(/·\s*\d\.0\s+.+·\s*\d+\s*条/);
+
+  // Selecting a specific expansion narrows the 发行据点 <select> optgroups to that expansion
+  const expSelect = page.locator('#leve-catalog .leve-filters select').first();
+  const placeSelect = page.locator('#leve-catalog .leve-filters select').nth(1);
+  await expSelect.selectOption('4'); // 6.0 晓月之终途
+  await expect(placeSelect.locator('optgroup')).toHaveCount(1);
+  await expect(placeSelect.locator('optgroup')).toHaveAttribute('label', /6\.0/);
+  await expSelect.selectOption('');
+  await expect(placeSelect.locator('optgroup')).toHaveCount(6);
 
   // Filter by keyword 巨匠药酒
   const qInput = page.locator('#leve-catalog .leve-filters input[type="search"]');
@@ -2607,9 +2675,16 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
   await expect(lookupLeveLink).toBeVisible();
   await expect(lookupLeveLink.locator('.lookup-quest-icon img')).toHaveAttribute('src', /quest-icons\/leve\.png$/);
 
-  // 7. Mobile 390x844 zero horizontal overflow on 5-tab nav, /leves/ catalog & /leves/1635.html detail
+  // 7. Mobile 390x844 zero horizontal overflow on 5-tab nav, /leves/ catalog (default & hub/filtered) & /leves/1635.html detail
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const url of ['leves/index.html', 'leves/1635.html', 'leves/911.html', 'leves/794.html', 'npcs/1037263.html']) {
+  for (const url of [
+    'leves/index.html',
+    'leves/index.html?tab=craft&type=11&group=hub&sort=gil-desc',
+    'leves/1635.html',
+    'leves/911.html',
+    'leves/794.html',
+    'npcs/1037263.html',
+  ]) {
     await page.goto(url);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow, `${url} should have 0px horizontal overflow at 390px`).toBeLessThanOrEqual(0);

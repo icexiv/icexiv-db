@@ -2,13 +2,128 @@
    Shared App-Shell, .catalog-tabs-bar, .view-tabs, .filter-box, .relation-rows,
    .relation-badge, .relation-tag, and .pagination live in site.css. */
 
+/* Job / Grand Company icon tab bar (visual parity with .recipe-tabs-bar / .recipe-craft-tab) */
+.leve-job-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px var(--catalog-pad-x);
+  border-bottom: 1px solid var(--line);
+  background: var(--rail);
+}
+.leve-job-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.leve-job-tab {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms, box-shadow 120ms, color 120ms, opacity 120ms;
+}
+.leve-job-tab img {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: contain;
+  opacity: .92;
+  transition: opacity 120ms, filter 120ms;
+}
+.leve-job-tab:not([data-category="company"]) img {
+  filter: drop-shadow(0 .5px 1px light-dark(rgb(15 23 42 / .52), rgb(0 0 0 / .45)));
+}
+.leve-job-tabs.has-selection .leve-job-tab:not([aria-pressed="true"]) img {
+  opacity: .38;
+  filter: saturate(.55) drop-shadow(0 .5px 1px light-dark(rgb(15 23 42 / .28), rgb(0 0 0 / .35)));
+}
+.leve-job-tab:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.leve-job-tabs.has-selection .leve-job-tab:hover img,
+.leve-job-tab:hover img {
+  opacity: 1;
+}
+.leve-job-tabs.has-selection .leve-job-tab:not([data-category="company"]):hover img,
+.leve-job-tab:not([data-category="company"]):hover img {
+  filter: drop-shadow(0 .5px 1px light-dark(rgb(15 23 42 / .58), rgb(0 0 0 / .45)));
+}
+.leve-job-tab[aria-pressed="true"],
+.leve-job-tab.is-active {
+  background: var(--paper);
+  border-color: var(--accent);
+  color: var(--ink);
+  box-shadow: 0 1px 3px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .35));
+}
+.leve-job-tab[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.leve-job-tab[aria-pressed="true"] img {
+  opacity: 1;
+}
+.leve-job-tab[aria-pressed="true"]:not([data-category="company"]) img {
+  filter: drop-shadow(0 .5px 1px light-dark(rgb(15 23 42 / .62), rgb(0 0 0 / .5)));
+}
+.leve-job-tab-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 44px;
+  padding: 0 10px;
+  font-size: .78rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.leve-job-tab-all[aria-pressed="true"],
+.leve-job-tab-all.is-active {
+  font-weight: 600;
+  color: var(--accent);
+}
+.leve-job-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.leve-job-active {
+  flex: none;
+  font-size: .78rem;
+  font-weight: 550;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.leve-boot-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--selected);
+}
+
 /* Catalog filters */
 .leve-filters {
   display: grid;
-  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr)) auto auto auto;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto auto auto;
   align-items: end;
   gap: 8px 10px;
-  padding: 8px clamp(16px, 2vw, 24px) 9px;
+  padding: 8px var(--catalog-pad-x) 9px;
 }
 .leve-filter-field {
   display: grid;
@@ -64,27 +179,72 @@
   flex-wrap: wrap;
   gap: 8px 16px;
   margin: 0;
-  padding: 8px clamp(16px, 2vw, 24px);
+  padding: 8px var(--catalog-pad-x);
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
-#leve-catalog-page .leve-sort-label {
+.leve-toolbar-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  min-width: 0;
+}
+.leve-tool-group {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.leve-tool-label {
+  flex: none;
   color: var(--dim);
   font-size: .76rem;
   white-space: nowrap;
 }
-#leve-catalog-page .leve-sort-label select {
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
+.leve-seg-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
   border-radius: 6px;
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--selected);
+  max-width: 100%;
+}
+.leve-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--dim);
   font-size: .76rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms, border-color 120ms, color 120ms, box-shadow 120ms;
+}
+.leve-seg-btn:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: transparent;
+}
+.leve-seg-btn[aria-pressed="true"],
+.leve-seg-btn[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 1px 2px light-dark(rgb(0 0 0 / .05), rgb(0 0 0 / .28));
+}
+.leve-sort-arrow {
+  font-size: .72rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .leve-top-pager {
   display: inline-flex;
@@ -128,9 +288,15 @@
   font-size: .74rem;
 }
 
-/* Catalog list (reuses .relation-rows / QuestRow) */
+/* Catalog list & sticky grouped results (reuses .relation-rows / QuestRow & .result-group) */
 .leve-catalog-list {
-  margin: 12px clamp(16px, 2vw, 24px) 16px;
+  margin: 12px var(--catalog-pad-x) 16px;
+}
+#leve-catalog-page .leve-results.is-grouped > .result-group {
+  padding-bottom: 14px;
+}
+.leve-group-list {
+  margin: 10px var(--catalog-pad-x) 0;
 }
 .leve-boot-bar {
   display: inline-block;
@@ -571,17 +737,46 @@
 /* Responsive */
 @media (max-width: 68rem) {
   .leve-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto auto;
   }
   .leve-filter-query {
     grid-column: 1 / -1;
   }
-  .leve-reset-btn {
-    justify-self: start;
-  }
 }
 
 @media (max-width: 48rem) {
+  .leve-job-bar {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+  .leve-job-tabs {
+    flex: 1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 1px 0;
+  }
+  .leve-job-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .leve-job-tab {
+    width: 32px;
+    height: 32px;
+  }
+  .leve-job-tab img {
+    width: 22px;
+    height: 22px;
+  }
+  .leve-job-tab-all {
+    width: auto;
+    min-width: 40px;
+    padding: 0 8px;
+    font-size: .75rem;
+  }
+  .leve-job-active {
+    display: none;
+  }
   .leve-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 8px 12px;
@@ -609,8 +804,23 @@
     padding: 6px 12px;
     gap: 6px 10px;
   }
+  .leve-toolbar-controls {
+    width: 100%;
+    gap: 6px 10px;
+  }
+  .leve-seg-btn {
+    height: 25px;
+    padding: 0 8px;
+    font-size: .74rem;
+  }
+  .leve-top-pager {
+    margin-left: 0;
+  }
   .leve-catalog-list {
     margin: 10px 12px 14px;
+  }
+  .leve-group-list {
+    margin: 8px 12px 0;
   }
   .leve-hero {
     grid-template-columns: 1fr;

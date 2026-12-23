@@ -1,5 +1,20 @@
-// Instant client-side filtering, sorting & pagination for the Leve catalog (/leves/).
+// Instant client-side filtering, job icon tabs, reward sorting, sticky grouping & pagination for /leves/.
+import { iconUrl } from './assets.js';
 import { createQuestRow } from './quest-ui.js';
+import {
+  CATEGORY_LABELS,
+  LEVE_GROUP_MODES,
+  LEVE_SORT_FIELDS,
+  LEVE_TABS,
+  buildJobTabGroups,
+  filterLeves,
+  formatExpLabel,
+  groupAndPaginateLeves,
+  nextSortForField,
+  parseSort,
+  readLeveState,
+  writeLeveSearchParams,
+} from './leve-catalog-logic.js';
 
 const page = document.querySelector('#leve-catalog-page');
 const root = document.querySelector('#leve-catalog');
@@ -11,55 +26,14 @@ if (page && root && page.dataset.indexUrl) {
   const detailBase = new URL(page.dataset.detailBase || 'leves/', location.href);
   const pageSize = Math.max(1, Number(page.dataset.pageSize || 50));
 
-  const TABS = [
-    ['all', '全部'],
-    ['craft', '制作'],
-    ['gathering', '采集'],
-    ['battle', '战斗'],
-    ['company', '军队'],
-  ];
-
-  const CATEGORY_LABELS = {
-    craft: '制作',
-    gathering: '采集',
-    battle: '战斗',
-    company: '军队',
+  const ALL_JOB_LABELS = {
+    all: '全部职业 / 联军',
+    craft: '全部制作职业',
+    gathering: '全部采集职业',
+    company: '全部大国防联军',
   };
 
-  const EXP_PREFIX = {
-    '0': '2.0',
-    '1': '3.0',
-    '2': '4.0',
-    '3': '5.0',
-    '4': '6.0',
-    '5': '7.0',
-  };
-
-  const SORTS = [
-    ['level-asc', '等级升序（默认）'],
-    ['level-desc', '等级降序'],
-    ['exp-desc', '基础经验降序'],
-    ['gil-desc', '基础金币降序'],
-  ];
-
-  function readStateFromUrl() {
-    const params = new URLSearchParams(location.search);
-    const rawTab = params.get('tab');
-    const rawSort = params.get('sort');
-    return {
-      query: (params.get('q') || '').trim(),
-      tab: TABS.some(([k]) => k === rawTab) ? rawTab : 'all',
-      type: params.get('type') || '',
-      exp: params.get('exp') || '',
-      place: params.get('place') || '',
-      large: params.get('large') === '1' || params.get('large') === 'true',
-      repeat: params.get('repeat') === '1' || params.get('repeat') === 'true',
-      sort: SORTS.some(([k]) => k === rawSort) ? rawSort : 'level-asc',
-      page: Math.max(1, Number(params.get('page')) || 1),
-    };
-  }
-
-  let state = readStateFromUrl();
+  let state = readLeveState(location.search);
 
   function el(tag, text, className) {
     const node = document.createElement(tag);
@@ -70,18 +44,7 @@ if (page && root && page.dataset.indexUrl) {
 
   function buildUrl() {
     const next = new URL(location.href);
-    for (const key of ['q', 'tab', 'type', 'exp', 'place', 'large', 'repeat', 'sort', 'page']) {
-      next.searchParams.delete(key);
-    }
-    if (state.query) next.searchParams.set('q', state.query);
-    if (state.tab !== 'all') next.searchParams.set('tab', state.tab);
-    if (state.type) next.searchParams.set('type', state.type);
-    if (state.exp) next.searchParams.set('exp', state.exp);
-    if (state.place) next.searchParams.set('place', state.place);
-    if (state.large) next.searchParams.set('large', '1');
-    if (state.repeat) next.searchParams.set('repeat', '1');
-    if (state.sort !== 'level-asc') next.searchParams.set('sort', state.sort);
-    if (state.page > 1) next.searchParams.set('page', String(state.page));
+    writeLeveSearchParams(next.searchParams, state);
     return next.pathname + next.search;
   }
 
@@ -100,12 +63,6 @@ if (page && root && page.dataset.indexUrl) {
     return [...pages].sort((a, b) => a - b);
   }
 
-  function formatExpLabel(expKey, expansions) {
-    const prefix = EXP_PREFIX[expKey] || '';
-    const name = expansions[expKey] || '';
-    return prefix && name ? `${prefix} ${name}` : (name || prefix || expKey);
-  }
-
   Promise.all([
     fetch(indexUrl).then(r => r.json()),
     fetch(filtersUrl).then(r => r.json()),
@@ -115,20 +72,21 @@ if (page && root && page.dataset.indexUrl) {
     const places = filters.places || {};
     const issuedPlaces = filters.issuedPlaces || [];
 
-    // Unified App-Shell sticky tabs bar (pure text, no parenthesized counts)
+    // 1. Unified App-Shell sticky tabs bar (pure text, no parenthesized counts)
     const tabsBar = el('div', null, 'catalog-tabs-bar');
     const viewTabs = el('div', null, 'view-tabs');
     const tabButtons = new Map();
 
-    for (const [key, label] of TABS) {
+    for (const [key, label] of LEVE_TABS) {
       const btn = el('button', label, 'leve-tab-btn');
       btn.type = 'button';
+      btn.dataset.tab = key;
       btn.setAttribute('aria-pressed', String(state.tab === key));
       btn.addEventListener('click', () => {
         if (state.tab === key) return;
         state.tab = key;
         state.page = 1;
-        rebuildTypeOptions();
+        rebuildJobTabs();
         render({ push: true });
       });
       tabButtons.set(key, btn);
@@ -141,7 +99,7 @@ if (page && root && page.dataset.indexUrl) {
 
     const mobileMq = window.matchMedia('(max-width: 768px)');
     let filtersOpen = !mobileMq.matches || Boolean(
-      state.query || state.type || state.exp || state.place || state.large || state.repeat,
+      state.query || state.exp !== '' || state.place || state.large || state.repeat,
     );
     const filterToggle = el('button', null, 'catalog-filter-toggle');
     filterToggle.type = 'button';
@@ -158,7 +116,105 @@ if (page && root && page.dataset.indexUrl) {
     actions.append(statusCount, filterToggle);
     tabsBar.append(viewTabs, actions);
 
-    // Filter controls (non-jumping layout with reserved reset button slot)
+    // 2. Job / Grand Company icon tab bar (visual parity with crafting recipe tabs)
+    const jobBar = el('div', null, 'leve-job-bar');
+    const jobTabs = el('div', null, 'leve-job-tabs');
+    jobTabs.setAttribute('role', 'group');
+    jobTabs.setAttribute('aria-label', '职业与联军筛选');
+    const jobActiveLabel = el('span', '', 'leve-job-active');
+    jobActiveLabel.setAttribute('aria-live', 'polite');
+    jobBar.append(jobTabs, jobActiveLabel);
+
+    let jobButtons = [];
+
+    function syncJobTabStates() {
+      jobTabs.classList.toggle('has-selection', Boolean(state.type));
+      for (const btn of jobButtons) {
+        btn.setAttribute('aria-pressed', String((btn.dataset.type || '') === state.type));
+      }
+      if (state.type && assignTypes[state.type]) {
+        const meta = assignTypes[state.type];
+        const catName = CATEGORY_LABELS[meta.category] || '';
+        jobActiveLabel.textContent = state.tab === 'all' && catName && meta.name !== catName
+          ? `${catName} · ${meta.name}`
+          : meta.name;
+      } else {
+        jobActiveLabel.textContent = ALL_JOB_LABELS[state.tab] || '全部';
+      }
+    }
+
+    function rebuildJobTabs() {
+      const groups = buildJobTabGroups(state.tab, assignTypes);
+      const validIds = new Set(groups.flatMap(g => g.items.map(item => item.id)));
+      if (state.type && !validIds.has(state.type)) {
+        state.type = '';
+      }
+      if (groups.length === 0) {
+        jobBar.hidden = true;
+        jobTabs.replaceChildren();
+        jobButtons = [];
+        jobActiveLabel.textContent = '';
+        return;
+      }
+
+      jobBar.hidden = false;
+      const frag = document.createDocumentFragment();
+      jobButtons = [];
+
+      const allBtn = el('button', '全部', 'leve-job-tab leve-job-tab-all');
+      allBtn.type = 'button';
+      allBtn.dataset.type = '';
+      allBtn.title = ALL_JOB_LABELS[state.tab] || '全部';
+      allBtn.setAttribute('aria-label', ALL_JOB_LABELS[state.tab] || '全部');
+      allBtn.addEventListener('click', () => {
+        if (!state.type) return;
+        state.type = '';
+        state.page = 1;
+        render({ push: true });
+      });
+      frag.append(allBtn);
+      jobButtons.push(allBtn);
+
+      for (let gi = 0; gi < groups.length; gi++) {
+        if (gi > 0) {
+          const sep = el('span', null, 'leve-job-sep');
+          sep.setAttribute('aria-hidden', 'true');
+          frag.append(sep);
+        }
+        for (const item of groups[gi].items) {
+          const btn = el('button', null, 'leve-job-tab');
+          btn.type = 'button';
+          btn.dataset.type = item.id;
+          btn.dataset.category = item.category;
+          btn.title = item.name;
+          btn.setAttribute('aria-label', item.name);
+
+          const img = document.createElement('img');
+          img.src = iconUrl(item.icon, assetRoot);
+          img.alt = '';
+          img.width = 24;
+          img.height = 24;
+          img.decoding = 'async';
+          btn.append(img);
+
+          btn.addEventListener('click', () => {
+            if (state.type === item.id) return;
+            state.type = item.id;
+            state.page = 1;
+            render({ push: true });
+          });
+
+          frag.append(btn);
+          jobButtons.push(btn);
+        }
+      }
+
+      jobTabs.replaceChildren(frag);
+      syncJobTabStates();
+    }
+    rebuildJobTabs();
+
+    // 3. Compact filter bar (non-jumping layout with reserved reset button slot; no redundant job <select>)
     const filterBox = el('div', null, 'filter-box leve-filter-box');
     const filterRow = el('div', null, 'leve-filters');
 
@@ -170,29 +226,10 @@ if (page && root && page.dataset.indexUrl) {
     qInput.value = state.query;
     qField.append(qInput);
 
-    const typeField = el('label', null, 'leve-filter-field');
-    typeField.append(el('span', '职业 / 类别'));
-    const typeSelect = document.createElement('select');
-    typeField.append(typeSelect);
-
-    function rebuildTypeOptions() {
-      typeSelect.replaceChildren(new Option('全部类别', ''));
-      const entries = Object.entries(assignTypes)
-        .filter(([, meta]) => state.tab === 'all' || meta.category === state.tab)
-        .sort((a, b) => Number(a[0]) - Number(b[0]));
-      let validCurrent = false;
-      for (const [tid, meta] of entries) {
-        if (tid === state.type) validCurrent = true;
-        typeSelect.append(new Option(meta.name, tid));
-      }
-      if (state.type && !validCurrent) state.type = '';
-      typeSelect.value = state.type;
-    }
-    rebuildTypeOptions();
-
     const expField = el('label', null, 'leve-filter-field');
     expField.append(el('span', '资料片'));
     const expSelect = document.createElement('select');
+    expSelect.setAttribute('aria-label', '按资料片筛选');
     expSelect.append(new Option('全部资料片', ''));
     for (const expKey of Object.keys(expansions).sort((a, b) => Number(a) - Number(b))) {
       expSelect.append(new Option(formatExpLabel(expKey, expansions), expKey));
@@ -203,23 +240,38 @@ if (page && root && page.dataset.indexUrl) {
     const placeField = el('label', null, 'leve-filter-field');
     placeField.append(el('span', '发行据点'));
     const placeSelect = document.createElement('select');
-    placeSelect.append(new Option('全部据点', ''));
+    placeSelect.setAttribute('aria-label', '按发行据点筛选');
+    placeField.append(placeSelect);
+
     const placesByExp = new Map();
     for (const item of issuedPlaces) {
       const ek = String(item.expansion);
       if (!placesByExp.has(ek)) placesByExp.set(ek, []);
       placesByExp.get(ek).push(item);
     }
-    for (const ek of [...placesByExp.keys()].sort((a, b) => Number(a) - Number(b))) {
-      const group = document.createElement('optgroup');
-      group.label = formatExpLabel(ek, expansions);
-      for (const item of placesByExp.get(ek)) {
-        group.append(new Option(item.name, String(item.id)));
+
+    function rebuildPlaceOptions() {
+      const frag = document.createDocumentFragment();
+      frag.append(new Option('全部据点', ''));
+      const expKeys = state.exp !== ''
+        ? (placesByExp.has(state.exp) ? [state.exp] : [])
+        : [...placesByExp.keys()].sort((a, b) => Number(a) - Number(b));
+      let validCurrent = false;
+      for (const ek of expKeys) {
+        const group = document.createElement('optgroup');
+        group.label = formatExpLabel(ek, expansions);
+        for (const item of placesByExp.get(ek) || []) {
+          const val = String(item.id);
+          if (val === state.place) validCurrent = true;
+          group.append(new Option(item.name, val));
+        }
+        frag.append(group);
       }
-      placeSelect.append(group);
+      if (state.place && !validCurrent) state.place = '';
+      placeSelect.replaceChildren(frag);
+      placeSelect.value = state.place;
     }
-    placeSelect.value = state.place;
-    placeField.append(placeSelect);
+    rebuildPlaceOptions();
 
     const largeSwitch = el('button', '仅大规模理符', 'filter-switch leve-switch');
     largeSwitch.type = 'button';
@@ -259,55 +311,123 @@ if (page && root && page.dataset.indexUrl) {
       state.large = false;
       state.repeat = false;
       state.page = 1;
-      rebuildTypeOptions();
+      rebuildJobTabs();
+      rebuildPlaceOptions();
       syncControlValues();
       render({ push: true });
     });
 
-    filterRow.append(qField, typeField, expField, placeField, largeSwitch, repeatSwitch, resetBtn);
+    filterRow.append(qField, expField, placeField, largeSwitch, repeatSwitch, resetBtn);
     filterBox.append(filterRow);
 
-    // Results toolbar (sort + top compact pager)
+    // 4. Results toolbar: segmented grouping + segmented sorting + compact top pager
     const resultsToolbar = el('div', null, 'results-toolbar leve-results-toolbar');
-    const sortLabel = el('label', null, 'leve-sort-label');
-    sortLabel.append(el('span', '排序'));
-    const sortSelect = document.createElement('select');
-    sortSelect.setAttribute('aria-label', '理符排序方式');
-    for (const [value, label] of SORTS) {
-      sortSelect.append(new Option(label, value));
+    const toolbarControls = el('div', null, 'leve-toolbar-controls');
+
+    const groupControl = el('div', null, 'leve-tool-group');
+    groupControl.append(el('span', '分组', 'leve-tool-label'));
+    const groupSeg = el('div', null, 'leve-seg-group');
+    groupSeg.setAttribute('role', 'group');
+    groupSeg.setAttribute('aria-label', '分组方式');
+    const groupButtons = new Map();
+    for (const [modeKey, modeLabel] of LEVE_GROUP_MODES) {
+      const btn = el('button', modeLabel, 'leve-seg-btn');
+      btn.type = 'button';
+      btn.dataset.group = modeKey;
+      btn.setAttribute('aria-pressed', String(state.group === modeKey));
+      btn.addEventListener('click', () => {
+        if (state.group === modeKey) return;
+        state.group = modeKey;
+        state.page = 1;
+        render({ push: true });
+      });
+      groupButtons.set(modeKey, btn);
+      groupSeg.append(btn);
     }
-    sortSelect.value = state.sort;
-    sortLabel.append(sortSelect);
+    groupControl.append(groupSeg);
+
+    const sortControl = el('div', null, 'leve-tool-group');
+    sortControl.append(el('span', '排序', 'leve-tool-label'));
+    const sortSeg = el('div', null, 'leve-seg-group');
+    sortSeg.setAttribute('role', 'group');
+    sortSeg.setAttribute('aria-label', '排序方式');
+    const sortButtons = new Map();
+    for (const spec of LEVE_SORT_FIELDS) {
+      const btn = el('button', null, 'leve-seg-btn');
+      btn.type = 'button';
+      btn.dataset.sortField = spec.key;
+      const labelSpan = el('span', spec.label);
+      const arrowSpan = el('span', '', 'leve-sort-arrow');
+      arrowSpan.setAttribute('aria-hidden', 'true');
+      btn.append(labelSpan, arrowSpan);
+      btn.addEventListener('click', () => {
+        state.sort = nextSortForField(state.sort, spec.key);
+        state.page = 1;
+        render({ push: true });
+      });
+      sortButtons.set(spec.key, { btn, arrowSpan, spec });
+      sortSeg.append(btn);
+    }
+    sortControl.append(sortSeg);
+
+    toolbarControls.append(groupControl, sortControl);
 
     const topPager = el('nav', null, 'leve-top-pager');
     topPager.setAttribute('aria-label', '理符顶部分页');
     topPager.hidden = true;
-    resultsToolbar.append(sortLabel, topPager);
+    resultsToolbar.append(toolbarControls, topPager);
+
+    function syncToolbarStates() {
+      for (const [modeKey, btn] of groupButtons) {
+        btn.setAttribute('aria-pressed', String(state.group === modeKey));
+      }
+      const { field, dir } = parseSort(state.sort);
+      for (const [key, { btn, arrowSpan, spec }] of sortButtons) {
+        const active = field === key;
+        btn.setAttribute('aria-pressed', String(active));
+        if (active) {
+          const arrow = dir === 'desc' ? '↓' : '↑';
+          const dirText = dir === 'desc' ? '降序' : '升序';
+          const nextText = dir === 'desc' ? '升序' : '降序';
+          btn.dataset.sortDir = dir;
+          arrowSpan.textContent = arrow;
+          arrowSpan.hidden = false;
+          btn.title = `按${spec.label}排序（当前：${dirText}，点击切换${nextText}）`;
+          btn.setAttribute('aria-label', `按${spec.label}${dirText}排序`);
+        } else {
+          delete btn.dataset.sortDir;
+          arrowSpan.textContent = '';
+          arrowSpan.hidden = true;
+          const defText = spec.defaultDir === 'desc' ? '降序' : '升序';
+          btn.title = `按${spec.label}${defText}排序`;
+          btn.setAttribute('aria-label', `按${spec.label}${defText}排序`);
+        }
+      }
+    }
 
     function syncControlValues() {
       qInput.value = state.query;
-      typeSelect.value = state.type;
       expSelect.value = state.exp;
       placeSelect.value = state.place;
       largeSwitch.setAttribute('aria-checked', String(state.large));
       repeatSwitch.setAttribute('aria-checked', String(state.repeat));
-      sortSelect.value = state.sort;
+      syncJobTabStates();
+      syncToolbarStates();
     }
 
     function syncFilterToggle() {
       filterBox.hidden = !filtersOpen;
       filterToggle.setAttribute('aria-expanded', String(filtersOpen));
       filterToggleText.textContent = filtersOpen ? '收起筛选' : '筛选';
-      const activeFilters =
+      const activeBoxFilters =
         (state.query ? 1 : 0) +
-        (state.type ? 1 : 0) +
-        (state.exp ? 1 : 0) +
+        (state.exp !== '' ? 1 : 0) +
         (state.place ? 1 : 0) +
         (state.large ? 1 : 0) +
         (state.repeat ? 1 : 0);
-      filterBadge.hidden = activeFilters === 0;
-      filterBadge.textContent = activeFilters > 0 ? String(activeFilters) : '';
-      const hasAnyFilter = activeFilters > 0 || state.tab !== 'all';
+      filterBadge.hidden = activeBoxFilters === 0;
+      filterBadge.textContent = activeBoxFilters > 0 ? String(activeBoxFilters) : '';
+      const hasAnyFilter = activeBoxFilters > 0 || state.tab !== 'all' || Boolean(state.type);
       resetBtn.classList.toggle('is-hidden', !hasAnyFilter);
       resetBtn.disabled = !hasAnyFilter;
       resetBtn.tabIndex = hasAnyFilter ? 0 : -1;
@@ -330,13 +450,13 @@ if (page && root && page.dataset.indexUrl) {
       if (filtersOpen) revealFilterBox();
     });
 
-    const listEl = el('ul', null, 'relation-rows leve-catalog-list');
+    const resultsEl = el('div', null, 'leve-results');
     const emptyNotice = el('p', '没有找到符合条件的理符任务。', 'catalog-empty-notice');
     emptyNotice.hidden = true;
     const pager = el('nav', null, 'pagination');
     pager.setAttribute('aria-label', '理符目录分页');
 
-    root.replaceChildren(tabsBar, filterBox, resultsToolbar, listEl, emptyNotice, pager);
+    root.replaceChildren(tabsBar, jobBar, filterBox, resultsToolbar, resultsEl, emptyNotice, pager);
 
     const commitQuery = () => {
       const nextQuery = qInput.value.trim();
@@ -351,23 +471,14 @@ if (page && root && page.dataset.indexUrl) {
     });
     qInput.addEventListener('compositionend', commitQuery);
 
-    typeSelect.addEventListener('change', () => {
-      state.type = typeSelect.value;
-      state.page = 1;
-      render({ push: true });
-    });
     expSelect.addEventListener('change', () => {
       state.exp = expSelect.value;
       state.page = 1;
+      rebuildPlaceOptions();
       render({ push: true });
     });
     placeSelect.addEventListener('change', () => {
       state.place = placeSelect.value;
-      state.page = 1;
-      render({ push: true });
-    });
-    sortSelect.addEventListener('change', () => {
-      state.sort = sortSelect.value;
       state.page = 1;
       render({ push: true });
     });
@@ -376,7 +487,10 @@ if (page && root && page.dataset.indexUrl) {
       if (p === state.page) return;
       state.page = p;
       render({ push: true });
-      if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (scrollTop) {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        resultsToolbar.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+      }
     }
 
     function buildTopPager(totalPages) {
@@ -466,101 +580,106 @@ if (page && root && page.dataset.indexUrl) {
       pager.append(next);
     }
 
+    function buildLeveRow(row) {
+      const [
+        id, name, level, cat, assignType, , issuedPlaceId,
+        allowanceCost, repeats, expReward, gilReward, , turnInName, turnInQty,
+      ] = row;
+      const catLabel = CATEGORY_LABELS[cat] || '理符';
+      const typeName = assignTypes[String(assignType)]?.name || '';
+      const roleLabel = typeName && typeName !== catLabel ? `${catLabel} · ${typeName}` : catLabel;
+      const placeName = issuedPlaceId ? (places[String(issuedPlaceId)] || '') : '';
+      const tags = [];
+      if (turnInName) tags.push(`${turnInName} ×${turnInQty || 1}`);
+      if (allowanceCost > 1) tags.push(`限额 ×${allowanceCost}`);
+      if (repeats > 0) tags.push(`连交 ×${repeats + 1}`);
+      if (expReward > 0) tags.push(`${expReward.toLocaleString('zh-CN')} EXP`);
+      if (gilReward > 0) tags.push(`${gilReward.toLocaleString('zh-CN')} Gil`);
+
+      return createQuestRow({
+        href: new URL(`${id}.html`, detailBase).href,
+        questName: name,
+        level,
+        questIcon: 'leve',
+        genreName: placeName,
+        roleLabel,
+        tags,
+      }, { assetRoot });
+    }
+
     function render({ push = false, skipUrl = false } = {}) {
       for (const [key, btn] of tabButtons) {
         btn.setAttribute('aria-pressed', String(state.tab === key));
       }
+      syncJobTabStates();
+      syncToolbarStates();
       syncFilterToggle();
 
-      const q = state.query.toLowerCase();
-      const typeFilter = state.type ? Number(state.type) : 0;
-      const expFilter = state.exp !== '' ? Number(state.exp) : -1;
-      const placeFilter = state.place ? Number(state.place) : 0;
+      const filtered = filterLeves(rows, state);
+      const paged = groupAndPaginateLeves(filtered, {
+        sort: state.sort,
+        group: state.group,
+        page: state.page,
+        pageSize,
+        expansions,
+        places,
+        issuedPlaces,
+      });
+      state.page = paged.page;
 
-      const filtered = [];
-      for (const row of rows) {
-        const [
-          id, name, , cat, assignType, exp, issuedPlaceId,
-          allowanceCost, repeats, , , clientName, turnInName,
-        ] = row;
-        if (state.tab !== 'all' && cat !== state.tab) continue;
-        if (typeFilter && assignType !== typeFilter) continue;
-        if (expFilter >= 0 && exp !== expFilter) continue;
-        if (placeFilter && issuedPlaceId !== placeFilter) continue;
-        if (state.large && allowanceCost <= 1) continue;
-        if (state.repeat && repeats <= 0) continue;
-        if (q) {
-          const hit =
-            String(id).includes(q) ||
-            (name && name.toLowerCase().includes(q)) ||
-            (clientName && clientName.toLowerCase().includes(q)) ||
-            (turnInName && turnInName.toLowerCase().includes(q));
-          if (!hit) continue;
-        }
-        filtered.push(row);
-      }
-
-      if (state.sort === 'level-desc') {
-        filtered.sort((a, b) => b[2] - a[2] || a[0] - b[0]);
-      } else if (state.sort === 'exp-desc') {
-        filtered.sort((a, b) => b[9] - a[9] || b[2] - a[2] || a[0] - b[0]);
-      } else if (state.sort === 'gil-desc') {
-        filtered.sort((a, b) => b[10] - a[10] || b[2] - a[2] || a[0] - b[0]);
-      } else {
-        filtered.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
-      }
-
-      const total = filtered.length;
-      const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      if (state.page > totalPages) state.page = totalPages;
-
-      const isFiltered = total !== rows.length;
+      const isFiltered = paged.total !== rows.length;
       statusCount.innerHTML = isFiltered
-        ? `找到 <strong>${total.toLocaleString('zh-CN')}</strong> / ${rows.length.toLocaleString('zh-CN')} 条`
+        ? `找到 <strong>${paged.total.toLocaleString('zh-CN')}</strong> / ${rows.length.toLocaleString('zh-CN')} 条`
         : `共 <strong>${rows.length.toLocaleString('zh-CN')}</strong> 条`;
 
-      const start = (state.page - 1) * pageSize;
-      const slice = filtered.slice(start, start + pageSize);
+      if (paged.total === 0) {
+        resultsEl.replaceChildren();
+        resultsEl.classList.remove('is-grouped');
+        resultsEl.hidden = true;
+        emptyNotice.hidden = false;
+      } else {
+        resultsEl.hidden = false;
+        emptyNotice.hidden = true;
+        resultsEl.classList.toggle('is-grouped', paged.grouped);
 
-      const frag = document.createDocumentFragment();
-      for (const row of slice) {
-        const [
-          id, name, level, cat, assignType, , issuedPlaceId,
-          allowanceCost, repeats, expReward, gilReward, , turnInName, turnInQty,
-        ] = row;
-        const catLabel = CATEGORY_LABELS[cat] || '理符';
-        const typeName = assignTypes[String(assignType)]?.name || '';
-        const roleLabel = typeName && typeName !== catLabel ? `${catLabel} · ${typeName}` : catLabel;
-        const placeName = issuedPlaceId ? (places[String(issuedPlaceId)] || '') : '';
-        const tags = [];
-        if (turnInName) tags.push(`${turnInName} ×${turnInQty || 1}`);
-        if (allowanceCost > 1) tags.push(`限额 ×${allowanceCost}`);
-        if (repeats > 0) tags.push(`连交 ×${repeats + 1}`);
-        if (expReward > 0) tags.push(`${expReward.toLocaleString('zh-CN')} EXP`);
-        if (gilReward > 0) tags.push(`${gilReward.toLocaleString('zh-CN')} Gil`);
+        const frag = document.createDocumentFragment();
+        if (paged.grouped) {
+          for (const grp of paged.pageGroups) {
+            const section = el('section', null, 'result-group');
+            section.dataset.groupKey = grp.key;
+            const heading = el('div', null, 'result-heading');
+            const h2 = el('h2', grp.title);
+            const metaText = grp.subtitle
+              ? ` · ${grp.subtitle} · ${grp.totalCount.toLocaleString('zh-CN')} 条`
+              : ` · ${grp.totalCount.toLocaleString('zh-CN')} 条`;
+            h2.append(el('small', metaText));
+            heading.append(h2);
 
-        frag.append(createQuestRow({
-          href: new URL(`${id}.html`, detailBase).href,
-          questName: name,
-          level,
-          questIcon: 'leve',
-          genreName: placeName,
-          roleLabel,
-          tags,
-        }, { assetRoot }));
+            const ul = el('ul', null, 'relation-rows leve-group-list');
+            for (const row of grp.rows) ul.append(buildLeveRow(row));
+            section.append(heading, ul);
+            frag.append(section);
+          }
+        } else {
+          const ul = el('ul', null, 'relation-rows leve-catalog-list');
+          for (const row of paged.slice) ul.append(buildLeveRow(row));
+          frag.append(ul);
+        }
+        resultsEl.replaceChildren(frag);
       }
-      listEl.replaceChildren(frag);
-      listEl.hidden = slice.length === 0;
-      emptyNotice.hidden = slice.length > 0;
 
-      buildTopPager(totalPages);
-      buildBottomPager(totalPages);
+      buildTopPager(paged.totalPages);
+      buildBottomPager(paged.totalPages);
       if (!skipUrl) syncUrl(!push);
     }
 
     window.addEventListener('popstate', () => {
-      state = readStateFromUrl();
-      rebuildTypeOptions();
+      state = readLeveState(location.search);
+      if (state.query || state.exp !== '' || state.place || state.large || state.repeat) {
+        filtersOpen = true;
+      }
+      rebuildJobTabs();
+      rebuildPlaceOptions();
       syncControlValues();
       render({ skipUrl: true });
     });

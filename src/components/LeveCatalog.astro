@@ -9,9 +9,10 @@ const rows = leveCatalogRows(leves.pageSize, 0);
 const indexUrl = leves.assetPath ? siteUrl(`${leves.assetPath}/index.json`) : '';
 const filtersUrl = leves.assetPath ? siteUrl(`${leves.assetPath}/filters.json`) : '';
 const bootTabs = ['全部', '制作', '采集', '战斗', '军队'];
+const bootJobGroups = [8, 3, 1, 3];
 const bootRows = Array.from({ length: 12 });
 ---
-<Site title="理符图鉴" section="leves" path="leves/index.html" description="浏览最终幻想 XIV 国服全部行会理符与军队理符，支持按大类、职业、资料片、发行据点、大规模理符与连交次数筛选检索。">
+<Site title="理符图鉴" section="leves" path="leves/index.html" description="浏览最终幻想 XIV 国服全部行会理符与军队理符，支持按大类、职业图标、资料片、发行据点、大规模理符、连交次数与经验/金币报酬排序检索。">
   {indexUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>}
   {filtersUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>}
   <div class="catalog-intro">
@@ -40,10 +41,23 @@ const bootRows = Array.from({ length: 12 });
             <span class="catalog-filter-toggle" aria-expanded="true"><span>收起筛选</span></span>
           </div>
         </div>
+        <div class="leve-job-bar leve-boot-job-bar">
+          <div class="leve-job-tabs">
+            <span class="leve-job-tab leve-job-tab-all is-active">全部</span>
+            {bootJobGroups.map((count, gi) => (
+              <>
+                {gi > 0 && <span class="leve-job-sep"></span>}
+                {Array.from({ length: count }).map(() => (
+                  <span class="leve-job-tab"><i class="leve-boot-icon"></i></span>
+                ))}
+              </>
+            ))}
+          </div>
+          <span class="leve-job-active">全部职业 / 联军</span>
+        </div>
         <div class="filter-box leve-filter-box">
           <div class="leve-filters leve-boot-filters">
             <span class="boot-field leve-filter-query"><span>名称 / 委托人 / 交纳物品 / ID</span><span class="boot-control">输入理符名、委托人、交纳物品或编号…</span></span>
-            <span class="boot-field"><span>职业 / 类别</span><span class="boot-control">全部类别</span></span>
             <span class="boot-field"><span>资料片</span><span class="boot-control">全部资料片</span></span>
             <span class="boot-field"><span>发行据点</span><span class="boot-control">全部据点</span></span>
             <span class="boot-switch">仅大规模理符</span>
@@ -52,18 +66,42 @@ const bootRows = Array.from({ length: 12 });
           </div>
         </div>
         <div class="results-toolbar leve-results-toolbar">
-          <span class="boot-sort">排序 <span class="boot-pill">等级升序（默认）</span></span>
+          <div class="leve-toolbar-controls">
+            <span class="leve-tool-group">
+              <span class="leve-tool-label">分组</span>
+              <span class="leve-seg-group">
+                <span class="boot-mode is-active">按资料片</span>
+                <span class="boot-mode">按发行据点</span>
+                <span class="boot-mode">不分组</span>
+              </span>
+            </span>
+            <span class="leve-tool-group">
+              <span class="leve-tool-label">排序</span>
+              <span class="leve-seg-group">
+                <span class="boot-mode is-active">等级 ↑</span>
+                <span class="boot-mode">经验</span>
+                <span class="boot-mode">金币</span>
+              </span>
+            </span>
+          </div>
         </div>
-        <ul class="relation-rows leve-catalog-list leve-boot-list">
-          {bootRows.map(() => (
-            <li class="relation-row quest-row-item">
-              <i class="leve-boot-bar" style="width:22px;height:22px;border-radius:4px"></i>
-              <i class="leve-boot-bar" style="width:38px"></i>
-              <i class="leve-boot-bar" style="width:220px;max-width:45%"></i>
-              <i class="leve-boot-bar" style="width:120px;margin-left:auto"></i>
-            </li>
-          ))}
-        </ul>
+        <div class="leve-results is-grouped">
+          <section class="result-group">
+            <div class="result-heading">
+              <h2>2.0 重生之境</h2>
+            </div>
+            <ul class="relation-rows leve-group-list leve-boot-list">
+              {bootRows.map(() => (
+                <li class="relation-row quest-row-item">
+                  <i class="leve-boot-bar" style="width:22px;height:22px;border-radius:4px"></i>
+                  <i class="leve-boot-bar" style="width:38px"></i>
+                  <i class="leve-boot-bar" style="width:220px;max-width:45%"></i>
+                  <i class="leve-boot-bar" style="width:120px;margin-left:auto"></i>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
       </div>
     )}
     <div id="leve-catalog">
