@@ -407,24 +407,20 @@
 .leve-accent-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border: 1px solid color-mix(in srgb, #b45309 35%, var(--line));
-  border-radius: 6px;
+  border-radius: 4px;
   background: light-dark(#fffbeb, rgba(180, 83, 9, .2));
   color: light-dark(#92400e, #fcd34d);
-  font-size: .76rem;
+  font-size: .74rem;
   font-weight: 600;
+  line-height: 1.35;
 }
-.leve-hq-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
-  border-radius: 6px;
+.relation-badge.leve-hq-badge {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
   background: var(--selected);
   color: var(--accent);
-  font-size: .76rem;
-  font-weight: 600;
+  font-weight: 550;
 }
 
 .leve-description {
@@ -449,26 +445,35 @@
 }
 
 .leve-section {
-  margin-top: 2.1rem;
-  padding-top: 1.4rem;
+  margin-top: 2.25rem;
+  padding-top: 1.5rem;
   border-top: 1px solid var(--line);
 }
 .leve-section > h2 {
   margin: 0 0 1rem;
-  font-size: 1.25rem;
+  font-size: 1.3rem;
   font-weight: 650;
   line-height: 1.35;
+  letter-spacing: -.01em;
+}
+.leve-section .relation-group-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 .35rem;
 }
 
-/* Issuer / Turn-in NPC cards */
+/* Issuer / Turn-in NPC & location cards — deterministic 3-row top-aligned stack */
 .leve-npc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 12px;
 }
 .leve-npc-card {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -477,39 +482,51 @@
 }
 .leve-npc-role {
   font-size: .75rem;
-  font-weight: 600;
+  font-weight: 550;
+  line-height: 1.35;
   color: var(--dim);
 }
-.leve-npc-main {
+.leve-npc-entity {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+  align-items: baseline;
+  gap: 2px 6px;
   min-width: 0;
+  max-width: 100%;
+  font-size: .95rem;
+  line-height: 1.45;
 }
 .leve-npc-link {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px;
   color: var(--ink);
   font-weight: 600;
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--dim) 45%, transparent);
+  text-underline-offset: 3px;
 }
 .leve-npc-link:hover {
   color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration-color: var(--ink);
 }
-.leve-npc-link small {
+.leve-npc-title {
   color: var(--dim);
   font-weight: 400;
   font-size: .82rem;
+  line-height: 1.45;
 }
 .leve-spot-name {
   font-weight: 600;
   color: var(--ink);
+}
+.leve-npc-coord {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.leve-npc-coord .map-coord-btn {
+  margin-left: -4px;
+  max-width: calc(100% + 4px);
+  font-size: .82rem;
 }
 
 .leve-aux-notes {
@@ -538,33 +555,17 @@
   font-weight: 500;
 }
 
-/* Turn-in / Objective / Reward blocks */
-.leve-turnin-box,
-.leve-objective-box,
-.leve-reward-summary,
-.leve-pool-box {
-  margin-top: 16px;
-}
-.leve-turnin-box:first-of-type,
-.leve-objective-box:first-of-type {
-  margin-top: 0;
-}
+/* Turn-in / Objective / Reward blocks (aligned with .relation-group & .relation-rows in site.css) */
 .leve-subhead {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px 12px;
-  margin-bottom: 10px;
+  gap: 6px 12px;
+  margin-bottom: .7rem;
 }
-.leve-subhead h3,
-.leve-reward-summary h3 {
-  margin: 0;
-  font-size: .96rem;
-  font-weight: 650;
-}
-.leve-reward-summary h3 {
-  margin-bottom: 10px;
+.leve-subhead .relation-group-title {
+  margin-bottom: 0;
 }
 .leve-subhead-tags {
   display: inline-flex;
@@ -573,27 +574,13 @@
   gap: 6px;
 }
 
-.leve-turnin-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.leve-turnin-row {
-  display: flex;
-  flex-wrap: wrap;
+.relation-main.leve-item-main {
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 10px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
 }
-.leve-turnin-total {
-  font-size: .84rem;
-  font-variant-numeric: tabular-nums;
+.leve-turnin-list .shop-atom,
+.leve-reward-pool .shop-atom {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .leve-objective-box {
@@ -635,23 +622,26 @@
 }
 
 /* Rewards table */
+.leve-reward-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
 .leve-reward-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: .88rem;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
+  font-size: .87rem;
   background: var(--paper);
 }
 .leve-reward-table th,
 .leve-reward-table td {
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--line);
+  padding: 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 68%, transparent);
   text-align: left;
 }
 .leve-reward-table thead th {
   background: var(--rail);
+  border-bottom-color: var(--line);
   color: var(--dim);
   font-size: .78rem;
   font-weight: 600;
@@ -695,38 +685,18 @@
   font-weight: 550;
 }
 
-/* Reward item pool */
+/* Reward item pool (reuses .relation-rows.relation-grid-2 + .recipe-use-row.relation-row-linkable) */
 .leve-prob-total {
   font-size: .8rem;
   font-variant-numeric: tabular-nums;
 }
-.leve-reward-pool {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 8px;
+.recipe-use-meta.leve-reward-meta {
+  gap: 6px;
 }
-.leve-reward-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
-  min-width: 0;
-}
-.leve-prob-badge {
+.relation-badge.leve-prob-badge {
   flex: none;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--rail);
-  color: var(--dim);
-  font-size: .76rem;
-  font-weight: 600;
+  min-width: 3.4rem;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .leve-pool-note {
@@ -829,8 +799,7 @@
   .leve-plate {
     max-width: 188px;
   }
-  .leve-npc-grid,
-  .leve-reward-pool {
+  .leve-npc-grid {
     grid-template-columns: 1fr;
   }
   .leve-reward-table th,

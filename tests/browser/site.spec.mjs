@@ -2639,6 +2639,91 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
   await expect(page.locator('.leve-reward-table')).toContainText('10,000');
   await expect(page.locator('.leve-reward-pool .leve-reward-item')).not.toHaveCount(0);
 
+  // 3b. Unified UI audit on /leves/1635.html (格里格 vs 阿尔德伊恩) & /leves/1694.html (玛利哈利 vs 坡纳梅):
+  //     3-row NPC card vertical alignment <= 1px, unified .relation-rows frame & stretched-link rows, middle-dot count headings.
+  const verifyLeveDetailLayout = async (label) => {
+    const metrics = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.leve-npc-card')];
+      const [a, b] = cards.map(c => ({
+        card: c.getBoundingClientRect(),
+        role: c.querySelector('.leve-npc-role').getBoundingClientRect(),
+        entity: c.querySelector('.leve-npc-entity').getBoundingClientRect(),
+        link: c.querySelector('.leve-npc-link').getBoundingClientRect(),
+        coord: c.querySelector('.leve-npc-coord .map-coord-btn').getBoundingClientRect(),
+      }));
+      const pool = document.querySelector('.leve-reward-pool');
+      const poolStyle = getComputedStyle(pool);
+      const poolItems = [...pool.querySelectorAll('.leve-reward-item')];
+      const turninList = document.querySelector('.leve-turnin-list');
+      const turninRow = document.querySelector('.leve-turnin-row');
+      return {
+        cardTopDiff: Math.abs(a.card.top - b.card.top),
+        cardHeightDiff: Math.abs(a.card.height - b.card.height),
+        roleTopDiff: Math.abs(a.role.top - b.role.top),
+        entityTopDiff: Math.abs(a.entity.top - b.entity.top),
+        linkTopDiff: Math.abs(a.link.top - b.link.top),
+        linkBottomDiff: Math.abs(a.link.bottom - b.link.bottom),
+        coordTopDiff: Math.abs(a.coord.top - b.coord.top),
+        coordBottomDiff: Math.abs(a.coord.bottom - b.coord.bottom),
+        coordMaxHeight: Math.max(a.coord.height, b.coord.height),
+        poolTitle: document.querySelector('.leve-pool-box .relation-group-title')?.textContent?.replace(/\s+/g, ' ').trim(),
+        poolUsesRelationRows: pool.classList.contains('relation-rows') && pool.classList.contains('relation-grid-2'),
+        poolCols: poolStyle.gridTemplateColumns.split(' ').length,
+        poolItemCount: poolItems.length,
+        poolAllLinkableFlat: poolItems.every(el =>
+          el.classList.contains('relation-row-linkable')
+          && getComputedStyle(el).borderRadius === '0px'
+          && Boolean(el.querySelector('a.relation-row-link')),
+        ),
+        turninUnified: Boolean(
+          turninList?.classList.contains('relation-rows')
+          && turninRow?.classList.contains('relation-row')
+          && turninRow?.classList.contains('relation-row-linkable')
+          && turninRow?.querySelector('a.relation-row-link')
+          && turninRow?.querySelector('.relation-meta .relation-qty'),
+        ),
+      };
+    });
+    expect(metrics.cardTopDiff, `${label} NPC cards top`).toBeLessThanOrEqual(1);
+    expect(metrics.cardHeightDiff, `${label} NPC cards height`).toBeLessThanOrEqual(1);
+    expect(metrics.roleTopDiff, `${label} role row top`).toBeLessThanOrEqual(1);
+    expect(metrics.entityTopDiff, `${label} entity row top`).toBeLessThanOrEqual(1);
+    expect(metrics.linkTopDiff, `${label} NPC link top`).toBeLessThanOrEqual(1);
+    expect(metrics.linkBottomDiff, `${label} NPC link bottom`).toBeLessThanOrEqual(1);
+    expect(metrics.coordTopDiff, `${label} coord row top`).toBeLessThanOrEqual(1);
+    expect(metrics.coordBottomDiff, `${label} coord row bottom`).toBeLessThanOrEqual(1);
+    expect(metrics.coordMaxHeight, `${label} coord single-line height`).toBeLessThanOrEqual(28);
+    expect(metrics.poolTitle, `${label} middle-dot pool title`).toMatch(/^完整奖励池 · \d+ 项$/);
+    expect(metrics.poolUsesRelationRows, `${label} unified reward pool frame`).toBe(true);
+    expect(metrics.poolCols, `${label} 2-col desktop reward pool`).toBe(2);
+    expect(metrics.poolItemCount, `${label} reward pool items`).toBeGreaterThanOrEqual(2);
+    expect(metrics.poolAllLinkableFlat, `${label} flat stretched-link reward rows`).toBe(true);
+    expect(metrics.turninUnified, `${label} unified stretched-link turn-in row`).toBe(true);
+  };
+
+  await verifyLeveDetailLayout('leves/1635.html');
+
+  // Clicking the right edge (meta area) of the turn-in row triggers the stretched link to the item page
+  const turninRow = page.locator('.leve-turnin-row').first();
+  await turninRow.scrollIntoViewIfNeeded();
+  const turninBox = await turninRow.boundingBox();
+  await turninRow.click({ position: { x: Math.round(turninBox.width) - 16, y: Math.round(turninBox.height / 2) } });
+  await expect(page).toHaveURL(/\/items\/36115\.html$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/leves\/1635\.html$/);
+
+  // Verify Tuliyollal leve #1694 (玛利哈利 《图莱尤拉理符发行人》 vs 坡纳梅) alignment & stretched-link reward row
+  await page.goto('leves/1694.html');
+  await expect(page.locator('.leve-npc-card').nth(0)).toContainText('玛利哈利');
+  await expect(page.locator('.leve-npc-card').nth(1)).toContainText('坡纳梅');
+  await verifyLeveDetailLayout('leves/1694.html');
+  const rewardRow = page.locator('.leve-reward-pool .leve-reward-item').first();
+  await rewardRow.scrollIntoViewIfNeeded();
+  const rewardBox = await rewardRow.boundingBox();
+  await rewardRow.click({ position: { x: Math.round(rewardBox.width) - 16, y: Math.round(rewardBox.height / 2) } });
+  await expect(page).toHaveURL(/\/items\/\d+\.html$/);
+  await page.goto('leves/1635.html');
+
   // Open map dialog on issuer NPC button -> both issuer & turn-in pins exist on the same map
   await page.locator('.leve-npc-card [data-map-trigger]').first().click();
   await expect(page.locator('.map-dialog[open]')).toBeVisible();
@@ -2681,6 +2766,7 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
     'leves/index.html',
     'leves/index.html?tab=craft&type=11&group=hub&sort=gil-desc',
     'leves/1635.html',
+    'leves/1694.html',
     'leves/911.html',
     'leves/794.html',
     'npcs/1037263.html',

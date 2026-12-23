@@ -1105,7 +1105,7 @@ db-recipe-tabs {display:block}
 .model-files h3 {margin:.75rem 0 .25rem;font-size:.9rem}
 .model-files ul {margin:0;padding-inline-start:1.4rem}
 .model-files code {font-size:.85rem;overflow-wrap:anywhere}
-main>section:not(#item-detail):not(#emote-detail) {margin-top:2.25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
+main>section:not(#item-detail):not(#emote-detail):not(#leve-detail) {margin-top:2.25rem;padding-top:1.5rem;border-top:1px solid var(--line)}
 .item-unlocked-emotes {margin-top:1.75rem}
 .item-unlocked-emotes h2 {margin-bottom:.75rem}
 .item-emote-list {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,15rem),1fr));gap:8px;margin:0;padding:0;list-style:none}

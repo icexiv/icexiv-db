@@ -171,12 +171,12 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
           {leve.issuerNpc && (
             <div class="leve-npc-card">
               <div class="leve-npc-role">{leve.sameNpc ? '接取与报告 NPC' : '接取 NPC（理符发行官）'}</div>
-              <div class="leve-npc-main">
-                <a class="leve-npc-link" href={detailUrl('npcs', leve.issuerNpc.id)}>
-                  <span>{leve.issuerNpc.name}</span>
-                  {leve.issuerNpc.title && <small>《{leve.issuerNpc.title}》</small>}
-                </a>
-                {leve.issuerNpc.mapId > 0 && leve.issuerNpc.x !== null && leve.issuerNpc.y !== null && (
+              <div class="leve-npc-entity">
+                <a class="leve-npc-link" href={detailUrl('npcs', leve.issuerNpc.id)}>{leve.issuerNpc.name}</a>
+                {leve.issuerNpc.title && <span class="leve-npc-title">《{leve.issuerNpc.title}》</span>}
+              </div>
+              {leve.issuerNpc.mapId > 0 && leve.issuerNpc.x !== null && leve.issuerNpc.y !== null && (
+                <div class="leve-npc-coord">
                   <MapCoordButton
                     mapId={leve.issuerNpc.mapId}
                     x={leve.issuerNpc.x}
@@ -188,20 +188,20 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
                     pins={pinsByMap.get(leve.issuerNpc.mapId)}
                     activeIndex={pinIndexFor(leve.issuerNpc.mapId, issuerPinLabel)}
                   />
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
           {!leve.sameNpc && leve.turninNpc && (
             <div class="leve-npc-card">
               <div class="leve-npc-role">交纳 NPC</div>
-              <div class="leve-npc-main">
-                <a class="leve-npc-link" href={detailUrl('npcs', leve.turninNpc.id)}>
-                  <span>{leve.turninNpc.name}</span>
-                  {leve.turninNpc.title && <small>《{leve.turninNpc.title}》</small>}
-                </a>
-                {leve.turninNpc.mapId > 0 && leve.turninNpc.x !== null && leve.turninNpc.y !== null && (
+              <div class="leve-npc-entity">
+                <a class="leve-npc-link" href={detailUrl('npcs', leve.turninNpc.id)}>{leve.turninNpc.name}</a>
+                {leve.turninNpc.title && <span class="leve-npc-title">《{leve.turninNpc.title}》</span>}
+              </div>
+              {leve.turninNpc.mapId > 0 && leve.turninNpc.x !== null && leve.turninNpc.y !== null && (
+                <div class="leve-npc-coord">
                   <MapCoordButton
                     mapId={leve.turninNpc.mapId}
                     x={leve.turninNpc.x}
@@ -213,20 +213,20 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
                     pins={pinsByMap.get(leve.turninNpc.mapId)}
                     activeIndex={pinIndexFor(leve.turninNpc.mapId, turninPinLabel)}
                   />
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
           {leve.fishingSpot && (
             <div class="leve-npc-card">
               <div class="leve-npc-role">{leve.fishingSpot.kind === 'spear' ? '目标刺鱼点' : '目标钓场'}</div>
-              <div class="leve-npc-main">
-                <span class="leve-spot-name">
-                  {leve.fishingSpot.name}
-                  {leve.fishingSpot.level > 0 && <small class="muted"> · Lv.{leve.fishingSpot.level}</small>}
-                </span>
-                {leve.fishingSpot.mapId > 0 && leve.fishingSpot.x !== null && leve.fishingSpot.y !== null && (
+              <div class="leve-npc-entity">
+                <span class="leve-spot-name">{leve.fishingSpot.name}</span>
+                {leve.fishingSpot.level > 0 && <span class="leve-npc-title">Lv.{leve.fishingSpot.level}</span>}
+              </div>
+              {leve.fishingSpot.mapId > 0 && leve.fishingSpot.x !== null && leve.fishingSpot.y !== null && (
+                <div class="leve-npc-coord">
                   <MapCoordButton
                     mapId={leve.fishingSpot.mapId}
                     x={leve.fishingSpot.x}
@@ -237,16 +237,18 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
                     pins={pinsByMap.get(leve.fishingSpot.mapId)}
                     activeIndex={pinIndexFor(leve.fishingSpot.mapId, fishPinLabel)}
                   />
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
           {!leve.fishingSpot && leve.startCoord && (
             <div class="leve-npc-card">
               <div class="leve-npc-role">野外执行坐标</div>
-              <div class="leve-npc-main">
+              <div class="leve-npc-entity">
                 <span class="leve-spot-name">{leve.placeName || leve.startCoord.place}</span>
+              </div>
+              <div class="leve-npc-coord">
                 <MapCoordButton
                   mapId={leve.startCoord.mapId}
                   x={leve.startCoord.x}
@@ -292,24 +294,28 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
         <h2 id="委托内容与奖励" class="anchored-heading">委托内容与奖励<SectionAnchor id="委托内容与奖励" label="委托内容与奖励"/></h2>
 
         {leve.subKind === 'craft' && leve.turnIns.length > 0 && (
-          <div class="leve-turnin-box">
-            <div class="leve-subhead">
-              <h3>交纳物品</h3>
-              <div class="leve-subhead-tags">
-                {leve.canHq && <span class="leve-hq-badge">支持 HQ 交纳（EXP ×2 / 金币 ×2）</span>}
-                {!leve.canHq && leve.category === 'gathering' && <span class="relation-tag">捕鱼交纳（无 HQ 加成）</span>}
-                {leve.repeats > 0 && <span class="relation-badge">最多连交 {leve.totalDeliveries} 次</span>}
-              </div>
-            </div>
-            <ul class="leve-turnin-list">
+          <div class="relation-group leve-turnin-box">
+            <h3 class="relation-group-title">
+              <span>交纳物品</span>
+              {leve.turnIns.length > 1 && <>{' '}<span class="craft-count">· {leve.turnIns.length} 项</span></>}
+            </h3>
+            <ul class="relation-rows leve-turnin-list">
               {leve.turnIns.map(ti => (
-                <li class="leve-turnin-row">
-                  <ItemInline item={ti.item} qtyLabel={`×${ti.qty}`} large/>
-                  {leve.repeats > 0 && (
-                    <span class="muted leve-turnin-total">
-                      满交 {leve.totalDeliveries} 次共需 ×{ti.qty * leve.totalDeliveries}
-                    </span>
-                  )}
+                <li class="relation-row relation-row-linkable leve-turnin-row">
+                  <div class="relation-main leve-item-main">
+                    <ItemInline item={ti.item} iconSize={24} large linkClass="relation-row-link"/>
+                    {ti.item.kind && <span class="relation-sub">{ti.item.kind}</span>}
+                  </div>
+                  <div class="relation-meta">
+                    <span class="relation-qty">×{ti.qty}</span>
+                    {leve.canHq && <span class="relation-badge leve-hq-badge">支持 HQ 交纳（EXP ×2 / 金币 ×2）</span>}
+                    {!leve.canHq && leve.category === 'gathering' && <span class="relation-tag">捕鱼交纳（无 HQ 加成）</span>}
+                    {leve.repeats > 0 && (
+                      <span class="relation-tag">
+                        可连交 {leve.totalDeliveries} 次（满交 ×{ti.qty * leve.totalDeliveries}）
+                      </span>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -317,54 +323,55 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
         )}
 
         {leve.subKind !== 'craft' && (
-          <div class="leve-objective-box">
+          <div class="relation-group">
             <div class="leve-subhead">
-              <h3>执行规则与目标</h3>
+              <h3 class="relation-group-title">执行规则与目标</h3>
               <div class="leve-subhead-tags">
                 {leve.ruleName && <span class="relation-badge">{leve.ruleName}</span>}
                 {leve.grandCompanyName && <span class="relation-badge">{leve.grandCompanyName}</span>}
                 {leve.useSecondaryTool && <span class="leve-accent-badge">需使用副手工具</span>}
               </div>
             </div>
-
-            {leve.objectives.length > 0 && (
-              <div class="leve-objective-lines">
-                {leve.objectives.map(obj => <p>{obj}</p>)}
-              </div>
-            )}
-
-            {leve.helps.length > 0 && (
-              <div class="leve-help-lines">
-                {leve.helps.map(h => <p>{h}</p>)}
-              </div>
-            )}
-
-            {leve.targets.length > 0 && (
-              <div class="leve-chip-group">
-                <span class="leve-chip-label">目标怪物</span>
-                <div class="leve-chips">
-                  {leve.targets.map(name => <span class="relation-tag">{name}</span>)}
+            <div class="leve-objective-box">
+              {leve.objectives.length > 0 && (
+                <div class="leve-objective-lines">
+                  {leve.objectives.map(obj => <p>{obj}</p>)}
                 </div>
-              </div>
-            )}
+              )}
 
-            {leve.eventItems.length > 0 && (
-              <div class="leve-chip-group">
-                <span class="leve-chip-label">{leve.subKind === 'gathering' ? '目标采集物' : '任务道具'}</span>
-                <div class="leve-chips">
-                  {leve.eventItems.map(ev => (
-                    <span class="relation-tag">{ev.qty ? `${ev.name} ×${ev.qty}` : ev.name}</span>
-                  ))}
+              {leve.helps.length > 0 && (
+                <div class="leve-help-lines">
+                  {leve.helps.map(h => <p>{h}</p>)}
                 </div>
-              </div>
-            )}
+              )}
+
+              {leve.targets.length > 0 && (
+                <div class="leve-chip-group">
+                  <span class="leve-chip-label">目标怪物</span>
+                  <div class="leve-chips">
+                    {leve.targets.map(name => <span class="relation-tag">{name}</span>)}
+                  </div>
+                </div>
+              )}
+
+              {leve.eventItems.length > 0 && (
+                <div class="leve-chip-group">
+                  <span class="leve-chip-label">{leve.subKind === 'gathering' ? '目标采集物' : '任务道具'}</span>
+                  <div class="leve-chips">
+                    {leve.eventItems.map(ev => (
+                      <span class="relation-tag">{ev.qty ? `${ev.name} ×${ev.qty}` : ev.name}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-        <div class="leve-reward-summary">
-          <h3>基础报酬</h3>
+        <div class="relation-group leve-reward-summary">
+          <h3 class="relation-group-title">基础报酬</h3>
           {leve.subKind === 'craft' ? (
-            <div class="table-scroll">
+            <div class="table-scroll leve-reward-table-wrap">
               <table class="leve-reward-table">
                 <thead>
                   <tr>
@@ -426,20 +433,30 @@ const startPinLabel = leve?.startCoord ? `目标地点：${leve.placeName || lev
           )}
         </div>
 
-        <div class="leve-pool-box">
+        <div class="relation-group leve-pool-box">
           <div class="leve-subhead">
-            <h3>完整奖励池{leve.rewardItems.length > 0 ? `（${leve.rewardItems.length} 项）` : ''}</h3>
+            <h3 class="relation-group-title">
+              <span>完整奖励池</span>
+              {leve.rewardItems.length > 0 && <>{' '}<span class="craft-count">· {leve.rewardItems.length} 项</span></>}
+            </h3>
             {leve.rewardProbSum > 0 && (
               <span class="muted leve-prob-total">道具概率合计 {leve.rewardProbSum}%</span>
             )}
           </div>
           {leve.rewardItems.length > 0 ? (
             <>
-              <ul class="leve-reward-pool">
+              <ul class:list={['relation-rows', leve.rewardItems.length > 1 && 'relation-grid-2', 'leve-reward-pool']}>
                 {leve.rewardItems.map(r => (
-                  <li class="leve-reward-item">
-                    <ItemInline item={r.item} hq={r.hq} qtyLabel={`×${r.qty}`}/>
-                    {r.probLabel && <span class="leve-prob-badge">{r.probLabel}</span>}
+                  <li class="recipe-use-row relation-row-linkable leve-reward-item">
+                    <div class="recipe-use-main">
+                      <ItemInline item={r.item} iconSize={24} linkClass="relation-row-link"/>
+                      {r.item.kind && <span class="relation-sub">{r.item.kind}</span>}
+                    </div>
+                    <div class="recipe-use-meta leve-reward-meta">
+                      <span class="relation-qty">×{r.qty}</span>
+                      {r.hq && <span class="relation-tag">HQ</span>}
+                      {r.probLabel && <span class="relation-badge leve-prob-badge">{r.probLabel}</span>}
+                    </div>
                   </li>
                 ))}
               </ul>
