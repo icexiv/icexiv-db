@@ -58,7 +58,7 @@ CREATE INDEX idx_npc_locations_place ON npc_locations(place_id, npc_id);
 | `balloon` | `TEXT` | 否 | `Balloon.Dialogue` | 路过时头顶常驻气泡台词 |
 | `triple_triad_json` | `TEXT` | 是 | `TripleTriad` + `Card` / `Rule` | 九宫幻卡对战配置（支持直挂与经 `TopicSelect` / `PreHandler` / `CustomTalk` 间接挂载）：`id`、`fee`、`rules`、`usesRegionalRules`、`startTime`/`endTime`、`quests`、`fixedCards`、`variableCards`、`rewards`（物品 ID，并同步投影到 [`item_relations`](item_relations.md) `kind = 'triple_triad', role = 'npc_duel'`） |
 | `satisfaction_json` | `TEXT` | 是 | `SatisfactionNpc.csv` | 老主顾配置：`id`、`level`、`deliveriesPerWeek`、`questRequired` |
-| `flags` | `INTEGER` | 否 | 派生位掩码 | `1` 有坐标、`2` 有商店、`4` 关联任务、`8` 九宫幻卡、`16` 老主顾、`32` 人形骨架 |
+| `flags` | `INTEGER` | 否 | 派生位掩码 | `1` 有坐标、`2` 有商店、`4` 关联任务、`8` 九宫幻卡、`16` 老主顾、`32` 人形骨架、`64` 关联理符（发行官或交纳 NPC） |
 
 ### `npc_locations`
 

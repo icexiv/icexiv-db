@@ -49,6 +49,19 @@ export interface NpcQuestRef {
   category: string;
 }
 
+export interface NpcLeveRef {
+  id: string;
+  name: string;
+  level: number;
+  category: string;
+  categoryLabel: string;
+  typeName: string;
+  allowanceCost: number;
+  repeats: number;
+  isIssuer: boolean;
+  isTurnin: boolean;
+}
+
 export interface NpcPreviewEquip {
   slot: number;
   label: string;
@@ -141,6 +154,8 @@ export interface NpcDetail {
   shops: NpcShopGroup[];
   issuedQuests: NpcQuestRef[];
   targetQuests: NpcQuestRef[];
+  issuedLeves: NpcLeveRef[];
+  turninLeves: NpcLeveRef[];
   tripleTriad: NpcTripleTriad | null;
   satisfaction: NpcSatisfaction | null;
   equipment: NpcEquipSlot[];
@@ -222,11 +237,17 @@ export function createNpcRegistry(opts: {
   db: SqliteDatabase;
   hasNpcs: boolean;
   hasShops: boolean;
+  hasLeves?: boolean;
   sectionShort: Record<string, string>;
   lookup: <T>(kind: string, id: string | number) => T | undefined;
   toItemRef: (id: number, name: string | null, icon: number | null, category: number | null, version?: string | null) => ItemRef;
 }) {
-  const { db, hasNpcs, hasShops, sectionShort, lookup, toItemRef } = opts;
+  const { db, hasNpcs, hasShops, hasLeves = false, sectionShort, lookup, toItemRef } = opts;
+
+  const leveCols = hasLeves
+    ? new Set(db.prepare('PRAGMA table_info(leves)').all<{ name: string }>().map(col => col.name))
+    : new Set<string>();
+  const hasV9Leves = hasLeves && leveCols.has('issuer_npc_id') && leveCols.has('turnin_npc_id');
 
   const questCols = new Set(
     db.prepare('PRAGMA table_info(quests)').all<{ name: string }>().map(col => col.name),
@@ -273,6 +294,22 @@ export function createNpcRegistry(opts: {
         `),
         questRefById: db.prepare(`SELECT id, name, ${questEventExpr}, ${questRepExpr} FROM quests WHERE id = ?`),
         itemRefById: db.prepare('SELECT id, name, icon, category, patch FROM items WHERE id = ?'),
+        ...(hasV9Leves
+          ? {
+              issuedLeves: db.prepare(`
+                SELECT id, name, level, category, type_name, allowance_cost, repeats, issuer_npc_id, turnin_npc_id
+                FROM leves
+                WHERE issuer_npc_id = ?
+                ORDER BY level, id
+              `),
+              turninLeves: db.prepare(`
+                SELECT id, name, level, category, type_name, allowance_cost, repeats, issuer_npc_id, turnin_npc_id
+                FROM leves
+                WHERE turnin_npc_id = ? AND issuer_npc_id != ?
+                ORDER BY level, id
+              `),
+            }
+          : {}),
         ...(hasShops
           ? {
               shopsByNpc: db.prepare(`
@@ -369,6 +406,7 @@ export function createNpcRegistry(opts: {
       if (r.flags & 4) tags.push('任务');
       if (r.flags & 8) tags.push('幻卡');
       if (r.flags & 16) tags.push('老主顾');
+      if (r.flags & 64) tags.push('理符');
       const place = r.place_id ? (lookup<string>('places', r.place_id) ?? '') : '';
       return [
         String(r.id),
@@ -548,6 +586,45 @@ export function createNpcRegistry(opts: {
     const targetQuests = stmts.targetQuests
       .all<{ id: number; name: string; level: number; section: string; genre: number; category: number; event_icon: number; repeatable: number }>(id, id)
       .map(mapQuest);
+
+    // Leves (v9 issuer / turn-in links)
+    const leveCatLabel: Record<string, string> = {
+      craft: '制作',
+      gathering: '采集',
+      battle: '战斗',
+      company: '军队',
+    };
+    const mapLeve = (r: {
+      id: number; name: string; level: number; category: string; type_name: string;
+      allowance_cost: number; repeats: number; issuer_npc_id: number; turnin_npc_id: number;
+    }): NpcLeveRef => ({
+      id: String(r.id),
+      name: r.name,
+      level: Number(r.level),
+      category: r.category || '',
+      categoryLabel: leveCatLabel[r.category] ?? '理符',
+      typeName: r.type_name || '',
+      allowanceCost: Number(r.allowance_cost || 1),
+      repeats: Number(r.repeats || 0),
+      isIssuer: Number(r.issuer_npc_id) === id,
+      isTurnin: Number(r.turnin_npc_id) === id,
+    });
+    const issuedLeves: NpcLeveRef[] = stmts.issuedLeves
+      ? stmts.issuedLeves
+          .all<{
+            id: number; name: string; level: number; category: string; type_name: string;
+            allowance_cost: number; repeats: number; issuer_npc_id: number; turnin_npc_id: number;
+          }>(id)
+          .map(mapLeve)
+      : [];
+    const turninLeves: NpcLeveRef[] = stmts.turninLeves
+      ? stmts.turninLeves
+          .all<{
+            id: number; name: string; level: number; category: string; type_name: string;
+            allowance_cost: number; repeats: number; issuer_npc_id: number; turnin_npc_id: number;
+          }>(id, id)
+          .map(mapLeve)
+      : [];
 
     // Triple Triad
     let tripleTriad: NpcTripleTriad | null = null;
@@ -747,6 +824,8 @@ export function createNpcRegistry(opts: {
       shops,
       issuedQuests,
       targetQuests,
+      issuedLeves,
+      turninLeves,
       tripleTriad,
       satisfaction,
       equipment,

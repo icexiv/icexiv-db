@@ -195,3 +195,34 @@ def prepared_emotes(*, root=ROOT, data_dir=None):
         }
     finally:
         conn.close()
+
+
+def prepared_leves(*, root=ROOT, data_dir=None):
+    receipt_path = root / "content/.data/prepared.json"
+    if not receipt_path.is_file():
+        return None
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    db_dir = _resolve_data_dir(root, data_dir)
+    _, db_path, _ = open_database(db_dir)
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        has_leves = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leves'").fetchone()
+        )
+        if not has_leves:
+            return None
+        leve_ids = [
+            row[0]
+            for row in conn.execute("SELECT id FROM leves ORDER BY level, id").fetchall()
+        ]
+        if not leve_ids:
+            return None
+        return {
+            "count": len(leve_ids),
+            "pageSize": 50,
+            "pageCount": max(1, (len(leve_ids) + 50 - 1) // 50),
+            "assetPath": receipt.get("leveAssetPath", ""),
+            "items": leve_ids,
+        }
+    finally:
+        conn.close()

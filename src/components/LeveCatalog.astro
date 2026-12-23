@@ -1,0 +1,101 @@
+---
+import Site from '../layouts/Site.astro';
+import QuestRow from './QuestRow.astro';
+import { leveCatalogRows, leves } from '../lib/data';
+import { catalogUrl, detailUrl, siteRoot, siteUrl } from '../lib/urls';
+import '../styles/leves.css';
+
+const rows = leveCatalogRows(leves.pageSize, 0);
+const indexUrl = leves.assetPath ? siteUrl(`${leves.assetPath}/index.json`) : '';
+const filtersUrl = leves.assetPath ? siteUrl(`${leves.assetPath}/filters.json`) : '';
+const bootTabs = ['全部', '制作', '采集', '战斗', '军队'];
+const bootRows = Array.from({ length: 12 });
+---
+<Site title="理符图鉴" section="leves" path="leves/index.html" description="浏览最终幻想 XIV 国服全部行会理符与军队理符，支持按大类、职业、资料片、发行据点、大规模理符与连交次数筛选检索。">
+  {indexUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={indexUrl}/>}
+  {filtersUrl && <link slot="head" rel="preload" as="fetch" crossorigin href={filtersUrl}/>}
+  <div class="catalog-intro">
+    <div>
+      <h1>理符图鉴</h1>
+      <p class="source-note">国服行会理符与军队理符目录 · {leves.count.toLocaleString('zh-CN')} 条收录（含发行官/交纳 NPC 坐标、塔罗牌插画、完整奖励池与交纳收益）</p>
+    </div>
+  </div>
+  <main id="leve-catalog-page"
+    data-asset-root={siteRoot}
+    data-index-url={indexUrl}
+    data-filters-url={filtersUrl}
+    data-detail-base={siteUrl('leves/')}
+    data-catalog-url={catalogUrl('leves')}
+    data-page-size={leves.pageSize}>
+    {indexUrl && (
+      <div class="catalog-boot-chrome" aria-hidden="true">
+        <div class="catalog-tabs-bar">
+          <div class="view-tabs">
+            {bootTabs.map((label, i) => (
+              <span class={i === 0 ? 'boot-tab is-active' : 'boot-tab'}>{label}</span>
+            ))}
+          </div>
+          <div class="catalog-tabs-actions">
+            <span class="boot-count">共 <strong>{leves.count.toLocaleString('zh-CN')}</strong> 条</span>
+            <span class="catalog-filter-toggle" aria-expanded="true"><span>收起筛选</span></span>
+          </div>
+        </div>
+        <div class="filter-box leve-filter-box">
+          <div class="leve-filters leve-boot-filters">
+            <span class="boot-field leve-filter-query"><span>名称 / 委托人 / 交纳物品 / ID</span><span class="boot-control">输入理符名、委托人、交纳物品或编号…</span></span>
+            <span class="boot-field"><span>职业 / 类别</span><span class="boot-control">全部类别</span></span>
+            <span class="boot-field"><span>资料片</span><span class="boot-control">全部资料片</span></span>
+            <span class="boot-field"><span>发行据点</span><span class="boot-control">全部据点</span></span>
+            <span class="boot-switch">仅大规模理符</span>
+            <span class="boot-switch">仅可连交</span>
+            <span class="leve-reset-btn is-hidden" aria-hidden="true">重置筛选</span>
+          </div>
+        </div>
+        <div class="results-toolbar leve-results-toolbar">
+          <span class="boot-sort">排序 <span class="boot-pill">等级升序（默认）</span></span>
+        </div>
+        <ul class="relation-rows leve-catalog-list leve-boot-list">
+          {bootRows.map(() => (
+            <li class="relation-row quest-row-item">
+              <i class="leve-boot-bar" style="width:22px;height:22px;border-radius:4px"></i>
+              <i class="leve-boot-bar" style="width:38px"></i>
+              <i class="leve-boot-bar" style="width:220px;max-width:45%"></i>
+              <i class="leve-boot-bar" style="width:120px;margin-left:auto"></i>
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    <div id="leve-catalog">
+      <p id="leve-catalog-status" class="muted" style="padding:12px clamp(16px,2vw,24px) 0">共 {leves.count.toLocaleString('zh-CN')} 条理符</p>
+      <ul class="relation-rows leve-catalog-list">
+        {rows.map(row => {
+          const roleLabel = row.typeName && row.typeName !== row.categoryLabel
+            ? `${row.categoryLabel} · ${row.typeName}`
+            : row.categoryLabel;
+          const tags: string[] = [];
+          if (row.turnInName) tags.push(`${row.turnInName} ×${row.turnInQty || 1}`);
+          if (row.allowanceCost > 1) tags.push(`限额 ×${row.allowanceCost}`);
+          if (row.repeats > 0) tags.push(`连交 ×${row.repeats + 1}`);
+          if (row.expReward > 0) tags.push(`${row.expReward.toLocaleString('zh-CN')} EXP`);
+          if (row.gilReward > 0) tags.push(`${row.gilReward.toLocaleString('zh-CN')} Gil`);
+          return (
+            <QuestRow
+              href={detailUrl('leves', row.id)}
+              questName={row.name}
+              level={row.level}
+              questIcon="leve"
+              genreName={row.issuedPlaceName}
+              roleLabel={roleLabel}
+              tags={tags}
+            />
+          );
+        })}
+      </ul>
+    </div>
+  </main>
+  <script>
+    import '../client/leve-catalog.js';
+    import '../client/catalog-return.js';
+  </script>
+</Site>

@@ -54,6 +54,8 @@ CREATE TABLE lookups (
 | `quest_reward_others` | `QuestRewardOther.csv` | `{"name": "风脉泉", "icon": 60033}` | 任务特殊解锁奖励名称与图标（已过滤占位词条） |
 | `emotes` | `Emote.csv` | `"惊讶"` | 被任务奖励引用的情感动作名称 |
 | `emote_categories` | `EmoteCategory.csv` | `"通常"` | 情感动作分类名称（`1` 通常、`2` 特别、`3` 表情） |
+| `leve_assignment_types` | `LeveAssignmentType.csv` | `{"name": "炼金术士", "icon": 62508, "category": "craft"}` | 15 类理符细分职业/联军名称、类别徽章图标 ID 与玩家展示大类 |
+| `towns` | `Town.csv` | `{"name": "旧萨雷安", "icon": 60887}` | 8 大主城名称与城徽图标 ID（供理符与主城筛选使用） |
 | `actions` | `Action.csv` | `"采伐"` | 被任务奖励引用的技能名称 |
 | `general_actions` | `GeneralAction.csv` | `"魔晶石镶嵌"` | 被任务奖励引用的共通技能名称 |
 | `instances` | `ContentFinderCondition.csv` | `"巴哈姆特大迷宫 真源之章4"` | 被任务前置或解锁引用的副本名称（`ContentLinkType = 1`，按 `Content` ID 索引） |

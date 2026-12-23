@@ -37,7 +37,7 @@ flowchart TB
 | 制作与配方 | `recipes` | 生产配方主表（成品、生产职业、产量） | [recipes](database/recipes.md) |
 | 部队合建 | `company_crafts` | 部队工坊合建序列（分阶段材料清单与解锁设计图） | [company_crafts](database/company_crafts.md) |
 | 采集与钓鱼 | `gathering_points` / `fishing_spots` | 采矿/园艺采集点（坐标、限时窗与传承录）及常规/刺鱼/海钓钓场 | [gathering_points](database/gathering_points.md)、[fishing_spots](database/fishing_spots.md) |
-| 雇员与理符 | `retainer_tasks` / `leves` | 雇员筹集委托（5 档产出与属性阈值）及理符任务奖励与制作交纳 | [retainer_tasks](database/retainer_tasks.md)、[leves](database/leves.md) |
+| 雇员与理符 | `retainer_tasks` / `leves` | 雇员筹集委托（5 档产出与属性阈值）及完整理符实体（接取/交纳 NPC、野外坐标、钓场、前置解锁任务、塔罗牌贴图、4 大子类详情、奖励池与制作交纳） | [retainer_tasks](database/retainer_tasks.md)、[leves](database/leves.md) |
 | 商店与兑换 | `shops` / `shop_npcs` / `shop_trades` | 全量 NPC 商店、交互点位坐标与原子兑换规则（金币/神典石/工票/军票/收藏品/回收/鉴定等） | [shops](database/shops.md) |
 | NPC | `npcs` / `npc_locations` | 全部有名交互 NPC（ENpc）的身份、种族体型、外观穿搭、气泡台词、九宫幻卡、老主顾与地图坐标 | [npcs](database/npcs.md) |
 | 情感动作 | `emotes` / `emote_sources` | 全部有效玩家情感动作的分类、中英文斜杠指令、演出日志、时间轴变体与原生获取途径（初始/演技教材/任务/成就/提示） | [emotes](database/emotes.md) |

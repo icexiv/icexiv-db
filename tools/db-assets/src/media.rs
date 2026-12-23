@@ -624,4 +624,50 @@ mod tests {
         assert_eq!(decoded, 295);
         println!("Verified {decoded}/295 emote icons from {}", game_dir.display());
     }
+
+    #[tokio::test]
+    #[ignore]
+    async fn verifies_all_leve_icons_decode_from_local_sqpack() {
+        let data_dir = PathBuf::from(
+            std::env::var("DB_ASSETS_DATA_DIR").unwrap_or_else(|_| "../../cdn/data".to_string()),
+        );
+        let game_dir = PathBuf::from(
+            std::env::var("DB_ASSETS_GAME_DIR")
+                .unwrap_or_else(|_| "/home/azurice/LinuxGames/ffxiv/game".to_string()),
+        );
+        let out_dir = std::env::var("DB_ASSETS_LEVE_OUT_DIR").ok().map(PathBuf::from);
+        if let Some(dir) = &out_dir {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let leve_icons = crate::data::load_leve_icons(&data_dir).unwrap();
+        assert_eq!(leve_icons.len(), 65, "expected 65 unique leve tarot core icons");
+        let sqpack = crate::sqpack::open_sqpack(&game_dir).await.unwrap();
+        let mut decoded = 0usize;
+        let mut total_bytes = 0usize;
+        for icon_id in &leve_icons {
+            let candidates = icon_paths(*icon_id, true);
+            let mut found = None;
+            for path in &candidates {
+                if let Some(bytes) = read_optional(&sqpack, path).await.unwrap() {
+                    found = Some(bytes);
+                    break;
+                }
+            }
+            let tex = found.unwrap_or_else(|| panic!("leve icon {icon_id} missing from SqPack"));
+            let webp = tex_to_webp(&tex, None)
+                .unwrap_or_else(|e| panic!("leve icon {icon_id} failed to decode: {e:#}"));
+            assert_eq!(&webp[0..4], b"RIFF");
+            total_bytes += webp.len();
+            if let Some(dir) = &out_dir {
+                std::fs::write(dir.join(format!("{icon_id}.webp")), &webp).unwrap();
+            }
+            decoded += 1;
+        }
+        assert_eq!(decoded, 65);
+        println!(
+            "Verified {decoded}/65 leve icons ({:.2} MB) from {}",
+            total_bytes as f64 / (1024.0 * 1024.0),
+            game_dir.display()
+        );
+    }
 }

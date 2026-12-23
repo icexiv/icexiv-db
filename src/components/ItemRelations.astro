@@ -983,7 +983,7 @@ function buildFishingPins(
             <ul class="relation-rows" data-relation-list>
               {(group.entries as LeveRelationEntry[]).map(entry => (
                 <QuestRow
-                  href={null}
+                  href={detailUrl('leves', entry.leveId)}
                   questName={entry.name}
                   level={entry.level}
                   questIcon={entry.questIcon}

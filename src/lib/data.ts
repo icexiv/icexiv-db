@@ -39,9 +39,20 @@ import {
   type EmoteVariant,
 } from './emote-data';
 import {
+  createLeveRegistry,
+  type LeveCatalogRow,
+  type LeveCategory,
+  type LeveDetail,
+  type LeveFishingSpotRef,
+  type LeveNpcPin,
+  type LeveRewardItemEntry,
+  type LeveTurnInItemEntry,
+} from './leve-data';
+import {
   createNpcRegistry,
   type NpcDetail,
   type NpcEquipSlot,
+  type NpcLeveRef,
   type NpcQuestRef,
   type NpcSameNameRef,
   type NpcSatisfaction,
@@ -75,11 +86,19 @@ export type {
   GatheringSourceEntry,
   IngredientRecipe,
   ItemRef,
+  LeveCatalogRow,
+  LeveCategory,
+  LeveDetail,
+  LeveFishingSpotRef,
+  LeveNpcPin,
   LeveRelationEntry,
+  LeveRewardItemEntry,
+  LeveTurnInItemEntry,
   MirageOutfitPartEntry,
   MirageOutfitUseEntry,
   NpcDetail,
   NpcEquipSlot,
+  NpcLeveRef,
   NpcQuestRef,
   NpcSameNameRef,
   NpcSatisfaction,
@@ -405,12 +424,14 @@ const receipt = JSON.parse(readFileSync(resolveDataFile('prepared.json'), 'utf8'
   questAssetPath?: string;
   npcAssetPath?: string;
   emoteAssetPath?: string;
+  leveAssetPath?: string;
 };
 
 const itemCount = Number(db.prepare('SELECT COUNT(*) AS cnt FROM items').get<{ cnt: number }>()?.cnt ?? 0);
 const questCount = Number(db.prepare('SELECT COUNT(*) AS cnt FROM quests').get<{ cnt: number }>()?.cnt ?? 0);
 const npcCount = hasNpcs ? Number(db.prepare('SELECT COUNT(*) AS cnt FROM npcs').get<{ cnt: number }>()?.cnt ?? 0) : 0;
 const emoteCount = hasEmotes ? Number(db.prepare('SELECT COUNT(*) AS cnt FROM emotes').get<{ cnt: number }>()?.cnt ?? 0) : 0;
+const leveCount = hasLeves ? Number(db.prepare('SELECT COUNT(*) AS cnt FROM leves').get<{ cnt: number }>()?.cnt ?? 0) : 0;
 const questSource = meta.quest_source_json ? JSON.parse(meta.quest_source_json) as { textCount?: number } : {};
 
 export const items: ItemCatalogMeta = {
@@ -444,10 +465,20 @@ export const emotes: CatalogMeta = {
   assetPath: receipt.emoteAssetPath ?? '',
 };
 
+export const LEVE_PAGE_SIZE = 50;
+
+export const leves: CatalogMeta = {
+  count: leveCount,
+  pageSize: LEVE_PAGE_SIZE,
+  pageCount: Math.max(1, Math.ceil(leveCount / LEVE_PAGE_SIZE)),
+  assetPath: receipt.leveAssetPath ?? '',
+};
+
 const npcRegistry = createNpcRegistry({
   db,
   hasNpcs,
   hasShops,
+  hasLeves,
   sectionShort: SECTION_SHORT,
   lookup,
   toItemRef,
@@ -455,6 +486,24 @@ const npcRegistry = createNpcRegistry({
 
 export function npcDetail(id: number): NpcDetail | null {
   return npcRegistry.npcDetail(id);
+}
+
+const leveRegistry = createLeveRegistry({
+  db,
+  hasLeves,
+  hasNpcs,
+  hasMaps,
+  hasFishing,
+  lookup,
+  toItemRef,
+});
+
+export function leveDetail(id: number): LeveDetail | null {
+  return leveRegistry.leveDetail(id);
+}
+
+export function leveCatalogRows(limit = LEVE_PAGE_SIZE, offset = 0): LeveCatalogRow[] {
+  return leveRegistry.leveCatalogRows(limit, offset);
 }
 
 const relationRegistry = createRelationRegistry({

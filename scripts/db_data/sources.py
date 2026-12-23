@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
+import re
 
 from .csv_io import as_flag, as_int, find_col, raw_rows, sheet
 from .schema import compact_json
@@ -919,25 +920,345 @@ def build_company_crafts(
     }
 
 
+# Player-facing category derived from LeveAssignmentType.# (Fishing is CraftLeve underneath,
+# but belongs to DoL / gathering for players).
+LEVE_ASSIGNMENT_CATEGORY = {
+    1: "battle",
+    2: "gathering",
+    3: "gathering",
+    4: "gathering",
+    5: "craft",
+    6: "craft",
+    7: "craft",
+    8: "craft",
+    9: "craft",
+    10: "craft",
+    11: "craft",
+    12: "craft",
+    13: "company",
+    14: "company",
+    15: "company",
+}
+
+LEVE_GC_BY_ASSIGNMENT = {
+    13: (1, "黑涡团"),
+    14: (2, "双蛇党"),
+    15: (3, "恒辉队"),
+}
+
+GATHERING_LEVE_RULE_NAMES = {
+    "GatheringLeveSearch": "采集确认",
+    "GatheringLeveProcurance": "指定采集",
+    "GatheringLeveSearchProcurance": "大量采集",
+    "GatheringLeveExecution": "强行采集",
+}
+
+BATTLE_LEVE_RULE_NAMES = {
+    "BattleLeveSweep": "讨伐",
+    "BattleLeveDrop": "获得",
+    "BattleLevePursuit": "追击",
+    "BattleLeveConciliate": "怀柔",
+    "BattleLeveSearch": "搜索",
+    "BattleLeveDetect": "识破",
+    "BattleLeveRound": "巡逻",
+    "BattleLeveGuide": "引导",
+    "BattleLeveOrb": "封印",
+    "BattleLeveHunt": "引诱",
+}
+
+COMPANY_LEVE_RULE_NAMES = {
+    "CompanyLeveProtection": "防卫",
+    "CompanyLeveInterception": "迎击",
+    "CompanyLevePenetration": "索敌",
+    "CompanyLeveSummon": "歼敌",
+}
+
+_RE_LEVE_PAIRED_COLOR_TAG = re.compile(
+    r"<(UIForeground|UIGlow|UIColor|color|edge)[^>]*>[^<]*</\1>",
+    re.IGNORECASE,
+)
+_RE_LEVE_ANY_TAG = re.compile(r"<[^>]+>")
+
+
+def _clean_leve_text(text: str) -> str:
+    """Strip FFXIV SeString formatting tags (including hex payloads inside UIForeground/UIGlow)."""
+    if not text:
+        return ""
+    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = _RE_LEVE_PAIRED_COLOR_TAG.sub("", cleaned)
+    cleaned = _RE_LEVE_ANY_TAG.sub("", cleaned)
+    lines = [line.strip() for line in cleaned.split("\n")]
+    return "\n".join(line for line in lines if line).strip()
+
+
+def _clean_leve_string(
+    raw: str,
+    bnpcs: list[str],
+    event_items: list[str],
+    *,
+    is_company_protection: bool = False,
+) -> str:
+    """Render a LeveString.Objective template into readable Chinese."""
+    if not raw:
+        return ""
+    text = raw.replace("\r\n", "\n").replace("\r", "\n")
+
+    first_item = event_items[0] if event_items else ""
+    first_bnpc = bnpcs[0] if bnpcs else ""
+
+    # Handle <If(Equal(IntegerParameter(1),0))>A<Else/>B</If>
+    def _if_zero(m: re.Match[str]) -> str:
+        zero_branch, else_branch = m.group(1), m.group(2)
+        return else_branch if first_item else zero_branch
+
+    text = re.sub(
+        r"<If\(Equal\(IntegerParameter\(1\),0\)\)>(.*?)<Else/>(.*?)</If>",
+        _if_zero,
+        text,
+        flags=re.DOTALL,
+    )
+    # Handle <If(Equal(IntegerParameter(1),1))>A<Else/>B</If> (e.g. CompanyLeveRule#32 emote check)
+    text = re.sub(
+        r"<If\(Equal\(IntegerParameter\(1\),1\)\)>(.*?)<Else/>(.*?)</If>",
+        r"\1/\2",
+        text,
+        flags=re.DOTALL,
+    )
+    # Handle <Sheet(EventItem,IntegerParameter(...),0)/>
+    text = re.sub(
+        r"<Sheet\(EventItem,[^>]+/>",
+        first_item or "任务道具",
+        text,
+    )
+    # Handle <Sheet(BNpcName,IntegerParameter(...),0)/>
+    bnpc_replacement = "护卫目标" if is_company_protection else (first_bnpc or "目标")
+    text = re.sub(
+        r"<Sheet\(BNpcName,[^>]+/>",
+        bnpc_replacement,
+        text,
+    )
+    # Handle <Sheet(EObj,IntegerParameter(...),0)/>
+    text = re.sub(r"<Sheet\(EObj,[^>]+/>", "目标地点", text)
+
+    return _clean_leve_text(text)
+
+
 def build_leves(
     csv_dir: Path,
     valid_items: set[int],
+    *,
+    hq_items: set[int] | None = None,
+    fishing_spots: list[dict] | None = None,
+    valid_quests: set[int] | None = None,
 ) -> dict | None:
-    """Build normalized ``leves`` rows and ``source:leve`` (rewards) + ``use:leve`` (CraftLeve turn-ins)."""
+    """Build v9 ``leves`` rows, lookups, and ``source:leve`` (rewards) + ``use:leve`` (CraftLeve turn-ins)."""
     csv_dir = Path(csv_dir)
     leve_path = csv_dir / "Leve.csv"
     if not leve_path.is_file():
         return None
 
     places = _load_places(csv_dir)
+    tt_map, maps = _load_territory_maps(csv_dir)
+
+    # TerritoryType.# -> ExVersion
+    tt_expansion: dict[int, int] = {}
+    tt_path = csv_dir / "TerritoryType.csv"
+    if tt_path.is_file():
+        for row in sheet(tt_path):
+            tid = as_int(row, "#")
+            if tid > 0:
+                tt_expansion[tid] = as_int(row, "ExVersion")
+
+    # Resolve CanBeHq set if caller did not pass it (e.g. standalone unit tests).
+    if hq_items is None:
+        hq_set: set[int] = set()
+        item_path = csv_dir / "Item.csv"
+        if item_path.is_file():
+            for row in sheet(item_path):
+                iid = as_int(row, "#")
+                if iid in valid_items and as_flag(row, "CanBeHq"):
+                    hq_set.add(iid)
+    else:
+        hq_set = hq_items
+
+    # Index fishing_spots by id -> (map_id, map_x, map_y) for exact fishing leve coords (#1806 fix).
+    spot_coords: dict[int, tuple[int, float | None, float | None]] = {}
+    if fishing_spots:
+        for sp in fishing_spots:
+            sid = int(sp["id"])
+            spot_coords[sid] = (int(sp.get("mapId") or 0), sp.get("mapX"), sp.get("mapY"))
+    else:
+        # Fallback direct read if fishing_spots wasn't passed (unit tests).
+        if (csv_dir / "FishingSpot.csv").is_file():
+            for row in sheet(csv_dir / "FishingSpot.csv"):
+                sid = as_int(row, "#")
+                tt_id = as_int(row, "TerritoryType")
+                mid = tt_map.get(tt_id, 0) if tt_id > 0 else 0
+                if sid > 0 and mid in maps:
+                    sf, _, _, _, tex_id = maps[mid]
+                    coords = _pixel_to_map(as_int(row, "X"), as_int(row, "Z"), sf) if tex_id else None
+                    if coords is not None:
+                        spot_coords[sid] = (mid, coords[0], coords[1])
+        if (csv_dir / "SpearfishingNotebook.csv").is_file():
+            for row in sheet(csv_dir / "SpearfishingNotebook.csv"):
+                raw_id = row.get("#", "").strip()
+                if not raw_id.isdigit():
+                    continue
+                sid = SPEARFISHING_SPOT_OFFSET + int(raw_id)
+                tt_id = as_int(row, "TerritoryType")
+                mid = tt_map.get(tt_id, 0) if tt_id > 0 else 0
+                if mid in maps:
+                    sf, _, _, _, tex_id = maps[mid]
+                    coords = _pixel_to_map(as_int(row, "X"), as_int(row, "Y"), sf) if tex_id else None
+                    if coords is not None:
+                        spot_coords[sid] = (mid, coords[0], coords[1])
+
+    # LeveAssignmentType.csv -> lookup + name
     assign_types: dict[int, str] = {}
+    assign_type_lookup: dict[str, dict] = {}
     if (csv_dir / "LeveAssignmentType.csv").is_file():
         for row in sheet(csv_dir / "LeveAssignmentType.csv"):
             tid = as_int(row, "#")
             name = row.get("Name", "").strip()
+            icon = as_int(row, "Icon")
             if tid > 0 and name:
                 assign_types[tid] = name
+                assign_type_lookup[str(tid)] = {
+                    "name": name,
+                    "icon": icon,
+                    "category": LEVE_ASSIGNMENT_CATEGORY.get(tid, "craft"),
+                }
 
+    # Town.csv -> lookup + name
+    town_names: dict[int, str] = {}
+    town_lookup: dict[str, dict] = {}
+    if (csv_dir / "Town.csv").is_file():
+        for row in sheet(csv_dir / "Town.csv"):
+            tid = as_int(row, "#")
+            name = row.get("Name", "").strip()
+            icon = as_int(row, "Icon")
+            if tid > 0 and name:
+                town_names[tid] = name
+                town_lookup[str(tid)] = {"name": name, "icon": icon}
+
+    # LeveClient.csv
+    clients: dict[int, str] = {}
+    if (csv_dir / "LeveClient.csv").is_file():
+        for row in sheet(csv_dir / "LeveClient.csv"):
+            cid = as_int(row, "#")
+            name = row.get("Name", "").strip()
+            if cid > 0 and name:
+                clients[cid] = name
+
+    # LeveVfx.csv -> Icon ID
+    vfx_icons: dict[int, int] = {}
+    if (csv_dir / "LeveVfx.csv").is_file():
+        for row in sheet(csv_dir / "LeveVfx.csv"):
+            vid = as_int(row, "#")
+            icon = as_int(row, "Icon")
+            if vid > 0 and icon > 0:
+                vfx_icons[vid] = icon
+
+    # LeveString.csv
+    leve_strings: dict[int, str] = {}
+    if (csv_dir / "LeveString.csv").is_file():
+        for row in sheet(csv_dir / "LeveString.csv"):
+            sid = as_int(row, "#")
+            obj = row.get("Objective", "").strip()
+            if sid > 0 and obj:
+                leve_strings[sid] = obj
+
+    # EventItem.csv (Singular) & BNpcName.csv (Singular)
+    event_item_names: dict[int, str] = {}
+    if (csv_dir / "EventItem.csv").is_file():
+        for row in sheet(csv_dir / "EventItem.csv"):
+            eid = as_int(row, "#")
+            nm = row.get("Singular", "").strip()
+            if eid > 0 and nm:
+                event_item_names[eid] = nm
+
+    bnpc_names: dict[int, str] = {}
+    if (csv_dir / "BNpcName.csv").is_file():
+        for row in sheet(csv_dir / "BNpcName.csv"):
+            bid = as_int(row, "#")
+            nm = row.get("Singular", "").strip()
+            if bid > 0 and nm:
+                bnpc_names[bid] = nm
+
+    # GuildleveAssignment.csv -> (unknown0, quest0, gc_rank)
+    gla_by_id: dict[int, tuple[int, int, int]] = {}
+    if (csv_dir / "GuildleveAssignment.csv").is_file():
+        for row in sheet(csv_dir / "GuildleveAssignment.csv"):
+            gid = as_int(row, "#")
+            if gid <= 0:
+                continue
+            q0 = as_int(row, "Quest0")
+            if valid_quests is not None and q0 not in valid_quests:
+                q0 = 0
+            gla_by_id[gid] = (
+                as_int(row, "Unknown0"),
+                q0,
+                as_int(row, "RequiredGrandCompanyRank"),
+            )
+
+    # ENpcBase.csv -> ENpcResident ID -> GuildleveAssignment ID
+    npc_gla: dict[int, int] = {}
+    if gla_by_id and (csv_dir / "ENpcBase.csv").is_file():
+        for row in sheet(csv_dir / "ENpcBase.csv"):
+            nid = as_int(row, "#")
+            if nid <= 0:
+                continue
+            for i in range(32):
+                val = as_int(row, f"ENpcData{i}")
+                if val in gla_by_id:
+                    npc_gla[nid] = val
+                    break
+
+    # Level.csv -> level_by_id[level_id] = (type, obj_id, map_id, territory_id, mx, my)
+    # and gla_npc_loc[npc_id] = (map_id, mx, my, map_place_id)
+    level_by_id: dict[int, tuple[int, int, int, int, float | None, float | None]] = {}
+    gla_npc_loc: dict[int, tuple[int, float | None, float | None, int]] = {}
+    level_path = csv_dir / "Level.csv"
+    if level_path.is_file():
+        lvl_hdr, lvl_rows = raw_rows(level_path)
+        if lvl_hdr and lvl_rows:
+            lh = {name: i for i, name in enumerate(lvl_hdr) if name}
+            x_idx = find_col(lh, "X", default=1)
+            z_idx = find_col(lh, "Z", default=3)
+            type_idx = find_col(lh, "Type", default=6)
+            obj_idx = find_col(lh, "Object", default=7)
+            m_idx = find_col(lh, "Map", default=8)
+            tt_idx = find_col(lh, "Territory", default=10)
+            for r in lvl_rows:
+                lvl_id = _row_int(r, 0)
+                if lvl_id <= 0:
+                    continue
+                ltype = _row_int(r, type_idx)
+                if ltype not in (8, 51):
+                    continue
+                obj_id = _row_int(r, obj_idx)
+                mid = _row_int(r, m_idx)
+                tt_id = _row_int(r, tt_idx)
+                mx: float | None = None
+                my: float | None = None
+                m_place_id = 0
+                if mid in maps:
+                    sf, ox, oy, m_place_id, tex_id = maps[mid]
+                    if tex_id:
+                        try:
+                            lx = float(r[x_idx])
+                            lz = float(r[z_idx])
+                        except (ValueError, IndexError):
+                            lx = lz = 0.0
+                        else:
+                            coords = _world_to_map(lx, lz, sf, ox, oy)
+                            if coords is not None:
+                                mx, my = coords
+                level_by_id[lvl_id] = (ltype, obj_id, mid, tt_id, mx, my)
+                if ltype == 8 and obj_id in npc_gla and obj_id not in gla_npc_loc and mx is not None:
+                    gla_npc_loc[obj_id] = (mid, mx, my, m_place_id)
+
+    # Reward tables
     reward_groups: dict[int, tuple[int, list[tuple[int, int, bool]]]] = {}
     if (csv_dir / "LeveRewardItemGroup.csv").is_file():
         for row in sheet(csv_dir / "LeveRewardItemGroup.csv"):
@@ -971,6 +1292,7 @@ def build_leves(
             if entries:
                 reward_tables[rid] = entries
 
+    # 1. CraftLeve.csv — aggregate duplicate item_ids across slots (fixes 54 3.0 large-scale gear leves).
     craft_leves: dict[int, tuple[int, list[tuple[int, int]]]] = {}
     if (csv_dir / "CraftLeve.csv").is_file():
         for row in sheet(csv_dir / "CraftLeve.csv"):
@@ -978,34 +1300,393 @@ def build_leves(
             if lid <= 0:
                 continue
             repeats = as_int(row, "Repeats")
-            turn_ins: list[tuple[int, int]] = []
+            agg_qty: dict[int, int] = {}
+            order: list[int] = []
             for slot in range(4):
                 iid = as_int(row, f"Item{slot}")
                 cnt = as_int(row, f"ItemCount{slot}")
                 if iid in valid_items and cnt > 0:
-                    turn_ins.append((iid, cnt))
-            if turn_ins:
-                craft_leves[lid] = (repeats, turn_ins)
+                    if iid not in agg_qty:
+                        order.append(iid)
+                        agg_qty[iid] = 0
+                    agg_qty[iid] += cnt
+            if order:
+                craft_leves[lid] = (repeats, [(iid, agg_qty[iid]) for iid in order])
 
-    leves: list[dict] = []
-    used_places: dict[str, str] = {}
-    reward_edges_by_item: dict[int, list[tuple[int, int, int, float]]] = defaultdict(list)
-    use_edges_by_item: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+    # 2. GatheringLeve.csv + GatheringLeveRule.csv
+    gathering_rules: dict[int, str] = {}
+    if (csv_dir / "GatheringLeveRule.csv").is_file():
+        for row in sheet(csv_dir / "GatheringLeveRule.csv"):
+            rid = as_int(row, "#")
+            key = row.get("Rule", "").strip()
+            if rid > 0 and key:
+                gathering_rules[rid] = key
 
+    gathering_leves: dict[int, dict] = {}
+    if (csv_dir / "GatheringLeve.csv").is_file():
+        for row in sheet(csv_dir / "GatheringLeve.csv"):
+            did = as_int(row, "#")
+            if did <= 0:
+                continue
+            rule_id = as_int(row, "Rule")
+            rule_key = gathering_rules.get(rule_id, "")
+            req_items: list[dict] = []
+            for i in range(4):
+                eid = as_int(row, f"RequiredItem{i}")
+                qty = as_int(row, f"RequiredItemQuantity{i}")
+                if eid > 0 and eid in event_item_names:
+                    entry: dict = {"name": event_item_names[eid]}
+                    if qty > 0:
+                        entry["qty"] = qty
+                    req_items.append(entry)
+            objectives: list[str] = []
+            for k in ("Objective0", "Objective1"):
+                oid = as_int(row, k)
+                if oid > 0 and oid in leve_strings:
+                    cleaned = _clean_leve_text(leve_strings[oid])
+                    if cleaned and cleaned not in objectives:
+                        objectives.append(cleaned)
+            gathering_leves[did] = {
+                "ruleId": rule_id,
+                "ruleKey": rule_key,
+                "ruleName": GATHERING_LEVE_RULE_NAMES.get(rule_key, rule_key),
+                "requiredItems": req_items,
+                "objectives": objectives,
+                "useSecondaryTool": as_flag(row, "UseSecondaryTool"),
+            }
+
+    # 3. BattleLeve.csv + BattleLeveRule.csv
+    battle_rules: dict[int, str] = {}
+    if (csv_dir / "BattleLeveRule.csv").is_file():
+        for row in sheet(csv_dir / "BattleLeveRule.csv"):
+            rid = as_int(row, "#")
+            key = row.get("Rule", "").strip()
+            if rid > 0 and key:
+                battle_rules[rid] = key
+
+    battle_leves: dict[int, dict] = {}
+    if (csv_dir / "BattleLeve.csv").is_file():
+        for row in sheet(csv_dir / "BattleLeve.csv"):
+            did = as_int(row, "#")
+            if did <= 0:
+                continue
+            rule_id = as_int(row, "Rule")
+            rule_key = battle_rules.get(rule_id, "")
+            targets: list[str] = []
+            for i in range(8):
+                bid = as_int(row, f"LeveData{i}BNpcName")
+                if bid > 0 and bid in bnpc_names:
+                    nm = bnpc_names[bid]
+                    if nm not in targets:
+                        targets.append(nm)
+            ev_items: list[dict] = []
+            ev_names: list[str] = []
+            seen_ev: set[str] = set()
+            for i in range(8):
+                eid = as_int(row, f"LeveData{i}ItemsInvolved")
+                qty = as_int(row, f"LeveData{i}ItemsInvolvedQty")
+                if eid > 0 and eid in event_item_names:
+                    nm = event_item_names[eid]
+                    if nm not in seen_ev:
+                        seen_ev.add(nm)
+                        ev_names.append(nm)
+                        item_entry: dict = {"name": nm}
+                        if qty > 0:
+                            item_entry["qty"] = qty
+                        ev_items.append(item_entry)
+            objectives = []
+            for i in range(3):
+                oid = as_int(row, f"Objectives{i}")
+                if oid > 0 and oid in leve_strings:
+                    cleaned = _clean_leve_string(leve_strings[oid], targets, ev_names)
+                    if cleaned and cleaned not in objectives:
+                        objectives.append(cleaned)
+            helps: list[str] = []
+            for i in range(2):
+                hid = as_int(row, f"Help{i}")
+                if hid > 0 and hid in leve_strings:
+                    cleaned = _clean_leve_string(leve_strings[hid], targets, ev_names)
+                    if cleaned and cleaned not in helps:
+                        helps.append(cleaned)
+            battle_leves[did] = {
+                "ruleId": rule_id,
+                "ruleKey": rule_key,
+                "ruleName": BATTLE_LEVE_RULE_NAMES.get(rule_key, rule_key),
+                "targets": targets,
+                "eventItems": ev_items,
+                "objectives": objectives,
+                "helps": helps,
+            }
+
+    # 4. CompanyLeve.csv + CompanyLeveRule.csv
+    company_rules: dict[int, tuple[str, int, int]] = {}
+    if (csv_dir / "CompanyLeveRule.csv").is_file():
+        for row in sheet(csv_dir / "CompanyLeveRule.csv"):
+            rid = as_int(row, "#")
+            if rid > 0:
+                company_rules[rid] = (
+                    row.get("Type", "").strip(),
+                    as_int(row, "Objective"),
+                    as_int(row, "Help"),
+                )
+
+    company_leves: dict[int, dict] = {}
+    if (csv_dir / "CompanyLeve.csv").is_file():
+        for row in sheet(csv_dir / "CompanyLeve.csv"):
+            did = as_int(row, "#")
+            if did <= 0:
+                continue
+            rule_id = as_int(row, "Rule")
+            rule_key, obj_id, help_id = company_rules.get(rule_id, ("", 0, 0))
+            targets = []
+            for i in range(8):
+                bid = as_int(row, f"CompanyLeveStruct{i}BNpcName")
+                if bid > 0 and bid in bnpc_names:
+                    nm = bnpc_names[bid]
+                    if nm not in targets:
+                        targets.append(nm)
+            ev_items = []
+            ev_names = []
+            seen_ev = set()
+            for i in range(8):
+                eid = as_int(row, f"CompanyLeveStruct{i}ItemsInvolved")
+                qty = as_int(row, f"CompanyLeveStruct{i}ItemsInvolvedQty")
+                if eid > 0 and eid in event_item_names:
+                    nm = event_item_names[eid]
+                    if nm not in seen_ev:
+                        seen_ev.add(nm)
+                        ev_names.append(nm)
+                        item_entry = {"name": nm}
+                        if qty > 0:
+                            item_entry["qty"] = qty
+                        ev_items.append(item_entry)
+            is_prot = rule_key == "CompanyLeveProtection"
+            objectives = []
+            if obj_id > 0 and obj_id in leve_strings:
+                cleaned = _clean_leve_string(
+                    leve_strings[obj_id], targets, ev_names, is_company_protection=is_prot
+                )
+                if cleaned:
+                    objectives.append(cleaned)
+            helps = []
+            if help_id > 0 and help_id in leve_strings:
+                cleaned = _clean_leve_string(
+                    leve_strings[help_id], targets, ev_names, is_company_protection=is_prot
+                )
+                if cleaned:
+                    helps.append(cleaned)
+            company_leves[did] = {
+                "ruleId": rule_id,
+                "ruleKey": rule_key,
+                "ruleName": COMPANY_LEVE_RULE_NAMES.get(rule_key, rule_key),
+                "targets": targets,
+                "eventItems": ev_items,
+                "objectives": objectives,
+                "helps": helps,
+            }
+
+    # First pass over Leve.csv: load named rows and derive PlaceNameIssued -> GuildleveAssignment issuer NPC (1:1).
+    raw_leves: list[dict[str, str]] = []
+    place_to_issuer: dict[int, int] = {}
     for row in sheet(leve_path):
         lid = as_int(row, "#")
         name = row.get("Name", "").strip()
         if lid <= 0 or not name:
             continue
+        raw_leves.append(row)
+        assign_type = as_int(row, "LeveAssignmentType")
+        if assign_type in (13, 14, 15):
+            continue
+        lvm = as_int(row, "LevelLevemete")
+        issued_pid = as_int(row, "PlaceNameIssued")
+        if issued_pid > 0 and lvm in level_by_id:
+            _, obj_id, _, _, _, _ = level_by_id[lvm]
+            if obj_id in npc_gla and issued_pid not in place_to_issuer:
+                place_to_issuer[issued_pid] = obj_id
+
+    # Match the 3 ARR starting-city PlaceNameIssued (which have only craft/fishing leves, no battle/gathering)
+    # against the remaining non-GC GuildleveAssignment NPCs whose map PlaceName starts with the city name.
+    matched_issuers = set(place_to_issuer.values())
+    unmatched_city_gla = [
+        (nid, places.get(gla_npc_loc[nid][3], ""))
+        for nid, gid in sorted(npc_gla.items())
+        if nid not in matched_issuers and gla_by_id[gid][0] != 2 and nid in gla_npc_loc
+    ]
+    for row in raw_leves:
+        issued_pid = as_int(row, "PlaceNameIssued")
+        if issued_pid <= 0 or issued_pid in place_to_issuer:
+            continue
+        p_name = places.get(issued_pid, "")
+        if not p_name:
+            continue
+        for nid, map_place_name in unmatched_city_gla:
+            if map_place_name and map_place_name.startswith(p_name):
+                place_to_issuer[issued_pid] = nid
+                break
+
+    # Map Town.# -> city issuer NPC ID (for 2.0 courier leve note).
+    town_issuer_npc: dict[int, int] = {}
+    for tid, tname in town_names.items():
+        for pid, nid in place_to_issuer.items():
+            if places.get(pid) == tname:
+                town_issuer_npc[tid] = nid
+                break
+
+    leves: list[dict] = []
+    used_places: dict[str, str] = {}
+    used_map_ids: set[int] = set()
+    reward_edges_by_item: dict[int, list[tuple[int, int, int, float]]] = defaultdict(list)
+    use_edges_by_item: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+
+    for row in raw_leves:
+        lid = as_int(row, "#")
+        name = row.get("Name", "").strip()
         assign_type = as_int(row, "LeveAssignmentType")
         type_name = assign_types.get(assign_type, "")
-        place_id = as_int(row, "PlaceNameStart") or as_int(row, "PlaceNameIssued") or as_int(row, "Town")
+        town_id = as_int(row, "Town")
+        issued_place_id = as_int(row, "PlaceNameIssued")
+        place_id = as_int(row, "PlaceNameStart") or issued_place_id or town_id
         zone_place_id = as_int(row, "PlaceNameStartZone")
-        for pid in (place_id, zone_place_id):
+        for pid in (place_id, issued_place_id, zone_place_id):
             if pid > 0 and pid in places:
                 used_places[str(pid)] = places[pid]
 
+        data_id = as_int(row, "DataId")
+        hi = data_id >> 16
+        if hi == 0x01:
+            sub_kind = "battle"
+        elif hi == 0x02:
+            sub_kind = "gathering"
+        elif hi == 0x03:
+            sub_kind = "company"
+        elif hi == 0x0E:
+            sub_kind = "craft"
+        else:
+            sub_kind = LEVE_ASSIGNMENT_CATEGORY.get(assign_type, "craft")
+        category = LEVE_ASSIGNMENT_CATEGORY.get(assign_type, sub_kind)
+
+        description = _clean_leve_text(row.get("Description", ""))
+        client_name = clients.get(as_int(row, "LeveClient"), "")
+        time_limit = as_int(row, "TimeLimit")
+        max_difficulty = as_int(row, "MaxDifficulty")
+        try:
+            exp_factor = round(float(row.get("ExpFactor", "1") or "1"), 4)
+        except ValueError:
+            exp_factor = 1.0
+
+        # Turn-in / report NPC & expansion from LevelLevemete
+        lvm = as_int(row, "LevelLevemete")
+        turnin_npc_id = 0
+        turnin_map_id = 0
+        turnin_x: float | None = None
+        turnin_y: float | None = None
+        expansion = 0
+        if lvm in level_by_id:
+            _, obj_id, mid, tt_id, mx, my = level_by_id[lvm]
+            turnin_npc_id = obj_id
+            turnin_map_id = mid
+            turnin_x = mx
+            turnin_y = my
+            if tt_id > 0:
+                expansion = tt_expansion.get(tt_id, 0)
+            if mid > 0 and mx is not None:
+                used_map_ids.add(mid)
+
+        # Issuer NPC & unlock quest
+        issuer_npc_id = 0
+        issuer_map_id = 0
+        issuer_x: float | None = None
+        issuer_y: float | None = None
+        unlock_quest_id = 0
+        required_gc_rank = 0
+        if turnin_npc_id in npc_gla:
+            # Battle / Gathering / Company: LevelLevemete is BOTH issuer and turn-in NPC.
+            issuer_npc_id = turnin_npc_id
+            issuer_map_id = turnin_map_id
+            issuer_x = turnin_x
+            issuer_y = turnin_y
+            gid = npc_gla[issuer_npc_id]
+            _, unlock_quest_id, required_gc_rank = gla_by_id[gid]
+        elif issued_place_id in place_to_issuer:
+            # Craft / Fishing: Issuer NPC comes from PlaceNameIssued -> GuildleveAssignment.
+            issuer_npc_id = place_to_issuer[issued_place_id]
+            if issuer_npc_id in gla_npc_loc:
+                im, ix, iy, _ = gla_npc_loc[issuer_npc_id]
+                issuer_map_id = im
+                issuer_x = ix
+                issuer_y = iy
+                if im > 0 and ix is not None:
+                    used_map_ids.add(im)
+            if issuer_npc_id in npc_gla:
+                gid = npc_gla[issuer_npc_id]
+                _, unlock_quest_id, required_gc_rank = gla_by_id[gid]
+
+        # FishingSpot / SpearfishingNotebook foreign key (120/120 fishing leves)
+        fs_id = as_int(row, "FishingSpot")
+        sn_id = as_int(row, "SpearfishingNotebook")
+        fishing_spot_id = fs_id if fs_id > 0 else (SPEARFISHING_SPOT_OFFSET + sn_id if sn_id > 0 else 0)
+
+        # Field start coordinates (LevelStart); for fishing leves prefer exact fishing_spots coords (fixes #1806).
+        start_map_id = 0
+        start_x: float | None = None
+        start_y: float | None = None
+        if fishing_spot_id > 0 and fishing_spot_id in spot_coords:
+            sm, sx, sy = spot_coords[fishing_spot_id]
+            if sm > 0 and sx is not None and sy is not None:
+                start_map_id, start_x, start_y = sm, sx, sy
+                used_map_ids.add(sm)
+        if start_x is None:
+            lstart = as_int(row, "LevelStart")
+            if lstart in level_by_id:
+                _, _, sm, _, sx, sy = level_by_id[lstart]
+                if sm > 0 and sx is not None and sy is not None:
+                    start_map_id, start_x, start_y = sm, sx, sy
+                    used_map_ids.add(sm)
+
+        # Tarot visual icons
+        vfx_id = as_int(row, "LeveVfx")
+        frame_id = as_int(row, "LeveVfxFrame")
+        vfx_icon = vfx_icons.get(vfx_id, 0)
+        frame_icon = vfx_icons.get(frame_id, 0)
+        city_icon = as_int(row, "IconCityState")
+        issuer_icon = as_int(row, "IconIssuer")
+
+        # Sub-table detail_json
         repeats = craft_leves[lid][0] if lid in craft_leves else 0
+        detail: dict | None = None
+        if sub_kind == "craft":
+            turn_ins = craft_leves[lid][1] if lid in craft_leves else []
+            can_hq = (
+                category == "craft"
+                and bool(turn_ins)
+                and all(iid in hq_set for iid, _ in turn_ins)
+            )
+            detail = {
+                "turnIns": [{"itemId": iid, "qty": cnt} for iid, cnt in turn_ins],
+                "canHq": can_hq,
+            }
+            # 2.0 courier leve (LeveVfx == 19 & Town != PlaceNameIssued): also acceptable in home city.
+            if vfx_id == 19 and town_id in town_names and town_names[town_id] != places.get(issued_place_id, ""):
+                detail["canAcceptInTown"] = True
+                if town_id in town_issuer_npc:
+                    detail["townIssuerNpcId"] = town_issuer_npc[town_id]
+        elif sub_kind == "gathering":
+            if data_id in gathering_leves:
+                detail = dict(gathering_leves[data_id])
+        elif sub_kind == "battle":
+            if data_id in battle_leves:
+                detail = dict(battle_leves[data_id])
+        elif sub_kind == "company":
+            base_detail = dict(company_leves.get(data_id, {}))
+            if assign_type in LEVE_GC_BY_ASSIGNMENT:
+                gc_id, gc_name = LEVE_GC_BY_ASSIGNMENT[assign_type]
+                base_detail["grandCompany"] = gc_id
+                base_detail["grandCompanyName"] = gc_name
+            if required_gc_rank > 0:
+                base_detail["requiredGcRank"] = required_gc_rank
+            if base_detail:
+                detail = base_detail
+
         leves.append({
             "id": lid,
             "name": name,
@@ -1019,6 +1700,34 @@ def build_leves(
             "gilReward": as_int(row, "GilReward"),
             "expReward": as_int(row, "ExpReward"),
             "repeats": repeats,
+            "subKind": sub_kind,
+            "category": category,
+            "expansion": expansion,
+            "description": description,
+            "clientName": client_name,
+            "townId": town_id,
+            "issuedPlaceId": issued_place_id,
+            "timeLimit": time_limit,
+            "maxDifficulty": max_difficulty,
+            "expFactor": exp_factor,
+            "issuerNpcId": issuer_npc_id,
+            "turninNpcId": turnin_npc_id,
+            "issuerMapId": issuer_map_id,
+            "issuerX": issuer_x,
+            "issuerY": issuer_y,
+            "turninMapId": turnin_map_id,
+            "turninX": turnin_x,
+            "turninY": turnin_y,
+            "startMapId": start_map_id,
+            "startX": start_x,
+            "startY": start_y,
+            "fishingSpotId": fishing_spot_id,
+            "unlockQuestId": unlock_quest_id,
+            "vfxIcon": vfx_icon,
+            "frameIcon": frame_icon,
+            "cityIcon": city_icon,
+            "issuerIcon": issuer_icon,
+            "detail": detail,
         })
 
         ri_id = as_int(row, "LeveRewardItem")
@@ -1064,4 +1773,9 @@ def build_leves(
         "leves": leves,
         "relations": relations,
         "places": used_places,
+        "mapIds": used_map_ids,
+        "lookups": {
+            "leve_assignment_types": assign_type_lookup,
+            "towns": town_lookup,
+        },
     }

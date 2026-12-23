@@ -1,4 +1,4 @@
-"""Canonical IceXIV SQLite schema (v8) and atomic database writer."""
+"""Canonical IceXIV SQLite schema (v9) and atomic database writer."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-DB_SCHEMA_VERSION = 8
+DB_SCHEMA_VERSION = 9
 
 SCHEMA_SQL = """
 CREATE TABLE meta (
@@ -395,8 +395,39 @@ CREATE TABLE leves (
   allowance_cost INTEGER NOT NULL DEFAULT 1,
   gil_reward INTEGER NOT NULL DEFAULT 0,
   exp_reward INTEGER NOT NULL DEFAULT 0,
-  repeats INTEGER NOT NULL DEFAULT 0
+  repeats INTEGER NOT NULL DEFAULT 0,
+  sub_kind TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  expansion INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
+  client_name TEXT NOT NULL DEFAULT '',
+  town_id INTEGER NOT NULL DEFAULT 0,
+  issued_place_id INTEGER NOT NULL DEFAULT 0,
+  time_limit INTEGER NOT NULL DEFAULT 0,
+  max_difficulty INTEGER NOT NULL DEFAULT 0,
+  exp_factor REAL NOT NULL DEFAULT 1.0,
+  issuer_npc_id INTEGER NOT NULL DEFAULT 0,
+  turnin_npc_id INTEGER NOT NULL DEFAULT 0,
+  issuer_map_id INTEGER NOT NULL DEFAULT 0,
+  issuer_x REAL,
+  issuer_y REAL,
+  turnin_map_id INTEGER NOT NULL DEFAULT 0,
+  turnin_x REAL,
+  turnin_y REAL,
+  start_map_id INTEGER NOT NULL DEFAULT 0,
+  start_x REAL,
+  start_y REAL,
+  fishing_spot_id INTEGER NOT NULL DEFAULT 0,
+  unlock_quest_id INTEGER NOT NULL DEFAULT 0,
+  vfx_icon INTEGER NOT NULL DEFAULT 0,
+  frame_icon INTEGER NOT NULL DEFAULT 0,
+  city_icon INTEGER NOT NULL DEFAULT 0,
+  issuer_icon INTEGER NOT NULL DEFAULT 0,
+  detail_json TEXT
 );
+CREATE INDEX idx_leves_issuer_npc ON leves(issuer_npc_id, id);
+CREATE INDEX idx_leves_turnin_npc ON leves(turnin_npc_id, id);
+CREATE INDEX idx_leves_cat_lvl ON leves(category, level, id);
 """
 
 
@@ -1182,14 +1213,37 @@ class IcexivDbWriter:
     def write_leves(self, leves_doc: dict) -> None:
         if leves_doc.get("places"):
             self.write_lookup("places", leves_doc["places"])
+        lookups = leves_doc.get("lookups", {})
+        for kind in ("leve_assignment_types", "towns"):
+            if lookups.get(kind):
+                self.write_lookup(kind, lookups[kind])
         leve_rows = leves_doc.get("leves", [])
         if leve_rows:
             self._conn.executemany(
                 """
                 INSERT INTO leves (
                   id, name, level, assignment_type, type_name, job_cat, place_id, zone_place_id,
-                  allowance_cost, gil_reward, exp_reward, repeats
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  allowance_cost, gil_reward, exp_reward, repeats,
+                  sub_kind, category, expansion, description, client_name,
+                  town_id, issued_place_id, time_limit, max_difficulty, exp_factor,
+                  issuer_npc_id, turnin_npc_id,
+                  issuer_map_id, issuer_x, issuer_y,
+                  turnin_map_id, turnin_x, turnin_y,
+                  start_map_id, start_x, start_y,
+                  fishing_spot_id, unlock_quest_id,
+                  vfx_icon, frame_icon, city_icon, issuer_icon, detail_json
+                ) VALUES (
+                  ?, ?, ?, ?, ?, ?, ?, ?,
+                  ?, ?, ?, ?,
+                  ?, ?, ?, ?, ?,
+                  ?, ?, ?, ?, ?,
+                  ?, ?,
+                  ?, ?, ?,
+                  ?, ?, ?,
+                  ?, ?, ?,
+                  ?, ?,
+                  ?, ?, ?, ?, ?
+                )
                 """,
                 (
                     (
@@ -1205,6 +1259,34 @@ class IcexivDbWriter:
                         int(lv.get("gilReward") or 0),
                         int(lv.get("expReward") or 0),
                         int(lv.get("repeats") or 0),
+                        str(lv.get("subKind") or ""),
+                        str(lv.get("category") or ""),
+                        int(lv.get("expansion") or 0),
+                        str(lv.get("description") or ""),
+                        str(lv.get("clientName") or ""),
+                        int(lv.get("townId") or 0),
+                        int(lv.get("issuedPlaceId") or 0),
+                        int(lv.get("timeLimit") or 0),
+                        int(lv.get("maxDifficulty") or 0),
+                        float(lv.get("expFactor") if lv.get("expFactor") is not None else 1.0),
+                        int(lv.get("issuerNpcId") or 0),
+                        int(lv.get("turninNpcId") or 0),
+                        int(lv.get("issuerMapId") or 0),
+                        lv.get("issuerX"),
+                        lv.get("issuerY"),
+                        int(lv.get("turninMapId") or 0),
+                        lv.get("turninX"),
+                        lv.get("turninY"),
+                        int(lv.get("startMapId") or 0),
+                        lv.get("startX"),
+                        lv.get("startY"),
+                        int(lv.get("fishingSpotId") or 0),
+                        int(lv.get("unlockQuestId") or 0),
+                        int(lv.get("vfxIcon") or 0),
+                        int(lv.get("frameIcon") or 0),
+                        int(lv.get("cityIcon") or 0),
+                        int(lv.get("issuerIcon") or 0),
+                        compact_json(lv["detail"]) if lv.get("detail") is not None else None,
                     )
                     for lv in leve_rows
                 ),

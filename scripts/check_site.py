@@ -16,7 +16,14 @@ from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
-from export_loader import ROOT, prepared_catalog, prepared_emotes, prepared_npcs, prepared_quests
+from export_loader import (
+    ROOT,
+    prepared_catalog,
+    prepared_emotes,
+    prepared_leves,
+    prepared_npcs,
+    prepared_quests,
+)
 
 
 TRACKER_SRC = "/_analytics/tracker.js"
@@ -53,6 +60,8 @@ class Links(HTMLParser):
             "data-npcs-url",
             "data-emotes-index",
             "data-emotes-url",
+            "data-leves-index",
+            "data-leves-url",
         ):
             if url := attrs.get(key):
                 self.urls.add(url)
@@ -97,7 +106,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 _SSR_ROUTE_RE = re.compile(
-    r"^(?:index\.html|(?:items|quests|npcs|emotes)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html|labs/quest-atlas\.html)$"
+    r"^(?:index\.html|(?:items|quests|npcs|emotes|leves)/(?:index\.html|page/\d+\.html|\d+\.html)|quests/series/[A-Za-z0-9_-]+\.html|labs/quest-atlas\.html)$"
 )
 
 
@@ -142,6 +151,7 @@ def verify(output: Path, domestic: bool) -> None:
     quests = prepared_quests()
     npcs = prepared_npcs()
     emotes = prepared_emotes()
+    leves = prepared_leves()
     assert quests is not None, "Missing prepared quests metadata"
 
     # Verify bundled SQLite matches prepared catalog.
@@ -164,6 +174,9 @@ def verify(output: Path, domestic: bool) -> None:
         )
         has_emotes = bool(
             conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'emotes'").fetchone()
+        )
+        has_leves = bool(
+            conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leves'").fetchone()
         )
         assert db_item_count == len(ids), f"SQLite items count mismatch: {db_item_count} != {len(ids)}"
         assert db_quest_count == len(quests["items"]), "SQLite quests count mismatch"
@@ -189,6 +202,12 @@ def verify(output: Path, domestic: bool) -> None:
             db_emote_count = conn.execute("SELECT COUNT(*) FROM emotes").fetchone()[0]
             assert emotes is not None and db_emote_count == len(emotes["items"]), (
                 f"SQLite emotes count mismatch: {db_emote_count}"
+            )
+        db_leve_count = 0
+        if has_leves:
+            db_leve_count = conn.execute("SELECT COUNT(*) FROM leves").fetchone()[0]
+            assert leves is not None and db_leve_count == len(leves["items"]), (
+                f"SQLite leves count mismatch: {db_leve_count}"
             )
     finally:
         conn.close()
@@ -226,6 +245,9 @@ def verify(output: Path, domestic: bool) -> None:
     if emotes is not None and emotes["assetPath"]:
         assert f"{emotes['assetPath']}/index.json" in client_files
         assert f"{emotes['assetPath']}/filters.json" in client_files
+    if leves is not None and leves["assetPath"]:
+        assert f"{leves['assetPath']}/index.json" in client_files
+        assert f"{leves['assetPath']}/filters.json" in client_files
     atlas = json.loads((client_dir / quests["assetPath"] / "graph.json").read_bytes())
     assert atlas["meta"]["questCount"] == len(quests["items"])
     assert len(atlas["nodes"]) == len(quests["items"])
@@ -307,6 +329,12 @@ def verify(output: Path, domestic: bool) -> None:
                 ("/emotes/", "/emotes/index.html"),
                 ("/emotes/158", "/emotes/158.html"),
             ])
+        if has_leves:
+            redirects.extend([
+                ("/leves", "/leves/index.html"),
+                ("/leves/", "/leves/index.html"),
+                ("/leves/1635", "/leves/1635.html"),
+            ])
         for path, expected_loc in redirects:
             status, headers, _ = fetch(path)
             loc = headers.get("Location") or headers.get("location")
@@ -325,6 +353,8 @@ def verify(output: Path, domestic: bool) -> None:
             ])
         if has_emotes:
             missing_paths.append("/emotes/99999999.html")
+        if has_leves:
+            missing_paths.append("/leves/99999999.html")
         for missing in missing_paths:
             status, _, _ = fetch(missing)
             assert status == 404, f"{missing}: expected 404, got {status}"
@@ -447,6 +477,17 @@ def verify(output: Path, domestic: bool) -> None:
                 if has_emotes
                 else []
             ),
+            *(
+                [
+                    ("leves/index.html", "/leves/index.html"),
+                    ("leves/1635.html", "/leves/1635.html"),
+                    ("leves/911.html", "/leves/911.html"),
+                    ("leves/794.html", "/leves/794.html"),
+                    ("npcs/1037263.html", "/npcs/1037263.html"),
+                ]
+                if has_leves
+                else []
+            ),
             *((p, "/" + p) for p in sorted(expected_static_html)),
         ]
 
@@ -464,6 +505,8 @@ def verify(output: Path, domestic: bool) -> None:
                 assert "npc-fields" in parser.ids, f"{url_path}: missing static npc facts"
             elif directory == "emotes" and name != "index.html":
                 assert "emote-fields" in parser.ids, f"{url_path}: missing static emote facts"
+            elif directory == "leves" and name != "index.html":
+                assert "leve-fields" in parser.ids, f"{url_path}: missing static leve facts"
             elif url_path.startswith("/quests/index.html?quest="):
                 assert parser.quest_fallback, f"{url_path}: missing static quest relations"
             elif logical_path == "labs/quest-atlas.html":
@@ -482,7 +525,7 @@ def verify(output: Path, domestic: bool) -> None:
 
         print(
             f"Verified SSR release ({db_item_count:,} items, {db_quest_count:,} quests, {db_npc_count:,} npcs, "
-            f"{db_emote_count:,} emotes, {len(expected_static_html)} prerendered pages, "
+            f"{db_emote_count:,} emotes, {db_leve_count:,} leves, {len(expected_static_html)} prerendered pages, "
             f"{len(pages_to_check)} live HTTP checks via {Path(runtime).name})"
         )
     finally:

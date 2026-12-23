@@ -75,7 +75,11 @@ USED_CSVS = (
     "CompanyCraftSupplyItem.csv", "CompanyCraftDraft.csv", "CompanyCraftDraftCategory.csv",
     "CompanyCraftType.csv",
     "Leve.csv", "LeveRewardItem.csv", "LeveRewardItemGroup.csv", "CraftLeve.csv",
-    "LeveAssignmentType.csv",
+    "LeveAssignmentType.csv", "LeveClient.csv", "LeveVfx.csv", "LeveString.csv",
+    "GuildleveAssignment.csv", "Town.csv",
+    "GatheringLeve.csv", "GatheringLeveRule.csv", "GatheringLeveRoute.csv",
+    "BattleLeve.csv", "BattleLeveRule.csv",
+    "CompanyLeve.csv", "CompanyLeveRule.csv",
     "LotteryExchangeShop.csv",
     "InclusionShop.csv", "InclusionShopCategory.csv", "InclusionShopSeries.csv", "FateShop.csv",
     "ArrayEventHandler.csv", "WKSTreasure.csv",
@@ -508,16 +512,31 @@ def build(
                     quest_npc_ids.add(int(meta["npc"]))
         for d in quests_doc.get("duties", ()):
             duty_ids.add(int(d["id"]))
+    hq_item_ids = {iid for iid, row in raw_by_id.items() if as_flag(row, "CanBeHq")}
     gathering_doc = build_gathering(csv_dir, valid_item_ids, valid_quests=valid_quest_ids or None)
     fishing_doc = build_fishing(csv_dir, valid_item_ids)
     retainer_doc = build_retainer_tasks(csv_dir, valid_item_ids)
     company_crafts_doc = build_company_crafts(csv_dir, valid_item_ids)
-    leves_doc = build_leves(csv_dir, valid_item_ids)
+    leves_doc = build_leves(
+        csv_dir,
+        valid_item_ids,
+        hq_items=hq_item_ids,
+        fishing_spots=fishing_doc["spots"] if fishing_doc is not None else None,
+        valid_quests=valid_quest_ids or None,
+    )
+    leve_npc_ids: set[int] = set()
+    if leves_doc is not None:
+        for lv in leves_doc.get("leves", ()):
+            if lv.get("issuerNpcId"):
+                leve_npc_ids.add(int(lv["issuerNpcId"]))
+            if lv.get("turninNpcId"):
+                leve_npc_ids.add(int(lv["turninNpcId"]))
     npcs_doc = build_npcs(
         csv_dir,
         valid_item_ids,
         shop_npc_ids=shop_npc_ids,
         quest_npc_ids=quest_npc_ids,
+        leve_npc_ids=leve_npc_ids,
     )
     ach_source_pairs: set[tuple[int, int]] = set()
     if achievements_doc is not None:
@@ -542,6 +561,8 @@ def build(
         referenced_map_ids.update(gathering_doc.get("mapIds", ()))
     if fishing_doc is not None:
         referenced_map_ids.update(fishing_doc.get("mapIds", ()))
+    if leves_doc is not None:
+        referenced_map_ids.update(leves_doc.get("mapIds", ()))
     if quests_doc is not None:
         for q in quests_doc.get("quests", []):
             ic = q.get("requirements", {}).get("issuerCoord")

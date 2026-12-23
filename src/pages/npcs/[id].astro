@@ -24,6 +24,7 @@ if (npc) {
   if (npc.flags & 4) roleTags.push('任务');
   if (npc.flags & 8) roleTags.push('九宫幻卡');
   if (npc.flags & 16) roleTags.push('老主顾');
+  if (npc.flags & 64) roleTags.push('理符');
 }
 
 const raceDisplay = npc ? [npc.raceName, npc.tribeName].filter(Boolean).join(' · ') : '';
@@ -38,11 +39,13 @@ const rows: FieldRow[] = npc ? [
 ] : [];
 
 const totalQuests = npc ? npc.issuedQuests.length + npc.targetQuests.length : 0;
+const totalLeves = npc ? npc.issuedLeves.length + npc.turninLeves.length : 0;
 const showAppearance = Boolean(npc && ((npc.preview && hasPreview) || npc.equipment.length > 0));
 const quickLinks: { href: string; label: string; count?: number }[] = npc ? [
   ...(npc.locations.length > 0 ? [{ href: '#出现位置', label: '位置', count: npc.locations.length }] : []),
   ...(npc.shops.length > 0 ? [{ href: '#商店与兑换', label: '商店', count: npc.shops.length }] : []),
   ...(totalQuests > 0 ? [{ href: '#相关任务', label: '任务', count: totalQuests }] : []),
+  ...(totalLeves > 0 ? [{ href: '#相关理符', label: '理符', count: totalLeves }] : []),
   ...(npc.tripleTriad ? [{ href: '#九宫幻卡', label: '九宫幻卡' }] : []),
   ...(npc.satisfaction ? [{ href: '#老主顾', label: '老主顾' }] : []),
   ...(showAppearance ? [{ href: '#外观与穿搭', label: '外观与穿搭', ...(npc.equipment.length > 0 ? { count: npc.equipment.length } : {}) }] : []),
@@ -243,6 +246,60 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                     questIcon={q.questIcon}
                     genreName={q.genreName}
                     roleLabel="交付"
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {totalLeves > 0 && (
+        <section class="npc-section">
+          <h2 id="相关理符" class="anchored-heading">相关理符（{totalLeves}）<SectionAnchor id="相关理符" label="相关理符"/></h2>
+          {npc.issuedLeves.length > 0 && (
+            <div class="relation-group">
+              <h3 class="relation-group-title">
+                <span>理符发行</span>
+                <span class="craft-count">· {npc.issuedLeves.length} 个</span>
+              </h3>
+              <ul class="relation-rows">
+                {npc.issuedLeves.map(lv => (
+                  <QuestRow
+                    href={detailUrl('leves', lv.id)}
+                    questName={lv.name}
+                    level={lv.level}
+                    questIcon="leve"
+                    genreName={lv.typeName && lv.typeName !== lv.categoryLabel ? `${lv.categoryLabel} · ${lv.typeName}` : lv.categoryLabel}
+                    roleLabel={lv.isTurnin ? '接取 / 报告' : '发行'}
+                    tags={[
+                      ...(lv.repeats > 0 ? [`连交 ×${lv.repeats + 1}`] : []),
+                      ...(lv.allowanceCost > 1 ? [`限额 ×${lv.allowanceCost}`] : []),
+                    ]}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+          {npc.turninLeves.length > 0 && (
+            <div class="relation-group">
+              <h3 class="relation-group-title">
+                <span>理符交纳</span>
+                <span class="craft-count">· {npc.turninLeves.length} 个</span>
+              </h3>
+              <ul class="relation-rows">
+                {npc.turninLeves.map(lv => (
+                  <QuestRow
+                    href={detailUrl('leves', lv.id)}
+                    questName={lv.name}
+                    level={lv.level}
+                    questIcon="leve"
+                    genreName={lv.typeName && lv.typeName !== lv.categoryLabel ? `${lv.categoryLabel} · ${lv.typeName}` : lv.categoryLabel}
+                    roleLabel="交纳"
+                    tags={[
+                      ...(lv.repeats > 0 ? [`连交 ×${lv.repeats + 1}`] : []),
+                      ...(lv.allowanceCost > 1 ? [`限额 ×${lv.allowanceCost}`] : []),
+                    ]}
                   />
                 ))}
               </ul>

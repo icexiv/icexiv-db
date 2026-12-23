@@ -230,10 +230,70 @@ pub fn load_emote_icons(data_dir: &Path) -> Result<BTreeSet<u32>> {
     Ok(ids)
 }
 
+pub fn load_leve_icons(data_dir: &Path) -> Result<BTreeSet<u32>> {
+    let conn = open_db(data_dir)?;
+    let has_leves: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'leves')",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut ids = BTreeSet::new();
+    if has_leves {
+        let mut col_stmt = conn.prepare("PRAGMA table_info(leves)")?;
+        let mut has_vfx_cols = false;
+        for row in col_stmt.query_map([], |r| r.get::<_, String>(1))? {
+            if row? == "vfx_icon" {
+                has_vfx_cols = true;
+                break;
+            }
+        }
+        if has_vfx_cols {
+            let mut stmt = conn.prepare(
+                "SELECT vfx_icon, frame_icon, city_icon FROM leves",
+            )?;
+            for row in stmt.query_map([], |r| {
+                Ok((r.get::<_, u32>(0)?, r.get::<_, u32>(1)?, r.get::<_, u32>(2)?))
+            })? {
+                let (vfx, frame, city) = row?;
+                if vfx > 0 {
+                    ids.insert(vfx);
+                }
+                if frame > 0 {
+                    ids.insert(frame);
+                }
+                if city > 0 {
+                    ids.insert(city);
+                }
+            }
+        }
+    }
+
+    let has_lookups: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lookups')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_lookups {
+        let mut stmt = conn.prepare(
+            "SELECT id, value_json FROM lookups WHERE kind = 'leve_assignment_types'",
+        )?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, value_json) = row?;
+            let rec: GenreRecord = serde_json::from_str(&value_json)
+                .with_context(|| format!("parse leve_assignment_types lookup {id}"))?;
+            if let Some(icon) = rec.icon.filter(|&v| v > 0) {
+                ids.insert(icon);
+            }
+        }
+    }
+    Ok(ids)
+}
+
 pub fn collect_icon_ids(
     items: &ItemsDoc,
     quests: &QuestsDoc,
     emote_icons: &BTreeSet<u32>,
+    leve_icons: &BTreeSet<u32>,
 ) -> BTreeSet<u32> {
     let mut ids = BTreeSet::new();
     for item in &items.items {
@@ -252,6 +312,11 @@ pub fn collect_icon_ids(
         }
     }
     for &id in emote_icons {
+        if id > 0 {
+            ids.insert(id);
+        }
+    }
+    for &id in leve_icons {
         if id > 0 {
             ids.insert(id);
         }
@@ -532,11 +597,12 @@ mod tests {
         .unwrap();
 
         let emote_icons = BTreeSet::from([246201, 0]);
+        let leve_icons = BTreeSet::from([80005, 80017, 80033, 62508, 0]);
         assert_eq!(
-            collect_icon_ids(&items, &quests, &emote_icons),
+            collect_icon_ids(&items, &quests, &emote_icons, &leve_icons),
             BTreeSet::from([
                 60430, 60453, 60561, 61412, 62108, 62109, 62110, 62111, 62112, 62113, 62114,
-                62115, 65002, 71001, 246201,
+                62115, 62508, 65002, 71001, 80005, 80017, 80033, 246201,
             ])
         );
         assert_eq!(collect_portrait_ids(&items), BTreeSet::from([190301]));
@@ -555,11 +621,14 @@ mod tests {
              CREATE TABLE items (id INTEGER PRIMARY KEY, icon INTEGER, portrait_json TEXT, orchestrion TEXT, preview_json TEXT);
              CREATE TABLE quests (id INTEGER PRIMARY KEY, icon INTEGER);
              CREATE TABLE emotes (id INTEGER PRIMARY KEY, icon INTEGER);
+             CREATE TABLE leves (id INTEGER PRIMARY KEY, vfx_icon INTEGER, frame_icon INTEGER, city_icon INTEGER, issuer_icon INTEGER);
              CREATE TABLE maps (id INTEGER PRIMARY KEY, tex_id TEXT);
              INSERT INTO lookups VALUES ('quest_genres', '1', '{\"name\":\"主线\",\"category\":1,\"icon\":61412}');
+             INSERT INTO lookups VALUES ('leve_assignment_types', '11', '{\"name\":\"炼金术士\",\"icon\":62508,\"category\":\"craft\"}');
              INSERT INTO items VALUES (1, 65002, '{\"肖像\":[[\"背景\",\"骑士\",190301]]}', 'music/ffxiv/Orchestrion/BGM_ORCH_001.scd', '{\"kind\":\"weapon\",\"slot\":1,\"modelMain\":\"17179934921\"}');
              INSERT INTO quests VALUES (65537, 71001);
              INSERT INTO emotes VALUES (1, 246201), (2, 0), (158, 246315);
+             INSERT INTO leves VALUES (1635, 80033, 80005, 80017, 110135);
              INSERT INTO maps VALUES (2, 'f1t1/00'), (3, 'default/00'), (4, '');",
         )
         .unwrap();
@@ -568,14 +637,16 @@ mod tests {
         let items = load_items(dir.path()).unwrap();
         let quests = load_quests(dir.path()).unwrap();
         let emote_icons = load_emote_icons(dir.path()).unwrap();
+        let leve_icons = load_leve_icons(dir.path()).unwrap();
         let maps = load_map_tex_ids(dir.path()).unwrap();
         assert_eq!(maps, BTreeSet::from(["f1t1/00".to_string()]));
         assert_eq!(emote_icons, BTreeSet::from([246201, 246315]));
+        assert_eq!(leve_icons, BTreeSet::from([62508, 80005, 80017, 80033]));
         assert_eq!(
-            collect_icon_ids(&items, &quests, &emote_icons),
+            collect_icon_ids(&items, &quests, &emote_icons, &leve_icons),
             BTreeSet::from([
                 60430, 60453, 60561, 61412, 62108, 62109, 62110, 62111, 62112, 62113, 62114,
-                62115, 65002, 71001, 246201, 246315,
+                62115, 62508, 65002, 71001, 80005, 80017, 80033, 246201, 246315,
             ])
         );
         assert_eq!(collect_portrait_ids(&items), BTreeSet::from([190301]));

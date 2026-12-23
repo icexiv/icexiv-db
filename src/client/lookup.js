@@ -1,4 +1,4 @@
-// Site-wide unified lookup (Ctrl+K): searches Items, Quests, Duties, NPCs, and Emotes from any page.
+// Site-wide unified lookup (Ctrl+K): searches Items, Quests, Leves, Duties, NPCs, and Emotes from any page.
 import {iconUrl} from './assets.js';
 import {cleanQuestName, createQuestIcon, questDetailHref, resolveQuestIcon} from './quest-ui.js';
 
@@ -9,14 +9,17 @@ if (form) {
   const assets = new URL(form.dataset.assets || './', location.href);
   const itemsUrl = new URL(form.dataset.itemsUrl || 'items/index.html', location.href);
   const questsUrl = new URL(form.dataset.questsUrl || 'quests/index.html', location.href);
+  const levesUrl = new URL(form.dataset.levesUrl || 'leves/index.html', location.href);
   const npcsUrl = new URL(form.dataset.npcsUrl || 'npcs/index.html', location.href);
   const emotesUrl = new URL(form.dataset.emotesUrl || 'emotes/index.html', location.href);
   const itemsIndexUrl = form.dataset.itemsIndex ? new URL(form.dataset.itemsIndex, location.href) : null;
   const questsIndexUrl = form.dataset.questsIndex ? new URL(form.dataset.questsIndex, location.href) : null;
   const questsGraphUrl = form.dataset.questsGraph ? new URL(form.dataset.questsGraph, location.href) : null;
+  const levesIndexUrl = form.dataset.levesIndex ? new URL(form.dataset.levesIndex, location.href) : null;
   const npcsIndexUrl = form.dataset.npcsIndex ? new URL(form.dataset.npcsIndex, location.href) : null;
   const emotesIndexUrl = form.dataset.emotesIndex ? new URL(form.dataset.emotesIndex, location.href) : null;
   const preferQuest = form.dataset.section === 'quests';
+  const preferLeve = form.dataset.section === 'leves';
   const preferNpc = form.dataset.section === 'npcs';
   const preferEmote = form.dataset.section === 'emotes';
 
@@ -30,7 +33,7 @@ if (form) {
 
   let pending = null;
   let revision = 0;
-  let lastTotals = { items: 0, quests: 0, duties: 0, npcs: 0, emotes: 0 };
+  let lastTotals = { items: 0, quests: 0, leves: 0, duties: 0, npcs: 0, emotes: 0 };
 
   async function fetchJson(url) {
     if (!url) return null;
@@ -45,13 +48,17 @@ if (form) {
         itemsIndexUrl ? Promise.all([fetchJson(itemsIndexUrl), fetchJson(new URL('filters.json', itemsIndexUrl))]) : [null, null],
         questsIndexUrl ? Promise.all([fetchJson(questsIndexUrl), fetchJson(new URL('filters.json', questsIndexUrl))]) : [null, null],
         questsGraphUrl ? fetchJson(questsGraphUrl).catch(() => null) : null,
+        levesIndexUrl ? Promise.all([fetchJson(levesIndexUrl), fetchJson(new URL('filters.json', levesIndexUrl))]).catch(() => [null, null]) : [null, null],
         npcsIndexUrl ? Promise.all([fetchJson(npcsIndexUrl), fetchJson(new URL('filters.json', npcsIndexUrl))]).catch(() => [null, null]) : [null, null],
         emotesIndexUrl ? Promise.all([fetchJson(emotesIndexUrl), fetchJson(new URL('filters.json', emotesIndexUrl))]).catch(() => [null, null]) : [null, null],
-      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph, [npcRows, npcFilters], [emoteRows, emoteFilters]]) => ({
+      ]).then(([[itemRows, itemFilters], [questRows, questFilters], questGraph, [leveRows, leveFilters], [npcRows, npcFilters], [emoteRows, emoteFilters]]) => ({
         items: itemRows || [],
         itemCategories: itemFilters?.categories || {},
         quests: questRows || [],
         questCategories: questFilters?.categories || {},
+        leves: leveRows || [],
+        leveTypes: leveFilters?.assignmentTypes || {},
+        levePlaces: leveFilters?.places || {},
         npcs: npcRows || [],
         npcPlaces: npcFilters?.places || {},
         emotes: emoteRows || [],
@@ -145,6 +152,28 @@ if (form) {
       }
       questHits.sort((a, b) => a.rank - b.rank || a.level - b.level || a.name.localeCompare(b.name, 'zh-CN'));
 
+      // 3b. Leves (name, turn-in item name, client name, ID)
+      const leveHits = [];
+      let leveTotal = 0;
+      for (const row of data.leves) {
+        const [id, name, level, , assignType, , issuedPlaceId, , , , , clientName, turnInName, turnInQty] = row;
+        const nameLow = (name || '').toLowerCase();
+        const turnInLow = (turnInName || '').toLowerCase();
+        const clientLow = (clientName || '').toLowerCase();
+        const idStr = String(id);
+        const nameMatch = nameLow.includes(query) || idStr.includes(query);
+        const auxMatch = turnInLow.includes(query) || clientLow.includes(query);
+        if (!nameMatch && !auxMatch) continue;
+        leveTotal++;
+        const rank = nameMatch ? rankOf(nameLow, idStr, query) : 2;
+        if (leveHits.length === 5 && leveHits[4].rank < rank) continue;
+        const typeName = data.leveTypes[String(assignType)]?.name || '理符';
+        const placeName = issuedPlaceId ? (data.levePlaces[String(issuedPlaceId)] || '') : '';
+        leveHits.push({ id, name, level, typeName, placeName, turnInName, turnInQty, rank });
+        leveHits.sort((a, b) => a.rank - b.rank || a.level - b.level || a.id - b.id);
+        if (leveHits.length > 5) leveHits.pop();
+      }
+
       // 4. NPCs
       const npcHits = [];
       let npcTotal = 0;
@@ -207,7 +236,7 @@ if (form) {
       }
 
       const itemTotal = gearTotal + otherItemTotal;
-      lastTotals = { items: itemTotal, quests: questHits.length, duties: dutyHits.length, npcs: npcTotal, emotes: emoteTotal };
+      lastTotals = { items: itemTotal, quests: questHits.length, leves: leveTotal, duties: dutyHits.length, npcs: npcTotal, emotes: emoteTotal };
 
       // Build ordered sections: prefer slash-triggered emotes or current section unless another has an exact match.
       const sections = [
@@ -216,7 +245,7 @@ if (form) {
           title: `装备 · ${gearTotal}`,
           entries: gearHits,
           bestRank: gearHits[0]?.rank ?? 9,
-          priority: preferQuest || preferNpc || preferEmote ? 2 : 0,
+          priority: preferQuest || preferLeve || preferNpc || preferEmote ? 2 : 0,
           render(entry) {
             const link = document.createElement('a');
             link.href = new URL(`items/${entry.id}.html`, assets).href;
@@ -236,7 +265,7 @@ if (form) {
           title: `其他物品 · ${otherItemTotal}`,
           entries: otherItemHits,
           bestRank: otherItemHits[0]?.rank ?? 9,
-          priority: preferQuest || preferNpc || preferEmote ? 3 : 1,
+          priority: preferQuest || preferLeve || preferNpc || preferEmote ? 3 : 1,
           render(entry) {
             const link = document.createElement('a');
             link.href = new URL(`items/${entry.id}.html`, assets).href;
@@ -292,6 +321,27 @@ if (form) {
           },
         },
         {
+          key: 'leves',
+          title: `理符 · ${leveTotal}`,
+          entries: leveHits,
+          bestRank: leveHits[0]?.rank ?? 9,
+          priority: preferLeve ? 0 : 3,
+          render(entry) {
+            const link = document.createElement('a');
+            link.href = new URL(`leves/${entry.id}.html`, assets).href;
+            const icon = createQuestIcon('leve', { size: 22, className: 'lookup-quest-icon', showTitle: false, assetRoot: assets });
+            const label = document.createElement('span');
+            label.textContent = entry.name;
+            const meta = document.createElement('small');
+            const parts = [`${entry.typeName} · Lv.${entry.level}`];
+            if (entry.turnInName) parts.push(`${entry.turnInName}×${entry.turnInQty || 1}`);
+            else if (entry.placeName) parts.push(entry.placeName);
+            meta.textContent = parts.join(' · ');
+            link.append(icon, label, meta);
+            return link;
+          },
+        },
+        {
           key: 'npcs',
           title: `NPC · ${npcTotal}`,
           entries: npcHits,
@@ -311,6 +361,7 @@ if (form) {
             if (entry.flags & 4) tags.push('任务');
             if (entry.flags & 8) tags.push('幻卡');
             if (entry.flags & 16) tags.push('老主顾');
+            if (entry.flags & 64) tags.push('理符');
             tags.push(`#${entry.id}`);
             meta.textContent = tags.join(' · ');
             link.append(mark, label, meta);
@@ -360,29 +411,34 @@ if (form) {
         }
       }
 
-      if (itemTotal || questHits.length || npcTotal || emoteTotal) {
+      if (itemTotal || questHits.length || leveTotal || npcTotal || emoteTotal) {
         const footer = document.createElement('div');
         footer.className = 'lookup-footer';
         const footerLinks = [];
         if (emoteTotal) {
           const url = new URL(emotesUrl);
           url.searchParams.set('q', rawQuery);
-          footerLinks.push([`查看全部 ${emoteTotal} 个动作 →`, url.href, (isSlashQuery || preferEmote) ? 0 : 4]);
+          footerLinks.push([`查看全部 ${emoteTotal} 个动作 →`, url.href, (isSlashQuery || preferEmote) ? 0 : 5]);
         }
         if (itemTotal) {
           const url = new URL(itemsUrl);
           url.searchParams.set('q', rawQuery);
-          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest || preferNpc || preferEmote || isSlashQuery ? 1 : 0]);
+          footerLinks.push([`查看全部 ${itemTotal} 个物品 →`, url.href, preferQuest || preferLeve || preferNpc || preferEmote || isSlashQuery ? 1 : 0]);
         }
         if (questHits.length) {
           const url = new URL(questsUrl);
           url.searchParams.set('q', rawQuery);
           footerLinks.push([`查看全部 ${questHits.length} 个任务 →`, url.href, preferQuest ? 0 : 2]);
         }
+        if (leveTotal) {
+          const url = new URL(levesUrl);
+          url.searchParams.set('q', rawQuery);
+          footerLinks.push([`查看全部 ${leveTotal} 个理符 →`, url.href, preferLeve ? 0 : 3]);
+        }
         if (npcTotal) {
           const url = new URL(npcsUrl);
           url.searchParams.set('q', rawQuery);
-          footerLinks.push([`查看全部 ${npcTotal} 个 NPC →`, url.href, preferNpc ? 0 : 3]);
+          footerLinks.push([`查看全部 ${npcTotal} 个 NPC →`, url.href, preferNpc ? 0 : 4]);
         }
         footerLinks.sort((a, b) => a[2] - b[2]);
         for (const [text, href] of footerLinks) {
@@ -394,7 +450,7 @@ if (form) {
         fragment.append(footer);
       } else if (!dutyHits.length) {
         const empty = document.createElement('p');
-        empty.textContent = '没有找到匹配的物品、任务、副本、NPC 或情感动作';
+        empty.textContent = '没有找到匹配的物品、任务、理符、副本、NPC 或情感动作';
         fragment.append(empty);
       }
 
@@ -416,15 +472,17 @@ if (form) {
     const isSlash = rawQuery.startsWith('/');
     const targetUrl = (isSlash && lastTotals.emotes > 0)
       ? emotesUrl
-      : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes > 0)
+      : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.leves === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes > 0)
         ? emotesUrl
-        : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.emotes === 0 && lastTotals.npcs > 0)
-          ? npcsUrl
-          : (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
-            ? questsUrl
-            : (lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes === 0 && lastTotals.items > 0)
-              ? itemsUrl
-              : (preferEmote ? emotesUrl : preferNpc ? npcsUrl : preferQuest ? questsUrl : itemsUrl);
+        : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes === 0 && lastTotals.leves > 0)
+          ? levesUrl
+          : (lastTotals.items === 0 && lastTotals.quests === 0 && lastTotals.leves === 0 && lastTotals.duties === 0 && lastTotals.emotes === 0 && lastTotals.npcs > 0)
+            ? npcsUrl
+            : (lastTotals.items === 0 && (lastTotals.quests > 0 || lastTotals.duties > 0))
+              ? questsUrl
+              : (lastTotals.quests === 0 && lastTotals.leves === 0 && lastTotals.duties === 0 && lastTotals.npcs === 0 && lastTotals.emotes === 0 && lastTotals.items > 0)
+                ? itemsUrl
+                : (preferEmote ? emotesUrl : preferLeve ? levesUrl : preferNpc ? npcsUrl : preferQuest ? questsUrl : itemsUrl);
     form.action = targetUrl.href;
   });
 

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -52,6 +53,27 @@ const HAS_V8_SOURCES = hasTable('gathering_points') && hasTable('fishing_spots')
 const HAS_NPCS_TABLE = hasTable('npcs');
 const HAS_ACHIEVEMENTS_TABLE = hasTable('achievements');
 const HAS_EMOTES_TABLE = hasTable('emotes');
+const HAS_V9_LEVES = (() => {
+  if (!HAS_V8_SOURCES) return false;
+  const dbPath = fileURLToPath(new URL('../../cdn/data/icexiv.sqlite', import.meta.url));
+  const query = 'PRAGMA table_info(leves)';
+  if (typeof globalThis.Bun !== 'undefined') {
+    const { Database } = req('bun:sqlite');
+    const db = new Database(dbPath, { readonly: true });
+    try {
+      return db.prepare(query).all().some(col => col.name === 'category');
+    } finally {
+      db.close();
+    }
+  }
+  const { DatabaseSync } = req('node:sqlite');
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db.prepare(query).all().some(col => col.name === 'category');
+  } finally {
+    db.close();
+  }
+})();
 
 function readNpcFilterCounts() {
   if (!HAS_NPCS_TABLE) return { shop: 0, shopLocated: 0, located: 0 };
@@ -2181,7 +2203,8 @@ test('Phase 2 item sources: gathering, fishing, retainer, company craft, leves, 
   await expect(levePanel).toBeVisible();
   await expect(levePanel.locator('.leve-row')).toHaveCount(0);
   await expect(levePanel.locator('.quest-row-item')).toHaveCount(6);
-  await expect(levePanel.locator('.quest-row-item.relation-row-linkable')).toHaveCount(0);
+  await expect(levePanel.locator('.quest-row-item.relation-row-linkable')).toHaveCount(6);
+  await expect(levePanel.locator('.quest-row-item a.relation-row-link').first()).toHaveAttribute('href', /\/leves\/\d+\.html$/);
   const firstLeveIcon = levePanel.locator('.quest-row-item .relation-quest-icon[data-quest-icon="leve"] img').first();
   await expect(firstLeveIcon).toBeVisible();
   await expect(firstLeveIcon).toHaveAttribute('src', /quest-icons\/leve\.png$/);
@@ -2468,4 +2491,128 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
   for (const b of mobileLayout.camBtns) expect(b.h).toBeGreaterThan(0);
   expect(mobileLayout.activeInView).toBe(true);
   expect(mobileLayout.candInView).toBe(true);
+});
+
+test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map modal, cross-links, Ctrl+K & 390px mobile zero overflow', async ({ page }) => {
+  test.skip(!HAS_V9_LEVES, 'Requires Schema v9 leves table');
+  const errors = [];
+  page.on('pageerror', err => {
+    if (/ViewTransition/.test(err.message)) return;
+    errors.push(err.message);
+  });
+
+  // Serve locally extracted 65 leve tarot WebPs from cdn/assets/icons/ when present on disk
+  // so 3-layer tarot plates render real pixels even before TOS sync.
+  const localIconsDir = fileURLToPath(new URL('../../cdn/assets/icons', import.meta.url));
+  const hasLocalTarot = existsSync(`${localIconsDir}/80005.webp`);
+  if (hasLocalTarot) {
+    await page.route('**/icons/*.webp', async route => {
+      const m = route.request().url().match(/\/icons\/(\d+)\.webp(?:\?.*)?$/);
+      if (m) {
+        const localFile = `${localIconsDir}/${m[1]}.webp`;
+        if (existsSync(localFile)) {
+          await route.fulfill({
+            status: 200,
+            contentType: 'image/webp',
+            body: readFileSync(localFile),
+          });
+          return;
+        }
+      }
+      await route.continue();
+    });
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // 1. App Rail has 5 tabs in canonical order: 物品 -> 任务 -> 理符 -> NPC -> 动作
+  await page.goto('leves/index.html');
+  const navLabels = await page.locator('.primary-nav a span').allTextContents();
+  expect(navLabels).toEqual(['物品', '任务', '理符', 'NPC', '动作']);
+  await expect(page.locator('.primary-nav a[aria-current="location"]')).toContainText('理符');
+
+  // 2. /leves/ catalog: pure-text tabs without parenthesized counts, filtering, linked job select & pagination
+  const tabTexts = await page.locator('#leve-catalog .view-tabs button').allTextContents();
+  expect(tabTexts).toEqual(['全部', '制作', '采集', '战斗', '军队']);
+  await expect(page.locator('#leve-catalog-status')).toContainText('1,757');
+  await expect(page.locator('#leve-catalog .quest-row-item')).toHaveCount(50);
+
+  // Switch to 制作 tab -> job dropdown narrows to 8 crafters
+  await page.locator('#leve-catalog .view-tabs button', { hasText: '制作' }).click();
+  await expect(page.locator('#leve-catalog-status')).toContainText('1,120');
+  const craftOptionCount = await page.locator('#leve-catalog .leve-filters select').first().locator('option').count();
+  expect(craftOptionCount).toBe(9); // 全部类别 + 8 生产
+
+  // Filter by keyword 巨匠药酒
+  const qInput = page.locator('#leve-catalog .leve-filters input[type="search"]');
+  await qInput.fill('巨匠药酒');
+  await expect(page.locator('#leve-catalog-status')).toContainText('找到 1 / 1,757');
+  await expect(page.locator('#leve-catalog .quest-row-item a.relation-row-link').first()).toContainText('提高品质用的炼金药');
+
+  // Click through to /leves/1635.html
+  await page.locator('#leve-catalog .quest-row-item a.relation-row-link').first().click();
+  await expect(page).toHaveURL(/\/leves\/1635\.html$/);
+  await expect(page.locator('h1')).toContainText('制作委托：提高品质用的炼金药');
+
+  // 3. /leves/1635.html: 3-layer LevePlate, dual NPCs, map dialog, HQ x2 rewards & reward pool
+  const plateImgs = page.locator('.leve-plate-canvas img');
+  await expect(plateImgs).toHaveCount(3);
+  await expect(plateImgs.nth(0)).toHaveAttribute('src', /\/80033\.webp$/);
+  await expect(plateImgs.nth(1)).toHaveAttribute('src', /\/80005\.webp$/);
+  await expect(plateImgs.nth(2)).toHaveAttribute('src', /\/80017\.webp$/);
+  if (hasLocalTarot) {
+    for (let i = 0; i < 3; i++) {
+      await expect.poll(() => plateImgs.nth(i).evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    }
+  }
+  await expect(page.locator('.leve-npc-card')).toHaveCount(2);
+  await expect(page.locator('#leve-detail')).toContainText('复读生 本格尔');
+  await expect(page.locator('.leve-reward-table')).toContainText('2,497,740');
+  await expect(page.locator('.leve-reward-table')).toContainText('10,000');
+  await expect(page.locator('.leve-reward-pool .leve-reward-item')).not.toHaveCount(0);
+
+  // Open map dialog on issuer NPC button -> both issuer & turn-in pins exist on the same map
+  await page.locator('.leve-npc-card [data-map-trigger]').first().click();
+  await expect(page.locator('.map-dialog[open]')).toBeVisible();
+  await page.locator('.map-close-btn').click();
+  await expect(page.locator('.map-dialog[open]')).toHaveCount(0);
+
+  // 4. Cross-link: Leve #1635 -> Issuer NPC #1037263 格里格 -> 相关理符 section -> Item #36115 -> Leve #1635
+  await page.locator('.leve-npc-link', { hasText: '格里格' }).click();
+  await expect(page).toHaveURL(/\/npcs\/1037263\.html$/);
+  await expect(page.locator('.npc-subtitle')).toContainText('理符');
+  await expect(page.locator('#相关理符')).toBeVisible();
+  await expect(page.locator('.npc-section a[href$="/leves/1635.html"]')).toContainText('制作委托：提高品质用的炼金药');
+
+  await page.goto('items/36115.html');
+  const useLeveLink = page.locator('db-relation-panel[data-direction="use"][data-kind="leve"] a[href$="/leves/1635.html"]');
+  await expect(useLeveLink).toBeVisible();
+  await useLeveLink.click();
+  await expect(page).toHaveURL(/\/leves\/1635\.html$/);
+
+  // 5. Large-scale 3.0 gold frame (#911) and GC company silver-blue frame (#794)
+  await page.goto('leves/911.html');
+  await expect(page.locator('.leve-plate-frame')).toHaveAttribute('src', /\/80002\.webp$/);
+  await expect(page.locator('.leve-eyebrow')).toContainText('限额 ×10');
+
+  await page.goto('leves/794.html');
+  await expect(page.locator('.leve-plate-frame')).toHaveAttribute('src', /\/80003\.webp$/);
+  await expect(page.locator('.leve-objective-box')).toContainText('脏乱黑豺');
+  await expect(page.locator('.leve-dynamic-rewards')).toContainText('军票');
+
+  // 6. Ctrl+K global lookup includes 理符 group with leve quest icon
+  await page.locator('#lookup-query').fill('提高品质用的炼金药');
+  await expect(page.locator('#lookup-results')).toContainText('理符 ·');
+  const lookupLeveLink = page.locator('#lookup-results a[href$="/leves/1635.html"]');
+  await expect(lookupLeveLink).toBeVisible();
+  await expect(lookupLeveLink.locator('.lookup-quest-icon img')).toHaveAttribute('src', /quest-icons\/leve\.png$/);
+
+  // 7. Mobile 390x844 zero horizontal overflow on 5-tab nav, /leves/ catalog & /leves/1635.html detail
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const url of ['leves/index.html', 'leves/1635.html', 'leves/911.html', 'leves/794.html', 'npcs/1037263.html']) {
+    await page.goto(url);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow, `${url} should have 0px horizontal overflow at 390px`).toBeLessThanOrEqual(0);
+  }
+  expect(errors).toEqual([]);
 });

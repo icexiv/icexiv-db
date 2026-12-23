@@ -17,6 +17,7 @@ FLAG_HAS_QUEST = 4
 FLAG_HAS_TRIPLE_TRIAD = 8
 FLAG_HAS_SATISFACTION = 16
 FLAG_IS_HUMANOID = 32
+FLAG_HAS_LEVE = 64
 
 CUSTOMIZE_COLS = (
     "Race", "Gender", "BodyType", "Height", "Tribe", "Face",
@@ -191,6 +192,7 @@ def build_npcs(
     *,
     shop_npc_ids: set[int] | None = None,
     quest_npc_ids: set[int] | None = None,
+    leve_npc_ids: set[int] | None = None,
 ) -> dict | None:
     """Build normalized ``npcs`` and ``npc_locations`` rows for all named ENpcResident entries."""
     csv_dir = Path(csv_dir)
@@ -350,6 +352,7 @@ def build_npcs(
     handler_edges = load_handler_edges(csv_dir) if triple_triad else {}
     shop_ids = shop_npc_ids or set()
     quest_ids = quest_npc_ids or set()
+    leve_ids = leve_npc_ids or set()
 
     def _resolve_triple_triad(roots: list[int]) -> dict | None:
         if not triple_triad or not roots:
@@ -436,6 +439,8 @@ def build_npcs(
             flags |= FLAG_HAS_SATISFACTION
         if is_humanoid:
             flags |= FLAG_IS_HUMANOID
+        if nid in leve_ids:
+            flags |= FLAG_HAS_LEVE
 
         npcs_out.append({
             "id": nid,

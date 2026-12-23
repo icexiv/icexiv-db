@@ -8,13 +8,16 @@ from scripts import db_data
 
 
 def _write_csv(path: Path, columns: list[str], rows: list[list]):
-    lines = [
-        ",".join(columns),
-        ",".join(["str"] * len(columns)),
-    ]
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(columns)
+    writer.writerow(["str"] * len(columns))
     for row in rows:
-        lines.append(",".join(f'"{v}"' if "," in str(v) else str(v) for v in row))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
+        writer.writerow([str(v) for v in row])
+    path.write_text(buf.getvalue(), encoding="utf-8-sig")
 
 
 def _read_items(db_path: Path) -> dict[int, dict]:
@@ -686,7 +689,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "8")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "9")
                 # Prices stored on items table
                 self.assertEqual(conn.execute("SELECT price_mid, price_low FROM items WHERE id = 4551").fetchone(), (28, 2))
 
@@ -1346,7 +1349,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "8")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "9")
                 # 1. Zero dangling item_id in item_relations (33138 filtered out)
                 dangling = conn.execute(
                     "SELECT COUNT(*) FROM item_relations ir LEFT JOIN items i ON i.id = ir.item_id WHERE i.id IS NULL"
@@ -1599,7 +1602,7 @@ class DbDataTests(unittest.TestCase):
 
             conn = sqlite3.connect(out_dir / "icexiv.sqlite")
             try:
-                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "8")
+                self.assertEqual(conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()[0], "9")
                 dangling = conn.execute(
                     "SELECT COUNT(*) FROM item_relations ir LEFT JOIN items i ON i.id = ir.item_id WHERE i.id IS NULL"
                 ).fetchone()[0]
@@ -1662,3 +1665,208 @@ class DbDataTests(unittest.TestCase):
             self.assertEqual(market["20003"]["s"]["rt"], 1)
             self.assertEqual(market["10372"]["s"]["cc"], 1)
             self.assertEqual(market["6141"]["s"]["lv"], 1)
+
+    def test_v9_leve_entity_and_prepare(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csv_dir = root / "csv"
+            out_dir = root / "cdn/data"
+            csv_dir.mkdir(parents=True)
+
+            _write_csv(csv_dir / "Item.csv", [
+                "#", "Name", "Icon", "ItemUICategory", "ItemSearchCategory",
+                "LevelEquip", "Rarity", "StackSize", "IsUnique", "IsUntradable", "CanBeHq",
+            ], [
+                [36115, "巨匠药酒", 20654, 44, 44, 1, 1, 999, "False", "False", "True"],
+                [10604, "灵银三尖枪", 32200, 5, 5, 50, 1, 1, "False", "False", "True"],
+                [43769, "极品白肉鱼", 29000, 47, 47, 1, 1, 999, "False", "False", "False"],
+                [6141, "强心剂", 20601, 44, 44, 1, 1, 999, "False", "False", "True"],
+            ])
+            _write_csv(csv_dir / "PlaceName.csv", ["#", "Name"], [
+                [3706, "旧萨雷安"],
+                [4504, "图莱尤拉"],
+                [4516, "遗产之地"],
+                [16, "拉诺西亚低地"],
+                [27, "利姆萨·罗敏萨"],
+                [28, "利姆萨·罗敏萨上层甲板"],
+            ])
+            _write_csv(csv_dir / "ExVersion.csv", ["#", "Name"], [
+                [0, "重生之境"],
+                [4, "晓月之终途"],
+                [5, "金曦之遗辉"],
+            ])
+            _write_csv(csv_dir / "TerritoryType.csv", ["#", "Map", "ExVersion"], [
+                [962, 693, 4],
+                [1185, 855, 5],
+                [1191, 861, 5],
+                [135, 16, 0],
+            ])
+            _write_csv(csv_dir / "Map.csv", ["#", "Id", "SizeFactor", "OffsetX", "OffsetY", "PlaceName", "PlaceNameSub", "PlaceNameRegion"], [
+                [693, "k5t1/00", 200, 0, 0, 3706, 0, 3706],
+                [855, "x6t1/00", 200, 0, 0, 4504, 0, 4504],
+                [861, "x6f5/00", 100, 0, 0, 4516, 0, 4516],
+                [16, "s1f2/00", 100, 0, 0, 16, 0, 16],
+            ])
+            _write_csv(csv_dir / "ENpcResident.csv", ["#", "Singular", "Title", "Map"], [
+                [1037263, "格里格", "理符发行人", 0],
+                [1037264, "阿尔德伊恩", "", 0],
+                [1048390, "玛利哈利", "理符发行人", 0],
+                [1048392, "布鲁克·佐恩", "", 0],
+                [1004735, "尤金", "军队理符发行人", 0],
+            ])
+            _write_csv(csv_dir / "ENpcBase.csv", ["#", "ModelChara", "ENpcData0"], [
+                [1037263, 0, 393251],
+                [1037264, 0, 0],
+                [1048390, 0, 393252],
+                [1048392, 0, 0],
+                [1004735, 0, 393239],
+            ])
+            _write_csv(csv_dir / "GuildleveAssignment.csv", ["#", "Type", "Unknown0", "Quest0", "RequiredGrandCompanyRank"], [
+                [393251, "行会理符发行处", 7, 69706, 0],
+                [393252, "行会理符发行处", 8, 70539, 0],
+                [393239, "军队理符发行处", 2, 0, 1],
+            ])
+            _write_csv(csv_dir / "Level.csv", ["#", "X", "Y", "Z", "Yaw", "Radius", "Type", "Object", "Map", "EventId", "Territory"], [
+                [1001, 50, 0, 60, 0, 0, 8, 1037263, 693, 0, 962],
+                [1002, 55, 0, 60, 0, 0, 8, 1037264, 693, 0, 962],
+                [1003, 120, 0, 90, 0, 0, 8, 1048390, 855, 0, 1185],
+                [1004, 130, 0, 90, 0, 0, 8, 1048392, 855, 0, 1185],
+                [1005, 100, 0, 200, 0, 0, 8, 1004735, 16, 0, 135],
+                # Out-of-bounds LevelStart for fishing leve (#1806 regression test)
+                [2001, 10, 0, -9999, 0, 0, 51, 0, 861, 0, 1191],
+                [2002, 110, 0, 220, 0, 0, 51, 0, 16, 0, 135],
+            ])
+            _write_csv(csv_dir / "FishingSpot.csv", ["#", "GatheringLevel", "TerritoryType", "PlaceName", "FishingSpotCategory", "X", "Z", "Radius", "Item0"], [
+                [324, 98, 1191, 4516, 0, 600, 800, 50, 43769],
+            ])
+            _write_csv(csv_dir / "FishParameter.csv", ["#", "Item", "GatheringItemLevel", "GatheringSubCategory", "FishingSpot", "IsHidden", "OceanStars"], [
+                [900, 43769, 0, 0, 324, "False", 0],
+            ])
+            _write_csv(csv_dir / "LeveAssignmentType.csv", ["#", "Icon", "Name"], [
+                [3, 62511, "园艺工"],
+                [4, 62512, "捕鱼人"],
+                [11, 62508, "炼金术士"],
+                [13, 61461, "黑涡团"],
+            ])
+            _write_csv(csv_dir / "Town.csv", ["#", "Name", "Icon"], [
+                [1, "利姆萨·罗敏萨", 60881],
+                [12, "旧萨雷安", 60887],
+                [14, "图莱尤拉", 60888],
+            ])
+            _write_csv(csv_dir / "LeveClient.csv", ["#", "Name"], [
+                [1, "复读生 本格尔"],
+                [2, "黑涡团补给官"],
+            ])
+            _write_csv(csv_dir / "LeveVfx.csv", ["#", "Effect", "Icon"], [
+                [2, "frame2", 80002],
+                [3, "frame3", 80003],
+                [5, "frame5", 80005],
+                [18, "vfx18", 80033],
+                [36, "vfx36", 80051],
+                [59, "vfx59", 80074],
+            ])
+            _write_csv(csv_dir / "LeveString.csv", ["#", "Objective"], [
+                [12, "到所有目标地点进行采集，并获得目标物品"],
+                [26, "保护目标的同时击退敌人"],
+                [33, "失败条件：失去所有<Sheet(BNpcName,IntegerParameter(1),0)/>"],
+            ])
+            _write_csv(csv_dir / "EventItem.csv", ["#", "Singular"], [
+                [2003145, "奶茶用的桂皮"],
+            ])
+            _write_csv(csv_dir / "BNpcName.csv", ["#", "Singular"], [
+                [500, "脏乱黑豺"],
+            ])
+            _write_csv(csv_dir / "GatheringLeveRule.csv", ["#", "Rule"], [
+                [3, "GatheringLeveSearchProcurance"],
+            ])
+            _write_csv(csv_dir / "GatheringLeve.csv", ["#", "Rule", "RequiredItem0", "RequiredItemQuantity0", "Objective0", "UseSecondaryTool"], [
+                [131289, 3, 2003145, 35, 12, "False"],
+            ])
+            _write_csv(csv_dir / "CompanyLeveRule.csv", ["#", "Type", "Objective", "Help"], [
+                [1, "CompanyLeveProtection", 26, 33],
+            ])
+            _write_csv(csv_dir / "CompanyLeve.csv", ["#", "Rule", "CompanyLeveStruct0BNpcName"], [
+                [196619, 1, 500],
+            ])
+            _write_csv(csv_dir / "CraftLeve.csv", ["#", "Leve", "Repeats", "Item0", "ItemCount0", "Item1", "ItemCount1", "Item2", "ItemCount2"], [
+                [918632, 1635, 0, 36115, 3, 0, 0, 0, 0],
+                # Multi-slot duplicate item (54 3.0 large-scale gear leves fix)
+                [918029, 912, 0, 10604, 1, 10604, 1, 10604, 1],
+                [918743, 1806, 0, 43769, 3, 0, 0, 0, 0],
+            ])
+            _write_csv(csv_dir / "Leve.csv", [
+                "#", "Name", "Description", "LeveClient", "LeveAssignmentType", "Town",
+                "ClassJobLevel", "TimeLimit", "AllowanceCost", "PlaceNameStart", "PlaceNameIssued",
+                "FishingSpot", "SpearfishingNotebook", "ClassJobCategory", "PlaceNameStartZone",
+                "IconCityState", "DataId", "MaxDifficulty", "ExpFactor", "ExpReward", "GilReward",
+                "LeveRewardItem", "LeveVfx", "LeveVfxFrame", "LevelLevemete", "IconIssuer", "LevelStart",
+            ], [
+                [1657, "大量采集：奶茶", "采集说明", 1, 3, 12, 86, 20, 1, 3706, 3706, 0, 0, 18, 3706, 80017, 131289, 1, 72, 0, 1000, 0, 18, 5, 1001, 110132, 0],
+                [1635, "制作委托：提高品质用的炼金药", "考试的日子近在眼前了。", 1, 11, 12, 86, 0, 1, 3706, 3706, 0, 0, 15, 3706, 80017, 918632, 0, 1, 1248870, 5000, 0, 18, 5, 1002, 110135, 0],
+                [912, "大规模制作委托：皇都防卫队的训练枪", "重整防卫体制。", 1, 11, 12, 50, 0, 10, 3706, 3706, 0, 0, 15, 3706, 80017, 918029, 0, 1, 500000, 2500, 0, 18, 2, 1002, 110089, 0],
+                [1806, "指定采集：极品夹饼的白肉鱼", "<UIForeground>F201F4</UIForeground><UIGlow>F201F5</UIGlow>采集方法：钓鱼<UIGlow>01</UIGlow><UIForeground>01</UIForeground>\n夹饼里面夹鱼肉！", 1, 4, 14, 98, 0, 1, 4516, 4504, 324, 0, 19, 4516, 80018, 918743, 0, 1, 2000000, 6000, 0, 59, 5, 1004, 110195, 2001],
+                [1777, "大量采集：图莱尤拉", "煎药。", 1, 3, 14, 96, 20, 1, 4504, 4504, 0, 0, 18, 4504, 80018, 131289, 1, 109, 0, 1200, 0, 18, 5, 1003, 110188, 0],
+                [794, "防卫指令：被野兽盯上的补给物资", "货物遭袭。", 2, 13, 1, 20, 20, 1, 16, 16, 0, 0, 34, 16, 80011, 196619, 4, 0.8, 0, 0, 0, 36, 3, 1005, 110048, 2002],
+            ])
+
+            manifest = db_data.build(csv_dir, out_dir)
+            self.assertEqual(manifest["files"]["database"]["leves"], 6)
+
+            conn = sqlite3.connect(out_dir / "icexiv.sqlite")
+            try:
+                # 1. Craft leve #1635: issuer=1037263, turnin=1037264, expansion=4, canHq=True
+                r1635 = conn.execute(
+                    "SELECT category, sub_kind, expansion, issuer_npc_id, turnin_npc_id, vfx_icon, frame_icon, city_icon, detail_json FROM leves WHERE id = 1635"
+                ).fetchone()
+                self.assertEqual(r1635[:8], ("craft", "craft", 4, 1037263, 1037264, 80033, 80005, 80017))
+                self.assertEqual(json.loads(r1635[8]), {"turnIns": [{"itemId": 36115, "qty": 3}], "canHq": True})
+
+                # 2. Multi-slot duplicate CraftLeve #912 aggregated to qty=3 (single use:leve edge)
+                use_912 = conn.execute(
+                    "SELECT item_id, qty FROM item_relations WHERE direction = 'use' AND kind = 'leve' AND target_id = 912"
+                ).fetchall()
+                self.assertEqual(use_912, [(10604, 3)])
+
+                # 3. Fishing leve #1806: category=gathering, sub_kind=craft, canHq=False, SeString stripped cleanly, FishingSpot coords used
+                r1806 = conn.execute(
+                    "SELECT category, sub_kind, description, start_map_id, start_x, start_y, fishing_spot_id, detail_json FROM leves WHERE id = 1806"
+                ).fetchone()
+                self.assertEqual(r1806[:2], ("gathering", "craft"))
+                self.assertEqual(r1806[2], "采集方法：钓鱼\n夹饼里面夹鱼肉！")
+                self.assertNotIn("F201", r1806[2])
+                self.assertEqual(r1806[3], 861)
+                self.assertIsNotNone(r1806[4])
+                self.assertEqual(r1806[6], 324)
+                self.assertFalse(json.loads(r1806[7])["canHq"])
+
+                # 4. Company leve #794: issuer==turnin==1004735, clean help text with no raw Sheet tag
+                r794 = conn.execute("SELECT issuer_npc_id, turnin_npc_id, detail_json FROM leves WHERE id = 794").fetchone()
+                self.assertEqual(r794[:2], (1004735, 1004735))
+                d794 = json.loads(r794[2])
+                self.assertEqual(d794["grandCompanyName"], "黑涡团")
+                self.assertEqual(d794["helps"], ["失败条件：失去所有护卫目标"])
+
+                # 5. FLAG_HAS_LEVE = 64 set on all 5 participating NPCs
+                flagged = {r[0] for r in conn.execute("SELECT id FROM npcs WHERE (flags & 64) != 0").fetchall()}
+                self.assertEqual(flagged, {1037263, 1037264, 1048390, 1048392, 1004735})
+
+                # 6. Lookups populated
+                lat = dict(conn.execute("SELECT id, value_json FROM lookups WHERE kind = 'leve_assignment_types'").fetchall())
+                self.assertEqual(json.loads(lat["4"]), {"name": "捕鱼人", "icon": 62512, "category": "gathering"})
+                towns = dict(conn.execute("SELECT id, value_json FROM lookups WHERE kind = 'towns'").fetchall())
+                self.assertEqual(json.loads(towns["12"]), {"name": "旧萨雷安", "icon": 60887})
+            finally:
+                conn.close()
+
+            # 7. Stage 2 prepare emits leveAssetPath + index.json + filters.json
+            from scripts import prepare as stage2_prepare
+            stage2_prepare.prepare(out_dir, root=root)
+            receipt = json.loads((root / "content/.data/prepared.json").read_text(encoding="utf-8"))
+            self.assertTrue(receipt["leveAssetPath"].startswith("generated/leves-"))
+            leve_idx = json.loads((root / "static" / receipt["leveAssetPath"] / "index.json").read_text(encoding="utf-8"))
+            leve_flt = json.loads((root / "static" / receipt["leveAssetPath"] / "filters.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(leve_idx), 6)
+            self.assertEqual(leve_flt["counts"]["largeScale"], 1)
+            self.assertEqual(leve_flt["counts"]["craft"], 2)
+            self.assertEqual(leve_flt["counts"]["gathering"], 3)
+            self.assertEqual(leve_flt["counts"]["company"], 1)

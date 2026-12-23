@@ -619,7 +619,7 @@ export default class GameRelationPanel extends HTMLElement {
         ...(entry.allowanceCost > 1 ? [`受理限额 ×${entry.allowanceCost}`] : []),
       ];
       return createQuestRow({
-        href: null,
+        href: entry.leveId ? new URL(`leves/${entry.leveId}.html`, assetRoot).href : null,
         questName: entry.name ?? '',
         level: entry.level ?? '',
         questIcon: entry.questIcon || resolveLeveIcon(),

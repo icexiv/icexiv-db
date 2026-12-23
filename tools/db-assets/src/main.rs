@@ -129,7 +129,7 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
     let load_stage = ui.stage("load", None, 0);
     load_stage.set_detail("reading data/ manifests & opening SqPack");
     let data_dir = args.data.clone();
-    let (items, quests, emote_icons, map_tex_ids, npcs) = tokio::task::spawn_blocking(move || -> Result<_> {
+    let (items, quests, emote_icons, leve_icons, map_tex_ids, npcs) = tokio::task::spawn_blocking(move || -> Result<_> {
         let items = data::load_items(&data_dir)?;
         let quests = if need_quests {
             Some(data::load_quests(&data_dir)?)
@@ -138,6 +138,11 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
         };
         let emote_icons = if need_quests {
             data::load_emote_icons(&data_dir)?
+        } else {
+            std::collections::BTreeSet::new()
+        };
+        let leve_icons = if need_quests {
+            data::load_leve_icons(&data_dir)?
         } else {
             std::collections::BTreeSet::new()
         };
@@ -151,7 +156,7 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
         } else {
             Vec::new()
         };
-        Ok((items, quests, emote_icons, map_tex_ids, npcs))
+        Ok((items, quests, emote_icons, leve_icons, map_tex_ids, npcs))
     })
     .await
     .context("data loader panicked")??;
@@ -165,6 +170,11 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
     } else {
         String::new()
     };
+    let leve_info = if need_quests && !leve_icons.is_empty() {
+        format!(" · {} leve icons", leve_icons.len())
+    } else {
+        String::new()
+    };
     let map_info = map_tex_ids
         .as_ref()
         .map(|m| format!(" · {} maps", m.len()))
@@ -175,14 +185,19 @@ async fn run_extract(args: ExtractArgs, jobs: usize, ui: &ui::Ui) -> Result<()> 
         String::new()
     };
     load_stage.finish(format!(
-        "{} items{quest_info}{emote_info}{map_info}{npc_info}",
+        "{} items{quest_info}{emote_info}{leve_info}{map_info}{npc_info}",
         items.items.len()
     ));
 
     for kind in kinds {
         match kind {
             ExtractKind::Icons => {
-                let ids = data::collect_icon_ids(&items, quests.as_ref().unwrap(), &emote_icons);
+                let ids = data::collect_icon_ids(
+                    &items,
+                    quests.as_ref().unwrap(),
+                    &emote_icons,
+                    &leve_icons,
+                );
                 media::extract_icons(Arc::clone(&sqpack), &args.assets, ids, jobs, args.force, ui)
                     .await?;
             }

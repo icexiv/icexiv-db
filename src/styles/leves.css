@@ -1,0 +1,631 @@
+/* Scoped styles for Leve catalog (/leves/) and Leve detail (/leves/[id].html).
+   Shared App-Shell, .catalog-tabs-bar, .view-tabs, .filter-box, .relation-rows,
+   .relation-badge, .relation-tag, and .pagination live in site.css. */
+
+/* Catalog filters */
+.leve-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr)) auto auto auto;
+  align-items: end;
+  gap: 8px 10px;
+  padding: 8px clamp(16px, 2vw, 24px) 9px;
+}
+.leve-filter-field {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: .74rem;
+  line-height: 1.2;
+  color: var(--dim);
+}
+.leve-filter-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: .82rem;
+}
+.leve-filters .filter-switch {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: .8rem;
+  white-space: nowrap;
+}
+.leve-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font-size: .8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.leve-reset-btn:hover {
+  background: var(--selected);
+  border-color: transparent;
+}
+.leve-reset-btn.is-hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Results toolbar */
+#leve-catalog-page .leve-results-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 8px clamp(16px, 2vw, 24px);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+#leve-catalog-page .leve-sort-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--dim);
+  font-size: .76rem;
+  white-space: nowrap;
+}
+#leve-catalog-page .leve-sort-label select {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .76rem;
+}
+.leve-top-pager {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.leve-top-pager button {
+  flex: none;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .74rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.leve-top-pager button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+.leve-top-pager button.is-current {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+  font-weight: 600;
+}
+.leve-top-pager button:disabled {
+  opacity: .42;
+  cursor: default;
+}
+.leve-top-pager span {
+  padding: 0 3px;
+  color: var(--dim);
+  font-size: .74rem;
+}
+
+/* Catalog list (reuses .relation-rows / QuestRow) */
+.leve-catalog-list {
+  margin: 12px clamp(16px, 2vw, 24px) 16px;
+}
+.leve-boot-bar {
+  display: inline-block;
+  height: 11px;
+  border-radius: 4px;
+  background: var(--selected);
+  vertical-align: middle;
+}
+
+/* LevePlate — 1:1 3-layer CSS tarot plate (320×512) */
+.leve-plate {
+  margin: 0;
+  width: 100%;
+  max-width: 224px;
+}
+.leve-plate-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 320 / 512;
+  filter: drop-shadow(0 10px 22px light-dark(rgba(15, 23, 42, .22), rgba(0, 0, 0, .55)));
+}
+.leve-plate-layer {
+  position: absolute;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+.leve-plate-vfx {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+.leve-plate-frame {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+.leve-plate-city {
+  left: 37.5%;
+  top: 89.25%;
+  width: 60%;
+  height: 9.375%;
+  z-index: 3;
+}
+
+/* Detail page layout */
+.leve-detail-main {
+  min-width: 0;
+}
+.leve-hero {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px 32px;
+  margin-top: 8px;
+}
+.leve-hero-plate {
+  display: flex;
+  justify-content: center;
+}
+.leve-hero-info {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+.leve-title-block h1 {
+  margin: 8px 0 0;
+  font-size: clamp(1.35rem, 2.3vw, 1.72rem);
+  line-height: 1.3;
+}
+.leve-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.leve-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--rail);
+  color: var(--ink);
+  font-size: .8rem;
+  font-weight: 600;
+}
+.leve-type-badge img {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.leve-level-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--selected);
+  color: var(--accent);
+  font-size: .8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.leve-accent-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, #b45309 35%, var(--line));
+  border-radius: 6px;
+  background: light-dark(#fffbeb, rgba(180, 83, 9, .2));
+  color: light-dark(#92400e, #fcd34d);
+  font-size: .76rem;
+  font-weight: 600;
+}
+.leve-hq-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 6px;
+  background: var(--selected);
+  color: var(--accent);
+  font-size: .76rem;
+  font-weight: 600;
+}
+
+.leve-description {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--rail);
+  color: var(--ink);
+}
+.leve-description p {
+  margin: 0;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+.leve-description footer {
+  margin-top: 8px;
+  color: var(--dim);
+  font-size: .82rem;
+  text-align: right;
+}
+
+.leve-section {
+  margin-top: 2.1rem;
+  padding-top: 1.4rem;
+  border-top: 1px solid var(--line);
+}
+.leve-section > h2 {
+  margin: 0 0 1rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+/* Issuer / Turn-in NPC cards */
+.leve-npc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.leve-npc-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  min-width: 0;
+}
+.leve-npc-role {
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--dim);
+}
+.leve-npc-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.leve-npc-link {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.leve-npc-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.leve-npc-link small {
+  color: var(--dim);
+  font-weight: 400;
+  font-size: .82rem;
+}
+.leve-spot-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.leve-aux-notes {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.leve-callout {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--rail);
+  font-size: .86rem;
+  line-height: 1.6;
+}
+.leve-unlock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.leve-unlock-label {
+  font-size: .82rem;
+  color: var(--dim);
+  font-weight: 500;
+}
+
+/* Turn-in / Objective / Reward blocks */
+.leve-turnin-box,
+.leve-objective-box,
+.leve-reward-summary,
+.leve-pool-box {
+  margin-top: 16px;
+}
+.leve-turnin-box:first-of-type,
+.leve-objective-box:first-of-type {
+  margin-top: 0;
+}
+.leve-subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.leve-subhead h3,
+.leve-reward-summary h3 {
+  margin: 0;
+  font-size: .96rem;
+  font-weight: 650;
+}
+.leve-reward-summary h3 {
+  margin-bottom: 10px;
+}
+.leve-subhead-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.leve-turnin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.leve-turnin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.leve-turnin-total {
+  font-size: .84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.leve-objective-box {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  display: grid;
+  gap: 12px;
+}
+.leve-objective-lines p,
+.leve-help-lines p {
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.leve-help-lines {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--rail);
+  color: var(--dim);
+  font-size: .86rem;
+}
+.leve-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.leve-chip-label {
+  font-size: .8rem;
+  color: var(--dim);
+  font-weight: 500;
+}
+.leve-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Rewards table */
+.leve-reward-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .88rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--paper);
+}
+.leve-reward-table th,
+.leve-reward-table td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.leve-reward-table thead th {
+  background: var(--rail);
+  color: var(--dim);
+  font-size: .78rem;
+  font-weight: 600;
+}
+.leve-reward-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.leve-reward-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  width: 24%;
+}
+.leve-reward-table td:first-child {
+  width: 52%;
+}
+.leve-reward-table .is-hq-row {
+  background: color-mix(in srgb, var(--selected) 55%, var(--paper));
+}
+
+.leve-dynamic-rewards {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.leve-dynamic-rewards > div {
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.leve-dynamic-rewards dt {
+  font-size: .76rem;
+  color: var(--dim);
+  margin-bottom: 4px;
+}
+.leve-dynamic-rewards dd {
+  margin: 0;
+  font-size: .9rem;
+  font-weight: 550;
+}
+
+/* Reward item pool */
+.leve-prob-total {
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+.leve-reward-pool {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+.leve-reward-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  min-width: 0;
+}
+.leve-prob-badge {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--rail);
+  color: var(--dim);
+  font-size: .76rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.leve-pool-note {
+  margin: 10px 0 0;
+  font-size: .82rem;
+}
+
+/* Responsive */
+@media (max-width: 68rem) {
+  .leve-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .leve-filter-query {
+    grid-column: 1 / -1;
+  }
+  .leve-reset-btn {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 48rem) {
+  .leve-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 8px 12px;
+    gap: 6px 8px;
+  }
+  .leve-filter-query {
+    grid-column: 1 / -1;
+  }
+  .leve-filter-field :is(input, select) {
+    height: 32px;
+    padding: 0 8px;
+    font-size: .82rem;
+  }
+  .leve-filters .filter-switch {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: .78rem;
+  }
+  .leve-reset-btn {
+    height: 30px;
+    font-size: .78rem;
+  }
+  #leve-catalog-page .leve-results-toolbar {
+    padding: 6px 12px;
+    gap: 6px 10px;
+  }
+  .leve-catalog-list {
+    margin: 10px 12px 14px;
+  }
+  .leve-hero {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .leve-plate {
+    max-width: 188px;
+  }
+  .leve-npc-grid,
+  .leve-reward-pool {
+    grid-template-columns: 1fr;
+  }
+  .leve-reward-table th,
+  .leve-reward-table td {
+    padding: 8px 10px;
+    font-size: .82rem;
+  }
+}

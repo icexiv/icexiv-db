@@ -15,7 +15,7 @@
 
 ## 全局跨 Tab 核心实体枢纽
 
-全站数据围绕六个核心游戏主键互相咬合：**物品（`Item.#`）**、**任务（`Quest.#`）**、**副本（`ContentFinderCondition.#` / `InstanceContent.#`）**、**地图与点位（`Map.#` / `Level.#`）**、**NPC（`ENpcResident.#` / `ENpcBase.#`）**、以及 **情感动作（`Emote.#`）**。
+全站数据围绕七个核心游戏主键互相咬合：**物品（`Item.#`）**、**任务（`Quest.#`）**、**理符（`Leve.#`）**、**副本（`ContentFinderCondition.#` / `InstanceContent.#`）**、**地图与点位（`Map.#` / `Level.#`）**、**NPC（`ENpcResident.#` / `ENpcBase.#`）**、以及 **情感动作（`Emote.#`）**。
 
 #pele.diagram(r#"""
 flowchart LR
@@ -23,6 +23,7 @@ flowchart LR
     recipe["Recipe.csv"]
     shop["GilShop / SpecialShop / ..."]
     quest["Quest.csv"]
+    leve["Leve.csv"]
     duty["ContentFinderCondition / InstanceContent"]
     npc["ENpcResident / ENpcBase"]
     map["Level / Map / MapMarker"]
@@ -31,17 +32,21 @@ flowchart LR
     item ---|"成品 / 材料 / 秘籍"| recipe
     item ---|"商品 / 货币 / 消耗"| shop
     item ---|"奖励 / 交纳 / 剧情引用"| quest
+    item ---|"理符奖励 / 制作交纳"| leve
     item ---|"演技教材 (ItemAction=2633)"| emote
     quest ---|"EmoteReward / BannerCondition"| emote
     quest ---|"开启 / 解锁 / 前置 / 单人战"| duty
     quest ---|"发布 / 交付 / 交纳"| npc
+    leve ---|"发行官 / 交纳 NPC"| npc
+    leve ---|"据点解锁前置任务"| quest
+    leve ---|"接取 / 交纳 / 目标点坐标"| map
     npc ---|"ENpcData0..31 商店图谱"| shop
     npc ---|"Level.Object 坐标"| map
     quest ---|"IssuerLocation / ToDoLocation"| map
     npc -.->|"穿戴装备同款反查"| item
 
     classDef gameSheet fill:#fcf2e8,stroke:#a45a29,color:#592e17,stroke-width:1.5px
-    class item,recipe,shop,quest,duty,npc,map,emote gameSheet
+    class item,recipe,shop,quest,leve,duty,npc,map,emote gameSheet
 """#)
 
 ---
@@ -249,7 +254,7 @@ flowchart LR
 | 采矿与园艺采集 | `GatheringItem`、`GatheringItemLevelConvertTable`、`GatheringPointBase`、`GatheringPoint`、`GatheringPointTransient`、`GatheringRarePopTimeTable`、`ExportedGatheringPoint`、`GatheringSubCategory` | `GatheringItem.Item`、`GatheringPointBase.Item0..7`、`GatheringPoint.GatheringPointBase`、`ExportedGatheringPoint.#`、`GatheringSubCategory.Item` | [`gathering_points`](gathering_points.md)、[`item_relations`](item_relations.md)（`gathering`）、[`maps`](maps.md) |
 | 钓鱼、刺鱼与海钓 | `FishParameter`、`FishingSpot`、`SpearfishingItem`、`SpearfishingNotebook`、`IKDFishParam`、`FishingNoteInfo`、`GatheringPointBase`、`GatheringSubCategory` | `FishParameter.Item/FishingSpot`、`FishingSpot.Item0..9`、`SpearfishingItem.Item/SpearfishingNotebook`、`IKDFishParam.Fish`、`FishingNoteInfo.Item` | [`fishing_spots`](fishing_spots.md)、[`item_relations`](item_relations.md)（`fishing`）、[`maps`](maps.md) |
 | 雇员筹集委托 | `RetainerTask`、`RetainerTaskNormal`、`RetainerTaskParameter` | `RetainerTask.Task`、`RetainerTaskNormal.Item`、`RetainerTask.RetainerTaskParameter` | [`retainer_tasks`](retainer_tasks.md)、[`item_relations`](item_relations.md)（`retainer`） |
-| 理符奖励与交纳 | `Leve`、`LeveRewardItem`、`LeveRewardItemGroup`、`CraftLeve`、`LeveAssignmentType` | `Leve.LeveRewardItem`、`LeveRewardItemGroup.Item0..8`、`CraftLeve.Leve/Item0..3` | [`leves`](leves.md)、[`item_relations`](item_relations.md)（`leve`） |
+| 理符奖励与交纳 | `Leve`、`LeveRewardItem`、`LeveRewardItemGroup`、`CraftLeve`、`LeveAssignmentType`、`LeveClient`、`LeveVfx`、`LeveString`、`GuildleveAssignment`、`Town`、`GatheringLeve*`、`BattleLeve*`、`CompanyLeve*` | `Leve.LeveRewardItem`、`LeveRewardItemGroup.Item0..8`、`CraftLeve.Leve/Item0..3`、`Leve.DataId`、`Leve.LevelLevemete`、`GuildleveAssignment` | [`leves`](leves.md)、[`item_relations`](item_relations.md)（`leve`）、[`lookups`](lookups.md)（`leve_assignment_types` / `towns`） |
 | 商店与兑换 | `ENpcBase`、`ENpcResident`、`EObj`、`EObjName`、`TopicSelect`、`PreHandler`、`CustomTalk*`、`ArrayEventHandler`、`WKSTreasure`、`InclusionShop*`、`FateShop`、`GilShop*`、`SpecialShop`、`TomestonesItem`、`GCShop`、`GCScripShop*`、`FccShop`、`DisposalShop*`、`CollectablesShop*`、`AnimaWeapon5TradeItem`、`HWDGathererInspection*`、`GatheringItem`、`FishParameter`、`LotteryExchangeShop`、`Achievement` | `ENpcData0..31`、`Item*Item*`、`Item*ItemCost*`、`Item*CostType*` | [`shops`](shops.md)、[`item_relations`](item_relations.md)、[`lookups`](lookups.md) |
 | 成就奖励与九宫幻卡 | `Achievement`、`AchievementCategory`、`AchievementKind`、`Title`、`TripleTriad`、`TripleTriadCardResident`、`TripleTriadCompetition`、`Fate`、`ItemAction`（`3357`） | `Achievement.Item`、`TripleTriad.ItemPossibleReward0..3`、`TripleTriadCardResident.AcquisitionType/Acquisition` | [`achievements`](achievements.md)、[`item_relations`](item_relations.md)（`achievement` / `triple_triad`）、[`lookups`](lookups.md) |
 | 地图与坐标 | `Level`、`Map`、`MapMarker`、`Aetheryte`、`PlaceName`、`TerritoryType`、`ExportedGatheringPoint`、`FishingSpot`、`SpearfishingNotebook` | `Level.Object`、`Level.Map`、`TerritoryType.Map`、`Map.MapMarkerRange`、`MapMarker.DataType/DataKey` | [`maps`](maps.md)、[`shops`](shops.md)（`shop_npcs`）、[`gathering_points`](gathering_points.md)、[`fishing_spots`](fishing_spots.md) |
@@ -438,7 +443,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 身份与台词 | `ENpcResident`、`Balloon` | `ENpcResident.#`、`ENpcBase.Balloon` | [`npcs`](npcs.md) |
 | 外观与穿搭 | `ENpcBase`、`NpcEquip`、`ModelChara`、`Race`、`Tribe`、`Stain` | `ENpcBase.ModelChara`、`NpcEquip`、26 字节 `Customize`、`Model*` + `Dye`/`Dye2`、`NpcEquip.Glasses0..1` | [`npcs`](npcs.md)、[`lookups`](lookups.md)（`races` / `tribes`） |
-| 点位、商店与任务 | `Level`（`Type=8`）、`Map`、`PlaceName` | `Level.Object = ENpcBase.#`、`shop_npcs.actor_id`、`quests.issuer / target` | [`npcs`](npcs.md)（`npc_locations`）+ 直接反查 [`shops`](shops.md) / [`quests`](quests.md) / [`maps`](maps.md) |
+| 点位、商店、任务与理符 | `Level`（`Type=8`）、`Map`、`PlaceName` | `Level.Object = ENpcBase.#`、`shop_npcs.actor_id`、`quests.issuer / target`、`leves.issuer_npc_id / turnin_npc_id` | [`npcs`](npcs.md)（`npc_locations`）+ 直接反查 [`shops`](shops.md) / [`quests`](quests.md) / [`leves`](leves.md) / [`maps`](maps.md) |
 | 九宫幻卡与老主顾 | `TripleTriad`、`TripleTriadCard`、`TripleTriadCardResident`、`TripleTriadCompetition`、`TripleTriadRule`、`Fate`、`SatisfactionNpc` | `ENpcBase.ENpcData0..31 -> TripleTriad.#`（含间接处理器）、`TripleTriadCardResident.Acquisition`、`SatisfactionNpc.Npc` | [`npcs`](npcs.md)（`triple_triad_json` / `satisfaction_json`）、[`item_relations`](item_relations.md)（`triple_triad`） |
 
 ---
@@ -494,3 +499,51 @@ flowchart LR
 | --- | --- | --- | --- |
 | 动作主体与指令 | `Emote`、`EmoteCategory`、`EmoteMode`、`TextCommand`、`LogMessage`、`ActionTimeline` | `Emote.#`、`EmoteCategory`、`TextCommand`、`LogMessage*`、`ActionTimeline0..6` | [`emotes`](emotes.md)、[`lookups`](lookups.md)（`emote_categories`） |
 | 原生获取途径 | `Item`、`ItemAction`（`2633`）、`Quest`、`BannerCondition`（`UnlockType1=5`）、`BannerObtainHintType`、`Achievement`、`ContentFinderCondition` | `Emote.UnlockLink`、`Quest.EmoteReward`、`BannerCondition.UnlockCriteria10/UnlockType2/UnlockCriteria2` | [`emotes`](emotes.md)（`emote_sources`）+ 穿透反查 [`item_relations`](item_relations.md) / [`quests`](quests.md) / [`achievements`](achievements.md) |
+
+---
+
+## 五、理符图鉴（`/leves/`）
+
+理符图鉴以 `Leve.csv` 全部具名理符（1,757 条）为核心，打通 4 大子表（`CraftLeve` / `GatheringLeve` / `BattleLeve` / `CompanyLeve`）、发行官（`GuildleveAssignment` × `PlaceNameIssued`）与交纳 NPC（`LevelLevemete`）、野外执行坐标（`LevelStart`）及捕鱼钓场（`FishingSpot` / `SpearfishingNotebook`）、塔罗牌三层视觉贴图（`LeveVfx` / `LeveVfxFrame` / `IconCityState`），并复用 [`item_relations`](item_relations.md) 承载完整奖池与制作交纳边。
+
+#pele.diagram(r#"""
+flowchart LR
+    leve["Leve"]
+    lat["LeveAssignmentType / Town"]
+    client["LeveClient / LeveVfx / LeveString"]
+    gla["GuildleveAssignment + ENpcBase"]
+    lvl["Level (Type=8/51) -> Map / TerritoryType"]
+    sub["CraftLeve / GatheringLeve* / BattleLeve* / CompanyLeve*"]
+    rew["LeveRewardItem -> LeveRewardItemGroup"]
+    fish["FishingSpot / SpearfishingNotebook"]
+    refs["Item / EventItem / BNpcName / Quest"]
+
+    leve -->|"LeveAssignmentType / Town"| lat
+    leve -->|"LeveClient / LeveVfx / LeveVfxFrame"| client
+    leve -->|"LevelLevemete / LevelStart"| lvl
+    leve -->|"PlaceNameIssued -> 发行官"| gla
+    gla -->|"Quest0 据点解锁"| refs
+    leve -->|"DataId (高 16 位分派)"| sub
+    sub -->|"目标怪物 / 任务道具 / 交纳物"| refs
+    leve -->|"FishingSpot / SpearfishingNotebook"| fish
+    leve -->|"LeveRewardItem"| rew --> refs
+
+    leve --> tLeves(["leves"])
+    lat --> tLookups(["lookups (leve_assignment_types / towns)"])
+    rew --> tRel(["item_relations (source:leve / use:leve)"])
+    gla -.->|"FLAG_HAS_LEVE = 64"| tNpcs(["npcs"])
+
+    classDef gameSheet fill:#fcf2e8,stroke:#a45a29,color:#592e17,stroke-width:1.5px
+    classDef dbTable fill:#e8f2fa,stroke:#2b6cb0,color:#1a365d,stroke-width:1.5px
+    class leve,lat,client,gla,lvl,sub,rew,fish,refs gameSheet
+    class tLeves,tLookups,tRel,tNpcs dbTable
+"""#)
+
+### 理符 Tab 上游 CSV 速查
+
+| 子模块 | 涉及 CSV | 核心连接键 | SQLite 落表 / 复用 |
+| --- | --- | --- | --- |
+| 理符主体与视觉 | `Leve`、`LeveClient`、`LeveVfx`、`LeveAssignmentType`、`Town`、`PlaceName` | `Leve.#`、`LeveClient`、`LeveVfx`、`LeveVfxFrame`、`IconCityState`、`LeveAssignmentType`、`Town` | [`leves`](leves.md)、[`lookups`](lookups.md)（`leve_assignment_types` / `towns` / `places`） |
+| 发行官、交纳 NPC 与坐标 | `GuildleveAssignment`、`ENpcBase`、`Level`（`Type=8/51`）、`TerritoryType`、`Map`、`FishingSpot`、`SpearfishingNotebook` | `LevelLevemete`、`PlaceNameIssued`、`LevelStart`、`FishingSpot`、`SpearfishingNotebook`、`GuildleveAssignment.Quest0` | [`leves`](leves.md)、[`npcs`](npcs.md)（`flags & 64`）、[`maps`](maps.md)、[`fishing_spots`](fishing_spots.md) |
+| 4 大子类详情 | `CraftLeve`、`GatheringLeve`、`GatheringLeveRule`、`GatheringLeveRoute`、`BattleLeve`、`BattleLeveRule`、`CompanyLeve`、`CompanyLeveRule`、`LeveString`、`EventItem`、`BNpcName` | `Leve.DataId`（`0x01`/`0x02`/`0x03`/`0x0E`） | [`leves`](leves.md)（`detail_json`） |
+| 奖池与交纳边 | `LeveRewardItem`、`LeveRewardItemGroup`、`CraftLeve` | `Leve.LeveRewardItem`、`CraftLeve.Item0..3`（按 `(leve_id, item_id)` 聚合累加） | [`item_relations`](item_relations.md)（`source:leve` / `use:leve`） |

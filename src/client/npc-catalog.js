@@ -58,6 +58,7 @@ if (page && root && page.dataset.indexUrl) {
     if (flags & 4) out.push('任务');
     if (flags & 8) out.push('幻卡');
     if (flags & 16) out.push('老主顾');
+    if (flags & 64) out.push('理符');
     return out;
   }
 
