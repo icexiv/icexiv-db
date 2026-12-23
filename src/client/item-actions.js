@@ -15,3 +15,17 @@ const kit = document.querySelector('.portrait-kit');
 if (kit?.querySelector('.portrait-open') && typeof HTMLDialogElement !== 'undefined') {
   import('./portrait-lightbox.js').then(({initPortraitLightbox}) => initPortraitLightbox(kit));
 }
+
+document.addEventListener('click', event => {
+  const btn = event.target?.closest?.('[data-tryon-id]');
+  if (!btn) return;
+  const itemId = Number(btn.dataset.tryonId);
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) return;
+  event.preventDefault();
+  const name = btn.dataset.tryonName || '';
+  const preview = document.querySelector('db-preview');
+  if (preview) {
+    preview.scrollIntoView({behavior: 'smooth', block: 'start'});
+    window.dispatchEvent(new CustomEvent('icexiv:try-on-item', {detail: {itemId, name}}));
+  }
+});

@@ -736,7 +736,8 @@ export async function preferWearerTransport(viewport, controls) {
 
 // Wear attachments are compiled into the actor's render instance.
 export function previewHelmet(scene) {
-  const helmet = scene.entities.find(({asset}) => asset?.kind === 'equipment' && asset.equipSlotCategory === 3);
+  const helmet = scene.entities.find(({id, asset}) =>
+    id !== 'gear:facewear' && asset?.kind === 'equipment' && asset.equipSlotCategory === 3);
   if (!helmet) return null;
   const owner = scene.attachments?.find(a => a.kind === 'wear' && a.child === helmet.id);
   return {entity: owner?.parent ?? helmet.id, setId: Number(BigInt(helmet.asset.modelMain) & 65535n)};
@@ -823,6 +824,10 @@ async function buildModelScene(spec, state, {actors = {}, mountMeta = null, acti
   const baseActor = actors[actorKey];
   if (!baseActor) throw Error(`缺少角色预设 ${actorKey}`);
   const clade = baseActor.sklb.split('/')[2];
+
+  if (spec.kind === 'wardrobe' || (state.wardrobe && ['equipment', 'facewear', 'outfit', 'weapon'].includes(spec.kind))) {
+    return buildWardrobeScene(state, {baseActor, clade, gender, source, signal});
+  }
 
   if (spec.kind === 'equipment' || spec.kind === 'facewear' || spec.kind === 'outfit') {
     const outfit = spec.kind === 'outfit';
@@ -1052,4 +1057,192 @@ async function buildModelScene(spec, state, {actors = {}, mountMeta = null, acti
   }
 
   throw Error(`不支持的预览模式：${spec.kind} (${mode})`);
+}
+
+const WARDROBE_GEAR_ORDER = ['head', 'body', 'hands', 'legs', 'feet', 'ear', 'neck', 'wrist', 'ring', 'facewear'];
+
+async function buildWardrobeScene(state, {baseActor, clade, gender, source, signal}) {
+  const slots = state.wardrobe?.slots ?? {};
+  const raceCode = Number(clade?.slice(1)) || (gender === 1 ? 201 : 101);
+  const mainSlot = slots.main ?? null;
+  const offSlot = slots.off ?? null;
+  const mainPreview = mainSlot?.item?.preview ?? null;
+  const offPreview = offSlot?.item?.preview ?? null;
+
+  const hasMainWeapon = Boolean(mainPreview?.modelMain);
+  const hasOffWeapon = Boolean(offPreview?.modelMain);
+  const monkGlove = hasMainWeapon && isMonkGloveSub(mainPreview.modelMain, mainPreview.modelSub);
+
+  const entities = [{id: 'wearer', asset: {kind: 'actor', ...baseActor}}];
+  const attachments = [];
+  const skippedSlots = [];
+  const notes = [];
+
+  if (monkGlove && slots.hands?.item) {
+    notes.push(`武僧拳套副件已覆盖手部装备「${slots.hands.item.name}」显示`);
+  }
+
+  const mountedGear = [];
+  for (const slotKey of WARDROBE_GEAR_ORDER) {
+    if (slotKey === 'hands' && monkGlove) continue;
+    const equipped = slots[slotKey];
+    if (!equipped?.item?.preview) continue;
+    const piece = equipmentPiece(equipped.item.preview, equipped.stainIds ?? [0, 0]);
+    const available = await equipmentAvailable(source, piece, raceCode, gender, signal);
+    if (!available) {
+      skippedSlots.push({slotKey, item: equipped.item});
+      continue;
+    }
+    const id = `gear:${slotKey}`;
+    entities.push({id, asset: {kind: 'equipment', ...piece}});
+    attachments.push({kind: 'wear', parent: 'wearer', child: id});
+    mountedGear.push({slotKey, piece});
+  }
+
+  let poseContext;
+  if (hasMainWeapon || hasOffWeapon) {
+    const stance = state.weaponStance === 'stowed' ? 'stowed' : 'drawn';
+    const drawn = stance === 'drawn';
+    const primaryPreview = hasMainWeapon ? mainPreview : offPreview;
+    const isOffhandOnly = !hasMainWeapon && hasOffWeapon;
+
+    // Combine separate offhand (e.g. shield) into style resolution for 1H weapons.
+    const styleSpec = hasMainWeapon && hasOffWeapon && !primaryPreview.modelSub
+      ? {...primaryPreview, modelSub: offPreview.modelMain}
+      : primaryPreview;
+
+    const [styleInfo, mainTag, rawSubTag] = await Promise.all([
+      resolveWeaponStyle(source, styleSpec, {signal}),
+      resolveWeaponTag(source, primaryPreview.modelMain, {signal}),
+      (hasMainWeapon && primaryPreview.modelSub && !monkGlove)
+        ? resolveWeaponTag(source, primaryPreview.modelSub, {signal})
+        : Promise.resolve(null),
+    ]);
+    const hasSceneSub = Boolean(hasMainWeapon && primaryPreview.modelSub && !monkGlove && isScenePropSubTag(rawSubTag));
+    const hasPairedCombatSub = Boolean(hasMainWeapon && primaryPreview.modelSub && !monkGlove && !hasSceneSub);
+
+    const resolvedPose = await resolveWeaponPose(source, clade, {drawn, styleInfo, hasSceneSub, poseId: state.poseId, signal});
+    if (resolvedPose) {
+      Object.assign(entities[0].asset, {
+        pap: resolvedPose.pap,
+        poseSklb: resolvedPose.poseSklb,
+        record: resolvedPose.record,
+      });
+    }
+
+    const options = weaponPoseOptions(drawn, resolvedPose);
+    const {atchState} = options;
+    const mountedWeapons = [];
+    const showingSceneSub = Boolean(hasSceneSub && drawn && resolvedPose?.showSceneSub);
+
+    const mountCheckedWeapon = async (part, weaponSlot) => {
+      const mdl = weaponMdlPath(part.modelRaw);
+      if (source?.exists && !(await source.exists(mdl, {signal}))) {
+        skippedSlots.push({slotKey: weaponSlot === offSlot ? 'off' : 'main', item: weaponSlot.item});
+        return null;
+      }
+      return mountWeaponPart({
+        source,
+        signal,
+        clade,
+        entities,
+        attachments,
+        itemId: weaponSlot.item.id ?? weaponSlot.item.preview?.itemId ?? 0,
+        stainIds: weaponSlot.stainIds ?? [0, 0],
+        ...options,
+      }, part);
+    };
+
+    if (monkGlove) {
+      const glovePiece = equipmentPiece({slot: 5, modelMain: mainPreview.modelSub}, mainSlot.stainIds ?? [0, 0]);
+      if (await equipmentAvailable(source, glovePiece, raceCode, gender, signal)) {
+        entities.push({id: 'gear:glv', asset: {kind: 'equipment', ...glovePiece}});
+        attachments.push({kind: 'wear', parent: 'wearer', child: 'gear:glv'});
+      }
+      const m1 = await mountCheckedWeapon({id: 'item', modelRaw: mainPreview.modelMain, slotIndex: 0}, mainSlot);
+      const m2 = await mountCheckedWeapon({id: 'item:sub', modelRaw: mainPreview.modelMain, slotIndex: 1}, mainSlot);
+      if (m1) mountedWeapons.push(m1);
+      if (m2) mountedWeapons.push(m2);
+    } else if (hasMainWeapon) {
+      const m1 = await mountCheckedWeapon({id: 'item', modelRaw: mainPreview.modelMain, slotIndex: 0}, mainSlot);
+      if (m1) mountedWeapons.push(m1);
+      if (hasOffWeapon) {
+        const mOff = await mountCheckedWeapon({id: 'item:off', modelRaw: offPreview.modelMain, slotIndex: 1}, offSlot);
+        if (mOff) mountedWeapons.push(mOff);
+      } else if (hasPairedCombatSub || showingSceneSub) {
+        const mSub = await mountCheckedWeapon({
+          id: 'item:sub',
+          modelRaw: mainPreview.modelSub,
+          slotIndex: 1,
+          partState: showingSceneSub ? 0 : atchState,
+        }, mainSlot);
+        if (mSub) mountedWeapons.push(mSub);
+      }
+    } else if (hasOffWeapon) {
+      const mOff = await mountCheckedWeapon({id: 'item', modelRaw: offPreview.modelMain, slotIndex: 1}, offSlot);
+      if (mOff) mountedWeapons.push(mOff);
+    }
+
+    poseContext = {
+      kind: 'weapon-actor',
+      clade,
+      styleInfo,
+      mainTag,
+      subTag: rawSubTag,
+      monkGlove,
+      hasSceneSub,
+      hasPairedCombatSub,
+      isOffhandOnly,
+      showingSceneSub,
+      weapons: mountedWeapons,
+      residentLoaded: drawn,
+      activeStance: stance,
+      activePoseId: resolvedPose?.id ?? (drawn ? 'battle_idle' : 'idle'),
+      activeAtchState: atchState,
+    };
+  } else {
+    const requestedPoseId = state.poseId || 'idle';
+    const poseDef = STOWED_POSES.find(p => p.id === requestedPoseId) ?? STOWED_POSES[0];
+    const resolvedPose = source?.read
+      ? await resolveActorPose(source, clade, {
+          style: 'bt_common',
+          poseDef,
+          includeIntro: false,
+          signal,
+        })
+      : null;
+    if (resolvedPose) {
+      Object.assign(entities[0].asset, {
+        pap: resolvedPose.pap,
+        poseSklb: resolvedPose.poseSklb,
+        record: resolvedPose.record,
+      });
+    }
+    poseContext = {
+      kind: 'actor-stowed',
+      clade,
+      activePoseId: resolvedPose?.id ?? 'idle',
+    };
+  }
+
+  if (skippedSlots.length > 0) {
+    const names = skippedSlots.map(s => s.item?.name || s.slotKey).join('、');
+    notes.push(`当前种族/性别暂无「${names}」模型，已跳过渲染`);
+  }
+  const notice = notes.length > 0 ? `${notes.join('；')}。` : '';
+
+  const singleHeadLike = !hasMainWeapon && !hasOffWeapon
+    && mountedGear.length === 1
+    && [3, 9, 10].includes(mountedGear[0].piece.equipSlotCategory);
+
+  return {
+    scene: {
+      entities,
+      ...(attachments.length > 0 ? {attachments} : {}),
+    },
+    recommendedPreset: singleHeadLike ? 'head' : 'full',
+    poseContext,
+    ...(notice ? {notice} : {}),
+    ...(skippedSlots.length > 0 ? {skippedSlots} : {}),
+  };
 }

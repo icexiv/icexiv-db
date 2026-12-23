@@ -2235,3 +2235,207 @@ test('Phase 2 item sources: gathering, fishing, retainer, company craft, leves, 
   }
   expect(errors).toEqual([]);
 });
+
+test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back camera, photo menu, card try-on, and mobile zero overflow', async ({ page, request }) => {
+  // 1. Verify SSR wardrobe API endpoints & validation codes
+  const r30690 = await request.get('api/items/30690/wardrobe.json');
+  expect(r30690.status()).toBe(200);
+  expect(r30690.headers()['cache-control']).toContain('s-maxage=86400');
+  const w30690 = await r30690.json();
+  expect(w30690.set.members.map(m => m.id)).toEqual([30689, 30690, 30691, 30692, 30693]);
+  expect(w30690.sameModel.variants.some(v => v.id === 30685)).toBe(true);
+
+  const r2900 = await request.get('api/items/2900/wardrobe.json');
+  expect(r2900.status()).toBe(200);
+  const w2900 = await r2900.json();
+  expect(w2900.set.members.length).toBe(5);
+  expect(w2900.set.members.some(m => m.id === 3223)).toBe(true);
+  expect(w2900.sameModel.exact[0].id).toBe(8406);
+
+  const r42773 = await request.get('api/items/42773/wardrobe.json');
+  expect(r42773.status()).toBe(200);
+  const w42773 = await r42773.json();
+  expect(w42773.weaponSeries.members.length).toBe(22);
+
+  expect((await request.get('api/items/abc/wardrobe.json')).status()).toBe(400);
+  expect((await request.get('api/items/1/wardrobe.json')).status()).toBe(404);
+  expect((await request.get('api/items/99999999/wardrobe.json')).status()).toBe(404);
+
+  // 2. Mock renderer SDK + actor VFS so headless E2E tests full wardrobe UI & scene documents
+  await page.addInitScript(() => {
+    if (!navigator.gpu) Object.defineProperty(navigator, 'gpu', { value: {} });
+    window.__wardrobeScenes = [];
+    window.__wardrobeCamera = { yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0] };
+    window.__wardrobeShots = [];
+  });
+  await page.route('https://cdn.icexiv.top/assets/**', route => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/model-sdk/icexiv-viewport.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `
+      if (!customElements.get('icexiv-viewport')) {
+        customElements.define('icexiv-viewport', class extends HTMLElement {
+          async getRenderCapabilities() { return { version: 1, settings: [] }; }
+          async getRenderSetting() { return null; }
+          async setRenderSetting() {}
+          getCamera() { return window.__wardrobeCamera; }
+          async setCamera(patch) {
+            window.__wardrobeCamera = { ...window.__wardrobeCamera, ...patch };
+            this.dispatchEvent(new CustomEvent('camerachange'));
+          }
+          async setCameraPreset(name) {
+            const p = { full: { yaw: 0.35, pitch: 0.1, zoom: 1 }, upper: { yaw: 0.25, pitch: 0.08, zoom: 1.45 }, head: { yaw: 0.18, pitch: 0.04, zoom: 2.1 } }[name] || { yaw: 0.35, pitch: 0.1, zoom: 1 };
+            window.__wardrobeCamera = { ...window.__wardrobeCamera, ...p };
+            this.dispatchEvent(new CustomEvent('camerachange'));
+          }
+          getSceneEnvironment() { return { background: { mode: 'studio', color: '#252c31' }, lighting: { yaw: 0, key: 1, ambient: 1 } }; }
+          async captureScreenshot(opts = {}) {
+            window.__wardrobeShots.push(opts);
+            return new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+          }
+          async loadScene(scene) {
+            window.__wardrobeScenes.push(scene);
+            const detail = { selected: {}, warnings: [] };
+            this.dispatchEvent(new CustomEvent('scenechange', { detail }));
+            return detail;
+          }
+          async getDiagnostics() {
+            return { loaded: true, workerActive: true, deviceLoss: null, gpu: { uncapturedErrors: [] }, logs: [] };
+          }
+        });
+      }
+      export {};
+    `,
+  }));
+  await page.route('**/model-sdk/icexiv-controls.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `if (!customElements.get('icexiv-controls')) customElements.define('icexiv-controls', class extends HTMLElement {}); export {};`,
+  }));
+  const actorsPayload = JSON.stringify({
+    '6-1': {
+      customize: [6, 1, 1, 50, 11, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      equipment: [],
+      sklb: 'chara/human/c1401/skeleton/base/b0001/skl_c1401b0001.sklb',
+    },
+  });
+  const actorsBytes = Buffer.from(actorsPayload, 'utf8');
+  const dummyBytes = Buffer.from([1, 2, 3, 4]);
+  const { createHash } = await import('node:crypto');
+  const actorsSha = createHash('sha256').update(actorsBytes).digest('hex');
+  const dummySha = createHash('sha256').update(dummyBytes).digest('hex');
+  const leafJson = JSON.stringify({
+    kind: 'leaf',
+    entries: {
+      '_actors.json': actorsSha,
+      'chara/equipment/e0671/e0671.imc': dummySha,
+      'chara/equipment/e0671/model/c1401e0671_met.mdl': dummySha,
+      'chara/equipment/e0671/model/c1401e0671_glv.mdl': dummySha,
+      'chara/equipment/e0671/model/c1401e0671_dwn.mdl': dummySha,
+      'chara/equipment/e0671/model/c1401e0671_sho.mdl': dummySha,
+      'chara/equipment/e0672/e0672.imc': dummySha,
+      'chara/equipment/e0672/model/c1401e0672_top.mdl': dummySha,
+    },
+  });
+  const leafBuf = Buffer.from(leafJson, 'utf8');
+  const rootSha = createHash('sha256').update(leafBuf).digest('hex');
+
+  await page.unroute('https://cdn.icexiv.top/assets/**');
+  await page.route('https://cdn.icexiv.top/assets/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    if (path === '/assets/manifest.json') {
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ vfsRoot: rootSha }) });
+    }
+    if (path === `/assets/index/${rootSha.slice(0, 2)}/${rootSha}.json`) {
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: leafBuf });
+    }
+    if (path === `/assets/blobs/${actorsSha.slice(0, 2)}/${actorsSha}`) {
+      return route.fulfill({ status: 200, headers, contentType: 'application/octet-stream', body: actorsBytes });
+    }
+    if (path === `/assets/blobs/${dummySha.slice(0, 2)}/${dummySha}`) {
+      return route.fulfill({ status: 200, headers, contentType: 'application/octet-stream', body: dummyBytes });
+    }
+    return route.fulfill({ status: 404, headers, body: '' });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('items/30690.html');
+
+  // Detail page related card has "试穿" button without breaking link
+  const firstCardTryOn = page.locator('.gear-relations .card-tryon-btn').first();
+  await expect(firstCardTryOn).toBeVisible();
+  const firstCardHref = await page.locator('.gear-relations .item-card a').first().getAttribute('href');
+  expect(firstCardHref).toMatch(/\/items\/\d+\.html$/);
+
+  // Open previewer and switch to full set (5)
+  await page.getByRole('button', { name: '查看 3D 模型' }).click();
+  const shell = page.locator('icexiv-preview-shell');
+  await expect(shell).toBeVisible();
+  const fullSetBtn = shell.locator('.mode-seg [data-mode="set"]');
+  await expect(fullSetBtn).toHaveText('整套 (5)');
+  await fullSetBtn.click();
+
+  // Wardrobe tab is default active in try-on/set mode, with 4x2 grid and 5 equipped slots
+  await expect(shell.locator('[data-insp-tab="wardrobe"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(shell.locator('.wd-slot[data-slot="body"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(shell.locator('.wd-slot[data-slot="head"]')).toHaveAttribute('aria-label', /寄叶五三式强袭/);
+
+  // Same-model color variant (#30685) appears and swaps in-place
+  const variantBtn = shell.locator('.wd-cand[data-cand-id="30685"]');
+  await expect(variantBtn).toBeVisible();
+  await variantBtn.click();
+  await expect(shell.locator('.wd-active-name')).toHaveText('寄叶五三式制敌军装');
+
+  // Per-slot dye on body, then verify head stays independent, then apply to all
+  const firstSwatch = shell.locator('.swatch-grid .swatch:not(.original)').first();
+  await expect(firstSwatch).toBeVisible();
+  await firstSwatch.click();
+  await expect(shell.locator('.wd-slot[data-slot="body"] .wd-slot-dot')).toHaveCount(1);
+  await expect(shell.locator('.wd-slot[data-slot="head"] .wd-slot-dot')).toHaveCount(0);
+  await shell.locator('[data-wardrobe-action="dye-all"]').click();
+  await expect(shell.locator('.wd-slot[data-slot="head"] .wd-slot-dot')).toHaveCount(1);
+
+  // Back camera preset + keyboard shortcut '4' & 'R'
+  await shell.locator('.cam-hud [data-preset="back"]').click();
+  expect(await page.evaluate(() => window.__wardrobeCamera.yaw)).toBeCloseTo(Math.PI, 2);
+  await page.keyboard.press('r');
+  expect(await page.evaluate(() => window.__wardrobeCamera.yaw)).toBeCloseTo(0.35, 2);
+  await page.keyboard.press('4');
+  expect(await page.evaluate(() => window.__wardrobeCamera.yaw)).toBeCloseTo(Math.PI, 2);
+
+  // Header photo menu (transparent PNG option)
+  await shell.locator('.shot-caret').click();
+  await expect(shell.locator('.shot-menu')).toBeVisible();
+  await shell.locator('.shot-menu [data-shot="transparent"]').click();
+  const shots = await page.evaluate(() => window.__wardrobeShots);
+  expect(shots.some(s => s.background === 'transparent')).toBe(true);
+
+  // Detail card "试穿" button triggers in-page equip
+  await firstCardTryOn.click();
+  await expect(shell.locator('[data-insp-tab="wardrobe"]')).toHaveAttribute('aria-selected', 'true');
+
+  // Mobile 390x844: zero horizontal overflow, compact slot strip outside canvas, compact cam-hud
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(shell.locator('.mobile-slot-strip')).toBeVisible();
+  await expect(shell.locator('.cam-hud [data-preset="upper"]')).toBeHidden();
+  const mobileLayout = await shell.evaluate(el => {
+    const sr = el.shadowRoot;
+    const insp = sr.querySelector('aside.inspector');
+    const strip = sr.querySelector('.mobile-slot-strip');
+    const stage = sr.querySelector('.stage');
+    const camHud = sr.querySelector('.cam-hud').getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const stripRect = strip.getBoundingClientRect();
+    return {
+      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+      inspOverflow: insp.scrollWidth > insp.clientWidth,
+      stripBelowStage: stripRect.top >= stageRect.bottom - 1,
+      camHudWidth: camHud.width,
+    };
+  });
+  expect(mobileLayout.docOverflow).toBe(false);
+  expect(mobileLayout.inspOverflow).toBe(false);
+  expect(mobileLayout.stripBelowStage).toBe(true);
+  expect(mobileLayout.camHudWidth).toBeLessThan(180);
+});

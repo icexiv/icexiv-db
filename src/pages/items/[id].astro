@@ -14,6 +14,11 @@ const raw = Astro.params.id ?? '';
 const match = raw.match(/^(\d+)(?:\.html)?$/);
 const item = match ? itemDetail(Number(match[1])) : null;
 const unlockedEmotes = item ? emotesByItem(Number(item.id)) : [];
+const canTryOnRelated = Boolean(
+  item?.preview
+  && hasPreview
+  && ['equipment', 'weapon', 'facewear', 'outfit'].includes(String(item.preview.kind ?? '')),
+);
 if (!item) Astro.response.status = 404;
 
 const yesNo = (value: boolean) => value ? '是' : '否';
@@ -75,7 +80,19 @@ const rows: FieldRow[] = item ? [
           {group.title === '同模型装备' && <p class="muted">预览使用相同的模型文件，材质和配色可能不同。</p>}
           <ul class="item-grid">
             {group.members.map(member => (
-              <li><ItemCard item={member} patch={member.version}/></li>
+              <li class={canTryOnRelated ? 'gear-relation-item' : undefined}>
+                <ItemCard item={member} patch={member.version}/>
+                {canTryOnRelated && (
+                  <button
+                    type="button"
+                    class="card-tryon-btn"
+                    data-tryon-id={member.id}
+                    data-tryon-name={member.name}
+                    aria-label={`试穿 ${member.name}`}
+                    title={`在 3D 预览中试穿「${member.name}」`}
+                  >试穿</button>
+                )}
+              </li>
             ))}
           </ul>
         </section>)}

@@ -3,7 +3,27 @@
 import {createImageControls, effectSelect, updateFrame, visorTarget} from './preview-effects.js';
 import {sharedVfsSource} from './vfs-source.js';
 import {itemIndex} from './site.js';
+import {iconUrl} from './assets.js';
 import {createRenderSettingsPanel, discoverRenderSettings} from './render-settings.js';
+import {
+  ACCESSORY_SLOTS,
+  PRIMARY_GRID_ROW1,
+  PRIMARY_GRID_ROW2,
+  SLOT_LABELS,
+  SLOT_SHORT_LABELS,
+  applyDyeToAllSlots,
+  clearWardrobe,
+  createWardrobeState,
+  equipWardrobeItem,
+  equipWardrobeSet,
+  formatDyeRecipeText,
+  getLockedSlots,
+  isWearableKind,
+  normalizeSpecToWearable,
+  setSlotStain,
+  slotKeyForItem,
+  unequipWardrobeSlot,
+} from './preview-wardrobe.js';
 import {
   HAIR_PRESETS,
   PAINT_PRESETS,
@@ -218,10 +238,80 @@ button:focus-visible, select:focus-visible {
   color: #ffffff;
 }
 
+/* Header photo capture split menu */
+.shot-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.shot-split {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  overflow: hidden;
+}
+.shot-split .hbtn {
+  height: 28px;
+  border: 0;
+  border-radius: 0;
+  color: var(--ink, #0a0a0a);
+}
+.shot-split .shot-main {
+  padding: 0 8px;
+}
+.shot-split .shot-caret {
+  width: 22px;
+  padding: 0;
+  border-left: 1px solid var(--line, #e5e5e5);
+  font-size: 10px;
+  color: var(--dim, #686868);
+}
+.shot-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 20;
+  min-width: 168px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--line, #e5e5e5);
+  background: var(--paper, #ffffff);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .14);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.shot-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink, #0a0a0a);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.shot-menu button:hover:not(:disabled) {
+  background: var(--selected, #f5f5f5);
+}
+.shot-menu small {
+  color: var(--dim, #686868);
+  font-size: 10.5px;
+}
+
 /* Main workspace */
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 268px;
+  grid-template-columns: minmax(0, 1fr) 296px;
   min-height: 0;
   flex: 1 1 auto;
   background: #252c31;
@@ -502,6 +592,9 @@ button:focus-visible, select:focus-visible {
   width: 26px;
   padding: 0;
   font-size: 13px;
+}
+.cam-lbl-short {
+  display: none;
 }
 .cam-divider,
 .pose-divider {
@@ -1026,6 +1119,288 @@ button:disabled, select:disabled, input:disabled {
   border-color: var(--accent, #171717);
   background: var(--accent, #171717);
   color: var(--paper, #ffffff);
+}
+
+/* Mobile compact slot strip (never overlaid on canvas) */
+.mobile-slot-strip {
+  display: none;
+}
+
+/* Wardrobe Tab UI */
+.wd-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.wd-set-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink, #0a0a0a);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wd-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.wd-btn {
+  height: 27px;
+  padding: 0 7px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 6px;
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color 120ms, background-color 120ms, color 120ms;
+}
+.wd-btn:hover:not(:disabled) {
+  border-color: #bcbcbc;
+  background: var(--selected, #f5f5f5);
+}
+.wd-btn.primary {
+  border-color: var(--accent, #171717);
+  background: var(--accent, #171717);
+  color: var(--paper, #ffffff);
+}
+.wd-btn.primary:hover:not(:disabled) {
+  opacity: .9;
+}
+.wd-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.wd-acc-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.wd-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 54px;
+  padding: 4px 3px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  font-size: 10.5px;
+  cursor: pointer;
+  transition: border-color 120ms, box-shadow 120ms, background-color 120ms;
+}
+.wd-slot:hover {
+  border-color: #bdbdbd;
+}
+.wd-slot[aria-pressed="true"] {
+  border-color: var(--accent, #171717);
+  box-shadow: 0 0 0 1px var(--accent, #171717);
+}
+.wd-slot[data-locked="true"] {
+  background: repeating-linear-gradient(-45deg, var(--rail, #f5f5f5), var(--rail, #f5f5f5) 4px, #ebebeb 4px, #ebebeb 8px);
+  color: var(--dim, #686868);
+}
+.wd-slot-lbl {
+  font-size: 10px;
+  color: var(--dim, #686868);
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.wd-slot-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: contain;
+  display: block;
+}
+.wd-slot-empty {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #a3a3a3;
+}
+.wd-slot-star {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--accent, #171717);
+}
+.wd-slot-lock {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--dim, #686868);
+}
+.wd-slot-dots {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: inline-flex;
+  gap: 2px;
+}
+.wd-slot-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, .28);
+}
+.wd-active-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.wd-active-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.wd-active-slot-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--selected, #efefef);
+  color: var(--ink, #0a0a0a);
+  font-size: 11px;
+  font-weight: 600;
+}
+.wd-active-name {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink, #0a0a0a);
+  overflow-wrap: anywhere;
+}
+.wd-active-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.wd-mini-btn,
+.wd-mini-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 5px;
+  background: var(--paper, #ffffff);
+  color: var(--dim, #686868);
+  font-size: 11px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.wd-mini-btn:hover:not(:disabled),
+.wd-mini-link:hover {
+  border-color: #bcbcbc;
+  color: var(--ink, #0a0a0a);
+}
+.wd-lock-note {
+  margin: 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--selected, #f2f2f2);
+  color: var(--dim, #525252);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.wd-cand-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 14rem;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.wd-cand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--line, #e5e5e5);
+  border-radius: 7px;
+  background: var(--paper, #ffffff);
+  color: var(--ink, #0a0a0a);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
+}
+.wd-cand:hover {
+  border-color: #bcbcbc;
+  background: var(--rail, #fafafa);
+}
+.wd-cand[aria-pressed="true"] {
+  border-color: var(--accent, #171717);
+  background: var(--selected, #f3f3f3);
+  font-weight: 600;
+}
+.wd-cand img {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  flex: 0 0 auto;
+}
+.wd-cand-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wd-badge {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--line, #e5e5e5);
+  background: var(--rail, #f5f5f5);
+  color: var(--dim, #686868);
+  white-space: nowrap;
+}
+.wd-badge.dual {
+  border-color: var(--accent, #171717);
+  background: var(--accent, #171717);
+  color: var(--paper, #ffffff);
+}
+.wd-dye-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wd-dye-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* Footer controls */
@@ -1650,10 +2025,70 @@ button:disabled, select:disabled, input:disabled {
   .head .hbtn:not(.icon) span {
     display: none;
   }
+  .shot-split .shot-main {
+    width: 30px;
+    padding: 0;
+  }
+  .shot-split .shot-caret {
+    width: 20px;
+  }
+  .mobile-slot-strip {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 52px;
+    max-width: 100%;
+    padding: 4px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: var(--paper, #ffffff);
+    border-top: 1px solid var(--line, #e5e5e5);
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .mobile-slot-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .mobile-slot-btn {
+    position: relative;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 40px;
+    min-width: 48px;
+    padding: 0 8px;
+    border: 1px solid var(--line, #e5e5e5);
+    border-radius: 7px;
+    background: var(--rail, #f5f5f5);
+    color: var(--ink, #0a0a0a);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .mobile-slot-btn[aria-pressed="true"] {
+    border-color: var(--accent, #171717);
+    background: var(--accent, #171717);
+    color: var(--paper, #ffffff);
+  }
+  .mobile-slot-btn[data-locked="true"] {
+    opacity: .6;
+    background: repeating-linear-gradient(-45deg, var(--rail, #f5f5f5), var(--rail, #f5f5f5) 4px, #ebebeb 4px, #ebebeb 8px);
+  }
+  .mobile-slot-btn img {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+  }
+  .mobile-slot-dots {
+    display: inline-flex;
+    gap: 2px;
+  }
   .close-btn {
     font-size: 0;
   }
-  .close-btn span {
+  .head .hbtn.close-btn span {
     display: inline;
     font-size: 16px;
   }
@@ -1702,6 +2137,15 @@ button:disabled, select:disabled, input:disabled {
     padding: 2px;
     gap: 1px;
     border-radius: 8px;
+  }
+  .cam-hud [data-preset="upper"] {
+    display: none;
+  }
+  .cam-lbl-full {
+    display: none;
+  }
+  .cam-lbl-short {
+    display: inline;
   }
   .cam-hud button {
     height: 24px;
@@ -1796,6 +2240,20 @@ class IcexivPreviewShell extends HTMLElement {
             <h3 class="title"></h3>
           </div>
           <div class="head-right">
+            <div class="shot-wrap">
+              <div class="shot-split">
+                <button type="button" class="hbtn shot-main" aria-label="拍照" title="保存当前画面 PNG (S)" disabled>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 6.5h2.4l1.3-2h5.6l1.3 2h2.4a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 15.5V8a1.5 1.5 0 0 1 1.5-1.5Z"/><circle cx="10" cy="11.5" r="2.8"/></svg>
+                  <span>拍照</span>
+                </button>
+                <button type="button" class="hbtn shot-caret" aria-label="更多拍照选项" aria-haspopup="menu" aria-expanded="false" title="更多拍照与导出选项" disabled>▾</button>
+              </div>
+              <div class="shot-menu" role="menu" aria-label="拍照选项" hidden>
+                <button type="button" role="menuitem" data-shot="current"><span>当前背景 PNG</span><small>S</small></button>
+                <button type="button" role="menuitem" data-shot="transparent"><span>透明底 PNG</span><small>拼图推荐</small></button>
+                <button type="button" role="menuitem" data-shot="clipboard"><span>复制图片到剪贴板</span></button>
+              </div>
+            </div>
             <button type="button" class="hbtn inspector-toggle" aria-label="参数" aria-pressed="true" hidden>
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12"/><circle cx="7" cy="6" r="1.5" fill="currentColor"/><circle cx="13" cy="10" r="1.5" fill="currentColor"/><circle cx="9" cy="14" r="1.5" fill="currentColor"/></svg>
               <span>参数</span>
@@ -1839,13 +2297,15 @@ class IcexivPreviewShell extends HTMLElement {
             <div class="cam-hud" role="group" aria-label="镜头控制">
               <button type="button" data-preset="full" aria-pressed="true" hidden>全身</button>
               <button type="button" data-preset="upper" aria-pressed="false" hidden>半身</button>
-              <button type="button" data-preset="head" aria-pressed="false" hidden>头部</button>
+              <button type="button" data-preset="head" aria-pressed="false" hidden><span class="cam-lbl-full">头部</span><span class="cam-lbl-short" aria-hidden="true">头</span></button>
+              <button type="button" data-preset="back" aria-pressed="false" hidden><span class="cam-lbl-full">背面</span><span class="cam-lbl-short" aria-hidden="true">背</span></button>
               <span class="cam-divider" hidden></span>
-              <button type="button" class="cam-reset" aria-label="复位视角" title="复位视角 (Home)">↺</button>
+              <button type="button" class="cam-reset" aria-label="复位视角" title="复位视角 (R / Home)">↺</button>
             </div>
             <div class="pose-hud" role="group" aria-label="姿态与武器状态" hidden></div>
-            <span class="hint"><span class="hint-mouse">左键旋转 · 右键平移 · 滚轮缩放</span><span class="hint-touch">单指旋转 · 双指平移/缩放</span></span>
+            <span class="hint"><span class="hint-mouse">左键旋转 · 右键平移 · 滚轮缩放 · 双击复位</span><span class="hint-touch">单指旋转 · 双指平移/缩放</span></span>
           </div>
+          <div class="mobile-slot-strip" role="group" aria-label="装备槽位" hidden></div>
           <aside class="inspector" aria-label="预览参数" hidden></aside>
         </div>
         <div class="foot"></div>
@@ -1908,6 +2368,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
   const controlsUrl = new URL(`model-sdk/icexiv-controls.js?v=${sdkRev}`, root);
   let session;
   let shell;
+  let activeApi = null;
+  let openingPromise = null;
 
   function close() {
     if (document.fullscreenElement && shell?.shadowRoot?.contains(document.fullscreenElement)) {
@@ -1915,6 +2377,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     }
     session?.abort();
     session = undefined;
+    activeApi = null;
+    openingPromise = null;
     shell?.remove();
     shell = undefined;
     button.disabled = false;
@@ -1922,7 +2386,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     status.textContent = '';
   }
 
-  async function open() {
+  async function open(openOpts = {}) {
     session = new AbortController();
     const {signal} = session;
 
@@ -1934,6 +2398,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const shellEl = sr.querySelector('.shell');
     const titleEl = sr.querySelector('.title');
     const modeSeg = sr.querySelector('.mode-seg');
+    const shotWrapEl = sr.querySelector('.shot-wrap');
+    const shotMainBtn = sr.querySelector('.shot-main');
+    const shotCaretBtn = sr.querySelector('.shot-caret');
+    const shotMenuEl = sr.querySelector('.shot-menu');
     const inspectorToggle = sr.querySelector('.inspector-toggle');
     const debugToggle = sr.querySelector('.debug-toggle');
     const reportBtn = sr.querySelector('.report-btn');
@@ -1941,6 +2409,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const closeBtn = sr.querySelector('.close-btn');
     const bodyEl = sr.querySelector('.body');
     const stageEl = sr.querySelector('.stage');
+    const mobileSlotStripEl = sr.querySelector('.mobile-slot-strip');
     const loadPill = sr.querySelector('.load-pill');
     const loadText = sr.querySelector('.load-text');
     const loadDetail = sr.querySelector('.load-detail');
@@ -3072,12 +3541,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       vp.addEventListener('emptied', () => setLoading(null));
 
       // Fetch item metadata & shared actor/stain tables in parallel
+      const wearableCapable = isWearableKind(spec.kind);
       const tMeta0 = performance.now();
       const [actors, mountMeta, actionMeta, stains, renderSettings] = await Promise.all([
         usesActor(spec.kind) ? source.readJson('_actors.json', {signal}).catch(() => ({})) : Promise.resolve({}),
         spec.kind === 'mount' ? source.readJson(`_mounts/${spec.itemId}.json`, {signal}).catch(() => null) : Promise.resolve(null),
         spec.kind === 'emote' ? loadEmoteProgram(source, spec, {signal}) : Promise.resolve(null),
-        (spec.dyeCount > 0 && ['equipment', 'weapon'].includes(spec.kind)) ? loadStains() : Promise.resolve({}),
+        ((spec.dyeCount > 0 && ['equipment', 'weapon'].includes(spec.kind)) || wearableCapable) ? loadStains() : Promise.resolve({}),
         discoverRenderSettings(vp),
       ]);
       debugCtx.timings.metaLoadMs = performance.now() - tMeta0;
@@ -3089,8 +3559,27 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       signal.throwIfAborted();
 
       const caps = describeCapabilities(spec, {actors, mountMeta, stains});
+      const canWardrobe = wearableCapable && caps.availRaces.length > 0;
+      const pageItemId = Number(spec.itemId ?? 0);
+      const pageTitle = titleEl.textContent || spec.name || '';
+
+      let wardrobeState = null;
+      let modeChoice = caps.actorOnly ? 'actor' : 'standalone';
+      if (canWardrobe) {
+        if (spec.kind === 'outfit' && Array.isArray(spec.members) && spec.members.length > 0) {
+          const normalizedMembers = spec.members.map(m => normalizeSpecToWearable(m)).filter(Boolean);
+          const anchor = normalizedMembers.find(m => m.canonicalSlot === 4) ?? normalizedMembers[0];
+          wardrobeState = equipWardrobeSet(createWardrobeState(anchor), normalizedMembers, {anchorItem: anchor}).state;
+          modeChoice = 'set';
+        } else {
+          const initItem = normalizeSpecToWearable(spec, pageTitle);
+          wardrobeState = createWardrobeState(initItem);
+          modeChoice = openOpts.initialMode === 'actor' ? 'tryon' : 'standalone';
+        }
+      }
+
       const state = {
-        mode: caps.actorOnly ? 'actor' : 'standalone',
+        mode: (canWardrobe && openOpts.initialMode === 'actor') ? 'actor' : (caps.actorOnly ? 'actor' : 'standalone'),
         race: caps.availRaces.some(([id]) => id === '6') ? '6' : (caps.availRaces[0]?.[0] ?? '1'),
         gender: 1,
         subIndex: 0,
@@ -3100,6 +3589,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         weaponStance: spec.kind === 'npc' ? 'stowed' : 'drawn',
         poseId: spec.kind === 'weapon' ? 'battle_idle' : 'idle',
         standaloneExpanded: true,
+        wardrobe: (canWardrobe && (caps.actorOnly || openOpts.initialMode === 'actor')) ? wardrobeState : null,
       };
       const initGenders = availableGenders(state.race, {actors, mountMeta});
       if (!initGenders.includes(state.gender)) state.gender = initGenders[0] ?? 0;
@@ -3107,8 +3597,30 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       // UI state (inspector defaults to expanded when model sections exist, always toggleable for Scene/Camera)
       let userToggledInspector = null;
-      let activeInspectorTab = 'model';
+      let activeInspectorTab = (canWardrobe && state.mode === 'actor') ? 'wardrobe' : 'model';
       let activeDyeChannel = 0;
+      let accessoriesExpanded = false;
+      const expandedCandSlots = new Set();
+      let rootWardrobeData = null;
+      const wardrobeApiCache = new Map();
+      const wardrobeResolvedCache = new Map();
+
+      function fetchWardrobeData(itemId) {
+        const id = Number(itemId);
+        if (!Number.isSafeInteger(id) || id <= 0) return Promise.resolve(null);
+        if (wardrobeApiCache.has(id)) return wardrobeApiCache.get(id);
+        const url = new URL(`api/items/${id}/wardrobe.json`, root);
+        const p = fetch(url, {signal})
+          .then(r => (r.ok ? r.json() : null))
+          .then(data => {
+            if (data) wardrobeResolvedCache.set(id, data);
+            return data;
+          })
+          .catch(() => null);
+        wardrobeApiCache.set(id, p);
+        return p;
+      }
+
       const shadeBuckets = new Map();
       for (const [id, info] of Object.entries(stains)) {
         const s = Number(info.shade ?? 0);
@@ -3121,6 +3633,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       let activeReq;
       let poseReq;
+      let commitDebounceTimer = null;
+      let pendingCommitApplyPreset = false;
       let hasRenderedOnce = false;
       let currentPreset = 'full';
       let fullCamera;
@@ -3128,27 +3642,47 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       let currentPoseCtx = null;
       let availablePoses = [];
       let poseMenuOpen = false;
+      let shotMenuOpen = false;
       let poseListToken = 0;
       let lastPoseHudSig = '';
 
+      signal.addEventListener?.('abort', () => {
+        if (commitDebounceTimer) {
+          clearTimeout(commitDebounceTimer);
+          commitDebounceTimer = null;
+        }
+      }, {once: true});
+
+      function closeShotMenu() {
+        if (!shotMenuOpen) return;
+        shotMenuOpen = false;
+        if (shotMenuEl) shotMenuEl.hidden = true;
+        shotCaretBtn?.setAttribute?.('aria-expanded', 'false');
+      }
       function closePoseMenu() {
         if (!poseMenuOpen) return;
         poseMenuOpen = false;
         renderPoseHud();
       }
-      const onDocClickForPose = e => {
-        if (!poseMenuOpen) return;
+      const onDocClickForPopovers = e => {
         const path = e.composedPath?.() ?? [];
-        if (!path.includes(poseHudEl)) closePoseMenu();
+        if (poseMenuOpen && !path.includes(poseHudEl)) closePoseMenu();
+        if (shotMenuOpen && shotWrapEl && !path.includes(shotWrapEl)) closeShotMenu();
       };
-      const onDocKeyForPose = e => {
-        if (poseMenuOpen && e.key === 'Escape') {
-          e.stopPropagation();
-          closePoseMenu();
+      const onDocKeyForPopovers = e => {
+        if (e.key === 'Escape') {
+          if (poseMenuOpen) {
+            e.stopPropagation();
+            closePoseMenu();
+          }
+          if (shotMenuOpen) {
+            e.stopPropagation();
+            closeShotMenu();
+          }
         }
       };
-      document.addEventListener?.('pointerdown', onDocClickForPose, {signal});
-      document.addEventListener?.('keydown', onDocKeyForPose, {signal});
+      document.addEventListener?.('pointerdown', onDocClickForPopovers, {signal});
+      document.addEventListener?.('keydown', onDocKeyForPopovers, {signal});
 
       function pickWeaponClipSelection(entityId, preferredRecords, introCandidate) {
         const anim = vp.sceneControls?.animations?.[entityId] ?? lastSceneControls?.animations?.[entityId];
@@ -3583,6 +4117,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         };
       }
       async function applyCameraPreset(preset) {
+        if (preset === 'back') {
+          await vp.setCamera?.({yaw: Math.PI, pitch: 0.1, roll: 0, zoom: 1.0, pan: [0, 0]});
+          return;
+        }
         await vp.setCameraPreset?.(preset);
         if (preset === 'full' && fullCamera) await vp.setCamera?.(fullCamera);
       }
@@ -3592,6 +4130,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         applyCameraPreset(currentPreset);
       };
 
+      vp.addEventListener('dblclick', () => {
+        camReset.click();
+      }, {signal});
+
       vp.addEventListener('keydown', event => {
         if (!fullCamera || event.key !== 'Home') return;
         event.preventDefault();
@@ -3599,27 +4141,197 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         camReset.click();
       }, {capture: true, signal});
 
-      // Mode switch (Single vs Try-On / Mount)
-      if (caps.hasTryOn) {
-        modeSeg.hidden = false;
-        modeSeg.innerHTML = `<button type="button" data-mode="standalone" aria-pressed="true">单件</button><button type="button" data-mode="actor" aria-pressed="false">${caps.tryLabel}</button>`;
-        const modeBtns = [...modeSeg.querySelectorAll('button')];
-        for (const b of modeBtns) {
-          b.onclick = () => {
-            if (b.dataset.mode === state.mode) return;
-            state.mode = b.dataset.mode;
-            poseMenuOpen = false;
-            if (state.mode === 'actor' && spec.kind === 'weapon') {
-              state.weaponStance = 'drawn';
-              state.poseId = 'battle_idle';
-            }
-            for (const x of modeBtns) x.setAttribute('aria-pressed', String(x === b));
-            syncCameraHud();
-            renderInspector();
-            commitScene({applyPreset: true});
-          };
+      function isEditableTarget(event) {
+        const path = event.composedPath?.() ?? [event.target];
+        for (const el of path) {
+          if (!el || typeof el !== 'object') continue;
+          const tag = String(el.tagName || '').toUpperCase();
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+        }
+        return false;
+      }
+
+      const onDocShortcut = event => {
+        if (signal.aborted || reportOpen) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (isEditableTarget(event)) return;
+        const key = event.key;
+        if (state.mode === 'actor' && ['1', '2', '3', '4'].includes(key)) {
+          const map = {'1': 'full', '2': 'upper', '3': 'head', '4': 'back'};
+          currentPreset = map[key];
+          syncCameraHud();
+          applyCameraPreset(currentPreset);
+          return;
+        }
+        if (key === 'r' || key === 'R') {
+          camReset.click();
+          return;
+        }
+        if (key === ' ') {
+          const hasAnim = Number(vp.duration || 0) > 0 || Boolean(lastSceneControls?.playback);
+          if (hasAnim && typeof vp.play === 'function' && typeof vp.pause === 'function') {
+            event.preventDefault();
+            if (vp.paused) vp.play();
+            else vp.pause();
+          }
+          return;
+        }
+        if (key === 's' || key === 'S') {
+          if (hasRenderedOnce && vp?.captureScreenshot) {
+            event.preventDefault();
+            triggerCaptureShot({transparent: false, clipboard: false});
+          }
+        }
+      };
+      document.addEventListener?.('keydown', onDocShortcut, {signal});
+
+      function scheduleCommitScene({applyPreset = false, immediate = false} = {}) {
+        pendingCommitApplyPreset = pendingCommitApplyPreset || applyPreset;
+        if (commitDebounceTimer) {
+          clearTimeout(commitDebounceTimer);
+          commitDebounceTimer = null;
+        }
+        if (immediate) {
+          const apply = pendingCommitApplyPreset;
+          pendingCommitApplyPreset = false;
+          return commitScene({applyPreset: apply});
+        }
+        commitDebounceTimer = setTimeout(() => {
+          commitDebounceTimer = null;
+          const apply = pendingCommitApplyPreset;
+          pendingCommitApplyPreset = false;
+          commitScene({applyPreset: apply});
+        }, 60);
+      }
+
+      function syncWardrobeToSceneState({weaponChanged = false} = {}) {
+        if (!canWardrobe || !wardrobeState) return;
+        state.wardrobe = state.mode === 'actor' ? wardrobeState : null;
+        const hasWeapon = Boolean(wardrobeState.slots.main || wardrobeState.slots.off);
+        if (hasWeapon) {
+          if (weaponChanged || currentPoseCtx?.kind !== 'weapon-actor') {
+            state.weaponStance = 'drawn';
+            state.poseId = 'battle_idle';
+          }
+        } else if (currentPoseCtx?.kind === 'weapon-actor') {
+          state.poseId = 'idle';
+        }
+        const activeEq = wardrobeState.slots[wardrobeState.activeSlot];
+        if (activeEq?.stainIds) state.stainIds = [...activeEq.stainIds];
+      }
+
+      function getSetMembers() {
+        if (rootWardrobeData?.set?.members?.length >= 2) return rootWardrobeData.set.members;
+        if (spec.kind === 'outfit' && Array.isArray(spec.members) && spec.members.length >= 2) {
+          return spec.members.map(m => normalizeSpecToWearable(m)).filter(Boolean);
+        }
+        return null;
+      }
+
+      function getSetCount() {
+        const members = getSetMembers();
+        if (members?.length >= 2) return members.length;
+        const hintCount = Number(spec.previewHints?.setCount ?? 0);
+        return hintCount >= 2 ? hintCount : 0;
+      }
+
+      async function enterFullSetMode() {
+        if (!canWardrobe) return;
+        let members = getSetMembers();
+        if (!members && pageItemId > 0) {
+          const data = await fetchWardrobeData(pageItemId);
+          if (signal.aborted) return;
+          if (data) rootWardrobeData = data;
+          members = getSetMembers();
+        }
+        if (!members?.length) return;
+        const wasStandalone = state.mode !== 'actor';
+        const anchor = rootWardrobeData?.current ?? normalizeSpecToWearable(spec, pageTitle);
+        const res = equipWardrobeSet(wardrobeState, members, {anchorItem: anchor, preserveStains: false});
+        wardrobeState = res.state;
+        state.mode = 'actor';
+        modeChoice = 'set';
+        activeInspectorTab = 'wardrobe';
+        poseMenuOpen = false;
+        syncWardrobeToSceneState();
+        renderModeSeg();
+        syncCameraHud();
+        renderInspector();
+        scheduleCommitScene({applyPreset: wasStandalone, immediate: true});
+      }
+
+      function renderModeSeg() {
+        if (canWardrobe) {
+          const setCount = getSetCount();
+          modeSeg.hidden = false;
+          const btnsHtml = [
+            `<button type="button" data-mode="standalone" aria-pressed="${state.mode === 'standalone'}">单件</button>`,
+            `<button type="button" data-mode="tryon" aria-pressed="${state.mode === 'actor' && modeChoice !== 'set'}">试穿</button>`,
+            ...(setCount >= 2
+              ? [`<button type="button" data-mode="set" aria-pressed="${state.mode === 'actor' && modeChoice === 'set'}">整套 (${setCount})</button>`]
+              : []),
+          ].join('');
+          modeSeg.innerHTML = btnsHtml;
+          for (const b of modeSeg.querySelectorAll('button')) {
+            b.onclick = async () => {
+              const target = b.dataset.mode;
+              if (target === 'standalone') {
+                if (state.mode === 'standalone') return;
+                state.mode = 'standalone';
+                modeChoice = 'standalone';
+                state.wardrobe = null;
+                poseMenuOpen = false;
+                if (activeInspectorTab === 'wardrobe') activeInspectorTab = 'model';
+                renderModeSeg();
+                syncCameraHud();
+                renderInspector();
+                scheduleCommitScene({applyPreset: true, immediate: true});
+                return;
+              }
+              if (target === 'tryon') {
+                const wasStandalone = state.mode !== 'actor';
+                if (state.mode === 'actor' && modeChoice === 'set') {
+                  const keep = rootWardrobeData?.current ?? normalizeSpecToWearable(spec, pageTitle);
+                  wardrobeState = clearWardrobe(wardrobeState, keep).state;
+                }
+                state.mode = 'actor';
+                modeChoice = 'tryon';
+                activeInspectorTab = 'wardrobe';
+                poseMenuOpen = false;
+                syncWardrobeToSceneState();
+                renderModeSeg();
+                syncCameraHud();
+                renderInspector();
+                scheduleCommitScene({applyPreset: wasStandalone, immediate: true});
+                return;
+              }
+              if (target === 'set') {
+                await enterFullSetMode();
+              }
+            };
+          }
+          return;
+        }
+
+        // Non-wearable try-on (e.g. mount / heldProp)
+        if (caps.hasTryOn) {
+          modeSeg.hidden = false;
+          modeSeg.innerHTML = `<button type="button" data-mode="standalone" aria-pressed="${state.mode === 'standalone'}">单件</button><button type="button" data-mode="actor" aria-pressed="${state.mode === 'actor'}">${caps.tryLabel}</button>`;
+          const modeBtns = [...modeSeg.querySelectorAll('button')];
+          for (const b of modeBtns) {
+            b.onclick = () => {
+              if (b.dataset.mode === state.mode) return;
+              state.mode = b.dataset.mode;
+              poseMenuOpen = false;
+              for (const x of modeBtns) x.setAttribute('aria-pressed', String(x === b));
+              syncCameraHud();
+              renderInspector();
+              scheduleCommitScene({applyPreset: true, immediate: true});
+            };
+          }
         }
       }
+      renderModeSeg();
 
       const inspHeadEl = document.createElement('div');
       inspHeadEl.className = 'insp-head';
@@ -3627,6 +4339,12 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       inspTabSeg.className = 'seg full';
       inspTabSeg.setAttribute('role', 'tablist');
       inspTabSeg.setAttribute('aria-label', '参数分类');
+      const inspWardrobeTabBtn = document.createElement('button');
+      inspWardrobeTabBtn.type = 'button';
+      inspWardrobeTabBtn.setAttribute('role', 'tab');
+      inspWardrobeTabBtn.dataset.inspTab = 'wardrobe';
+      inspWardrobeTabBtn.textContent = '穿搭';
+      inspWardrobeTabBtn.hidden = true;
       const inspModelTabBtn = document.createElement('button');
       inspModelTabBtn.type = 'button';
       inspModelTabBtn.setAttribute('role', 'tab');
@@ -3637,12 +4355,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       inspSpaceTabBtn.setAttribute('role', 'tab');
       inspSpaceTabBtn.dataset.inspTab = 'space';
       inspSpaceTabBtn.textContent = '场景 / 相机';
-      inspTabSeg.append(inspModelTabBtn, inspSpaceTabBtn);
+      inspTabSeg.append(inspWardrobeTabBtn, inspModelTabBtn, inspSpaceTabBtn);
       inspHeadEl.append(inspTabSeg);
 
+      const inspWardrobePane = document.createElement('div');
       const inspModelPane = document.createElement('div');
       const inspSpacePane = document.createElement('div');
-      inspectorEl.replaceChildren(inspHeadEl, inspModelPane, inspSpacePane);
+      inspectorEl.replaceChildren(inspHeadEl, inspWardrobePane, inspModelPane, inspSpacePane);
 
       function makeRangeControl({label, title, min, max, step, defaultValue, format, onInput, onReset, extraHead}) {
         const row = document.createElement('div');
@@ -3826,9 +4545,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       exportTransBtn.title = '临时去除背景并导出透明通道 PNG 图片';
 
       let exportingShot = false;
-      const triggerDownloadShot = async transparent => {
+      const triggerCaptureShot = async ({transparent = false, clipboard = false} = {}) => {
         if (exportingShot || !vp?.captureScreenshot) return;
         exportingShot = true;
+        closeShotMenu();
         syncSpaceSceneUi();
         try {
           const blob = await vp.captureScreenshot({
@@ -3836,6 +4556,14 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             ...(transparent ? {background: 'transparent'} : {}),
           });
           if (signal.aborted) return;
+          if (clipboard) {
+            if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+              throw Error('当前浏览器不支持复制图片到剪贴板，请使用下载 PNG');
+            }
+            await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
+            showNotice('截图已复制到剪贴板。', {reportable: false});
+            return;
+          }
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           const baseId = spec.itemId ?? (spec.npcId ? `npc-${spec.npcId}` : null) ?? spec.kind ?? 'preview';
@@ -3846,14 +4574,34 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           a.remove?.();
           setTimeout(() => URL.revokeObjectURL?.(url), 2000);
         } catch (err) {
-          showNotice(`导出截图失败：${err?.message ?? err}`);
+          showNotice(`导出截图失败：${err?.message ?? err}`, {reportable: false});
         } finally {
           exportingShot = false;
           syncSpaceSceneUi();
         }
       };
-      exportCurBtn.onclick = () => triggerDownloadShot(false);
-      exportTransBtn.onclick = () => triggerDownloadShot(true);
+      exportCurBtn.onclick = () => triggerCaptureShot({transparent: false});
+      exportTransBtn.onclick = () => triggerCaptureShot({transparent: true});
+      if (shotMainBtn) shotMainBtn.onclick = () => triggerCaptureShot({transparent: false});
+      if (shotCaretBtn) {
+        shotCaretBtn.onclick = e => {
+          e.stopPropagation();
+          shotMenuOpen = !shotMenuOpen;
+          if (shotMenuEl) shotMenuEl.hidden = !shotMenuOpen;
+          shotCaretBtn.setAttribute('aria-expanded', String(shotMenuOpen));
+        };
+      }
+      if (shotMenuEl) {
+        for (const itemBtn of shotMenuEl.querySelectorAll('[data-shot]')) {
+          itemBtn.onclick = e => {
+            e.stopPropagation();
+            const action = itemBtn.dataset.shot;
+            if (action === 'transparent') triggerCaptureShot({transparent: true});
+            else if (action === 'clipboard') triggerCaptureShot({transparent: false, clipboard: true});
+            else triggerCaptureShot({transparent: false});
+          };
+        }
+      }
       exportBtns.append(exportCurBtn, exportTransBtn);
       exportField.append(exportBtns);
       sceneSec.append(exportField);
@@ -4010,6 +4758,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         const canShot = hasRenderedOnce && !exportingShot && Boolean(vp?.captureScreenshot);
         exportCurBtn.disabled = !canShot;
         exportTransBtn.disabled = !canShot;
+        if (shotMainBtn) shotMainBtn.disabled = !canShot;
+        if (shotCaretBtn) shotCaretBtn.disabled = !canShot;
       }
 
       function syncSpaceCameraUi() {
@@ -4032,17 +4782,29 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       let openByDefault = false;
       function syncInspectorVisibility() {
-        for (const [btn, id] of [[inspModelTabBtn, 'model'], [inspSpaceTabBtn, 'space']]) {
+        const showWardrobeTab = canWardrobe && state.mode === 'actor';
+        inspWardrobeTabBtn.hidden = !showWardrobeTab;
+        inspModelTabBtn.textContent = showWardrobeTab ? '外观' : '模型 / 外观';
+        inspSpaceTabBtn.textContent = showWardrobeTab ? '场景' : '场景 / 相机';
+        if (!showWardrobeTab && activeInspectorTab === 'wardrobe') {
+          activeInspectorTab = 'model';
+        }
+        if (mobileSlotStripEl) {
+          mobileSlotStripEl.hidden = !showWardrobeTab;
+        }
+
+        for (const [btn, id] of [[inspWardrobeTabBtn, 'wardrobe'], [inspModelTabBtn, 'model'], [inspSpaceTabBtn, 'space']]) {
           const active = activeInspectorTab === id;
           btn.setAttribute('aria-selected', String(active));
           btn.setAttribute('aria-pressed', String(active));
         }
+        inspWardrobePane.hidden = activeInspectorTab !== 'wardrobe';
         inspModelPane.hidden = activeInspectorTab !== 'model';
         inspSpacePane.hidden = activeInspectorTab !== 'space';
 
         const openNow = userToggledInspector !== null
           ? userToggledInspector
-          : (openByDefault || activeInspectorTab === 'space');
+          : (openByDefault || activeInspectorTab === 'space' || showWardrobeTab);
         inspectorToggle.hidden = false;
         inspectorToggle.setAttribute('aria-pressed', String(openNow));
         inspectorEl.hidden = !openNow;
@@ -4053,6 +4815,12 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         }
       }
 
+      inspWardrobeTabBtn.onclick = () => {
+        if (activeInspectorTab === 'wardrobe') return;
+        inspectorEl.scrollTop = 0;
+        activeInspectorTab = 'wardrobe';
+        syncInspectorVisibility();
+      };
       inspModelTabBtn.onclick = () => {
         if (activeInspectorTab === 'model') return;
         inspectorEl.scrollTop = 0;
@@ -4101,6 +4869,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           await vp.setVisor(visor.dataset.entity, enabled, false);
           state.visorEnabled = enabled;
           visor.setAttribute('aria-pressed', String(enabled));
+          if (canWardrobe && state.mode === 'actor') renderInspector();
         } catch (error) {
           onEffectError(error);
         } finally {
@@ -4176,27 +4945,37 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           sectionCount++;
         }
 
-        // Section 2: Visual Dye Swatch Picker
-        if (caps.dyeChannels > 0) {
+        // Helper: reusable visual dye swatch picker (used by both standalone and per-slot wardrobe)
+        function buildDyePicker({title = '染色', channels, stainIds, onChange, extraTools = null}) {
           const sec = document.createElement('section');
           sec.className = 'sec';
-          sec.innerHTML = `<h4 class="sec-title">染色</h4>`;
+          const head = document.createElement('div');
+          head.className = 'wd-dye-bar';
+          const h4 = document.createElement('h4');
+          h4.className = 'sec-title';
+          h4.textContent = title;
+          head.append(h4);
+          if (extraTools) head.append(extraTools);
+          sec.append(head);
+
+          if (activeDyeChannel >= channels) activeDyeChannel = 0;
 
           const slotsEl = document.createElement('div');
           slotsEl.className = 'dye-slots';
-          for (let ch = 0; ch < caps.dyeChannels; ch++) {
-            const sid = state.stainIds[ch] ?? 0;
+          for (let ch = 0; ch < channels; ch++) {
+            const sid = stainIds[ch] ?? 0;
             const info = sid ? stains[String(sid)] : null;
             const slotBtn = document.createElement('button');
             slotBtn.type = 'button';
             slotBtn.className = 'dye-slot';
+            slotBtn.dataset.dyeChannel = String(ch);
             slotBtn.setAttribute('aria-pressed', String(activeDyeChannel === ch));
             const dot = document.createElement('span');
             dot.className = 'dye-dot';
             if (info?.color) dot.style.background = info.color;
             const lbl = document.createElement('span');
             lbl.className = 'dye-slot-label';
-            lbl.textContent = caps.dyeChannels > 1 ? `${ch + 1}: ${stainDisplayName(sid, info)}` : stainDisplayName(sid, info);
+            lbl.textContent = channels > 1 ? `${ch + 1}: ${stainDisplayName(sid, info)}` : stainDisplayName(sid, info);
             slotBtn.append(dot, lbl);
             if (sid) {
               const clr = document.createElement('span');
@@ -4205,16 +4984,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
               clr.title = '恢复原色';
               clr.onclick = e => {
                 e.stopPropagation();
-                state.stainIds = [...state.stainIds];
-                state.stainIds[ch] = 0;
-                renderInspector();
-                commitScene({applyPreset: false});
+                onChange(ch, 0);
               };
               slotBtn.append(clr);
             }
             slotBtn.onclick = () => {
               activeDyeChannel = ch;
-              const cur = state.stainIds[ch];
+              const cur = stainIds[ch];
               if (cur && stains[String(cur)]) activeShade = Number(stains[String(cur)].shade ?? activeShade);
               renderInspector();
             };
@@ -4236,7 +5012,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
           const grid = document.createElement('div');
           grid.className = 'swatch-grid';
-          const currentStain = state.stainIds[activeDyeChannel] ?? 0;
+          const currentStain = stainIds[activeDyeChannel] ?? 0;
 
           const origBtn = document.createElement('button');
           origBtn.type = 'button';
@@ -4245,11 +5021,8 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           origBtn.setAttribute('aria-label', '原色');
           origBtn.setAttribute('aria-pressed', String(currentStain === 0));
           origBtn.onclick = () => {
-            if (state.stainIds[activeDyeChannel] === 0) return;
-            state.stainIds = [...state.stainIds];
-            state.stainIds[activeDyeChannel] = 0;
-            renderInspector();
-            commitScene({applyPreset: false});
+            if ((stainIds[activeDyeChannel] ?? 0) === 0) return;
+            onChange(activeDyeChannel, 0);
           };
           grid.append(origBtn);
 
@@ -4262,18 +5035,41 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             sw.setAttribute('aria-label', stainDisplayName(id, info));
             sw.setAttribute('aria-pressed', String(currentStain === id));
             sw.onclick = () => {
-              if (state.stainIds[activeDyeChannel] === id) return;
-              state.stainIds = [...state.stainIds];
-              state.stainIds[activeDyeChannel] = id;
-              renderInspector();
-              commitScene({applyPreset: false});
+              if ((stainIds[activeDyeChannel] ?? 0) === id) return;
+              onChange(activeDyeChannel, id);
             };
             grid.append(sw);
           }
           sec.append(grid);
+          return sec;
+        }
 
-          inspModelPane.append(sec);
+        // Section 2: Visual Dye Swatch Picker (shown in Model tab when NOT in multi-slot Wardrobe actor mode)
+        if (caps.dyeChannels > 0 && !(canWardrobe && state.mode === 'actor')) {
+          const dyeSec = buildDyePicker({
+            title: '染色',
+            channels: caps.dyeChannels,
+            stainIds: state.stainIds,
+            onChange: (ch, id) => {
+              state.stainIds = [...state.stainIds];
+              state.stainIds[ch] = id;
+              if (wardrobeState && wardrobeState.slots[wardrobeState.activeSlot]) {
+                wardrobeState = setSlotStain(wardrobeState, wardrobeState.activeSlot, ch, id).state;
+              }
+              renderInspector();
+              scheduleCommitScene({applyPreset: false});
+            },
+          });
+          inspModelPane.append(dyeSec);
           sectionCount++;
+        }
+
+        // Render Wardrobe Tab & Mobile Slot Strip when in wearable actor mode
+        if (canWardrobe && state.mode === 'actor' && wardrobeState) {
+          renderWardrobeUi(buildDyePicker);
+        } else {
+          inspWardrobePane.replaceChildren();
+          mobileSlotStripEl?.replaceChildren();
         }
 
         // Section 3: Actor / Try-On / Customize
@@ -4399,8 +5195,497 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           sectionCount++;
         }
 
-        openByDefault = sectionCount > 0 || !visor.hidden;
+        openByDefault = sectionCount > 0 || !visor.hidden || (canWardrobe && state.mode === 'actor');
         syncInspectorVisibility();
+      }
+
+      function applyWardrobeUpdate(nextWardrobe, {notices = [], weaponChanged = false, immediate = false} = {}) {
+        wardrobeState = nextWardrobe;
+        syncWardrobeToSceneState({weaponChanged});
+        renderModeSeg();
+        renderInspector();
+        scheduleCommitScene({applyPreset: false, immediate});
+        if (notices.length > 0) showNotice(notices.join('；'), {reportable: false});
+      }
+
+      function renderWardrobeUi(buildDyePicker) {
+        const lockedMap = getLockedSlots(wardrobeState);
+        const setMembers = getSetMembers();
+        const setTitle = rootWardrobeData?.set?.title
+          || spec.previewHints?.setTitle
+          || rootWardrobeData?.weaponSeries?.title
+          || (spec.kind === 'outfit' ? pageTitle : '');
+
+        // 1. Mobile horizontal compact slot strip (strictly outside canvas)
+        if (mobileSlotStripEl) {
+          mobileSlotStripEl.replaceChildren();
+          const mobileOrder = ['head', 'body', 'hands', 'legs', 'feet', 'main', 'off', ...ACCESSORY_SLOTS];
+          for (const key of mobileOrder) {
+            const eq = wardrobeState.slots[key];
+            const lock = lockedMap[key];
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'mobile-slot-btn';
+            btn.dataset.slot = key;
+            btn.setAttribute('aria-pressed', String(wardrobeState.activeSlot === key));
+            if (lock && !lock.softOverride) {
+              btn.dataset.locked = 'true';
+              btn.title = lock.reason;
+            }
+            if (eq?.item?.icon) {
+              const img = document.createElement('img');
+              img.src = iconUrl(eq.item.icon, root);
+              img.alt = '';
+              img.loading = 'lazy';
+              btn.append(img);
+            }
+            const lbl = document.createElement('span');
+            const isPageItem = eq?.item?.id && eq.item.id === pageItemId;
+            lbl.textContent = `${isPageItem ? '★' : ''}${SLOT_SHORT_LABELS[key]}`;
+            btn.append(lbl);
+            if (eq?.stainIds?.some(Boolean)) {
+              const dots = document.createElement('span');
+              dots.className = 'mobile-slot-dots';
+              for (const sid of eq.stainIds) {
+                if (!sid || !stains[String(sid)]?.color) continue;
+                const d = document.createElement('span');
+                d.className = 'wd-slot-dot';
+                d.style.background = stains[String(sid)].color;
+                dots.append(d);
+              }
+              if (dots.childElementCount) btn.append(dots);
+            }
+            btn.onclick = () => {
+              wardrobeState = {...wardrobeState, activeSlot: key};
+              activeInspectorTab = 'wardrobe';
+              syncWardrobeToSceneState();
+              renderInspector();
+            };
+            mobileSlotStripEl.append(btn);
+          }
+        }
+
+        // 2. Desktop / Panel Wardrobe Pane
+        inspWardrobePane.replaceChildren();
+
+        // Section A: Set bar & 4x2 equipment slot grid
+        const gridSec = document.createElement('section');
+        gridSec.className = 'sec';
+        if (setTitle) {
+          const headRow = document.createElement('div');
+          headRow.className = 'wd-head-row';
+          const st = document.createElement('span');
+          st.className = 'wd-set-title';
+          st.textContent = setTitle;
+          st.title = setTitle;
+          headRow.append(st);
+          gridSec.append(headRow);
+        }
+
+        const actBar = document.createElement('div');
+        actBar.className = 'wd-actions';
+        const wearSetBtn = document.createElement('button');
+        wearSetBtn.type = 'button';
+        wearSetBtn.className = 'wd-btn primary';
+        wearSetBtn.dataset.wardrobeAction = 'wear-set';
+        wearSetBtn.textContent = setMembers?.length ? `整套穿上 (${setMembers.length})` : '整套穿上';
+        wearSetBtn.disabled = !setMembers?.length && !(spec.previewHints?.setCount >= 2);
+        wearSetBtn.onclick = () => enterFullSetMode();
+
+        const onlyCurBtn = document.createElement('button');
+        onlyCurBtn.type = 'button';
+        onlyCurBtn.className = 'wd-btn';
+        onlyCurBtn.dataset.wardrobeAction = 'only-current';
+        onlyCurBtn.textContent = '仅当前件';
+        onlyCurBtn.onclick = () => {
+          const keep = rootWardrobeData?.current ?? normalizeSpecToWearable(spec, pageTitle);
+          modeChoice = 'tryon';
+          applyWardrobeUpdate(clearWardrobe(wardrobeState, keep).state, {
+            weaponChanged: keep?.preview?.kind === 'weapon',
+            immediate: true,
+          });
+        };
+
+        const clearBtn = document.createElement('button');
+        clearBtn.type = 'button';
+        clearBtn.className = 'wd-btn';
+        clearBtn.dataset.wardrobeAction = 'clear';
+        clearBtn.textContent = '清空';
+        clearBtn.onclick = () => {
+          modeChoice = 'tryon';
+          applyWardrobeUpdate(clearWardrobe(wardrobeState, null).state, {immediate: true});
+        };
+        actBar.append(wearSetBtn, onlyCurBtn, clearBtn);
+        gridSec.append(actBar);
+
+        const makeSlotTile = key => {
+          const eq = wardrobeState.slots[key];
+          const lock = lockedMap[key];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wd-slot';
+          btn.dataset.slot = key;
+          btn.setAttribute('aria-pressed', String(wardrobeState.activeSlot === key));
+          btn.setAttribute('aria-label', `${SLOT_LABELS[key]}${eq?.item ? `：${eq.item.name}` : '（空）'}`);
+          if (lock && !lock.softOverride) {
+            btn.dataset.locked = 'true';
+            btn.title = lock.reason;
+          } else if (lock?.softOverride) {
+            btn.title = lock.reason;
+          } else if (eq?.item) {
+            btn.title = `${SLOT_LABELS[key]}：${eq.item.name}`;
+          }
+
+          if (lock && !lock.softOverride) {
+            const lk = document.createElement('span');
+            lk.className = 'wd-slot-lock';
+            lk.setAttribute('aria-hidden', 'true');
+            lk.textContent = '🔒';
+            btn.append(lk);
+          }
+          if (eq?.item?.id && eq.item.id === pageItemId) {
+            const star = document.createElement('span');
+            star.className = 'wd-slot-star';
+            star.setAttribute('aria-hidden', 'true');
+            star.textContent = '★';
+            btn.append(star);
+          }
+
+          if (eq?.item?.icon) {
+            const img = document.createElement('img');
+            img.className = 'wd-slot-icon';
+            img.src = iconUrl(eq.item.icon, root);
+            img.alt = '';
+            img.loading = 'lazy';
+            btn.append(img);
+          } else {
+            const empty = document.createElement('span');
+            empty.className = 'wd-slot-empty';
+            empty.textContent = eq?.item ? '✓' : '—';
+            btn.append(empty);
+          }
+
+          const lbl = document.createElement('span');
+          lbl.className = 'wd-slot-lbl';
+          lbl.textContent = SLOT_SHORT_LABELS[key];
+          btn.append(lbl);
+
+          if (eq?.stainIds?.some(Boolean)) {
+            const dots = document.createElement('span');
+            dots.className = 'wd-slot-dots';
+            for (const sid of eq.stainIds) {
+              if (!sid || !stains[String(sid)]?.color) continue;
+              const d = document.createElement('span');
+              d.className = 'wd-slot-dot';
+              d.style.background = stains[String(sid)].color;
+              dots.append(d);
+            }
+            if (dots.childElementCount) btn.append(dots);
+          }
+
+          btn.onclick = () => {
+            wardrobeState = {...wardrobeState, activeSlot: key};
+            syncWardrobeToSceneState();
+            renderInspector();
+            if (eq?.item?.id && !wardrobeResolvedCache.has(eq.item.id)) {
+              fetchWardrobeData(eq.item.id).then(d => {
+                if (d && !signal.aborted) renderInspector();
+              });
+            }
+          };
+          return btn;
+        };
+
+        const gridEl = document.createElement('div');
+        gridEl.className = 'wd-grid';
+        for (const key of PRIMARY_GRID_ROW1) gridEl.append(makeSlotTile(key));
+        for (const key of PRIMARY_GRID_ROW2) gridEl.append(makeSlotTile(key));
+
+        const accCount = ACCESSORY_SLOTS.filter(k => Boolean(wardrobeState.slots[k])).length;
+        const accBtn = document.createElement('button');
+        accBtn.type = 'button';
+        accBtn.className = 'wd-slot';
+        accBtn.dataset.wardrobeAction = 'toggle-acc';
+        accBtn.setAttribute('aria-expanded', String(accessoriesExpanded));
+        accBtn.setAttribute('aria-pressed', String(accessoriesExpanded || ACCESSORY_SLOTS.includes(wardrobeState.activeSlot)));
+        accBtn.innerHTML = `<span class="wd-slot-empty">${accCount > 0 ? `(${accCount})` : '＋'}</span><span class="wd-slot-lbl">饰${accessoriesExpanded ? '▴' : '▾'}</span>`;
+        accBtn.onclick = () => {
+          accessoriesExpanded = !accessoriesExpanded;
+          renderInspector();
+        };
+        gridEl.append(accBtn);
+        gridSec.append(gridEl);
+
+        if (accessoriesExpanded || ACCESSORY_SLOTS.includes(wardrobeState.activeSlot)) {
+          const accRow = document.createElement('div');
+          accRow.className = 'wd-acc-row';
+          for (const key of ACCESSORY_SLOTS) accRow.append(makeSlotTile(key));
+          gridSec.append(accRow);
+        }
+        inspWardrobePane.append(gridSec);
+
+        // Section B: Active slot details, candidates (same-model / set / weaponSeries)
+        const activeKey = wardrobeState.activeSlot;
+        const activeEq = wardrobeState.slots[activeKey] ?? null;
+        const activeLock = lockedMap[activeKey] ?? null;
+        const activeItem = activeEq?.item ?? null;
+
+        if (activeItem?.id && !wardrobeResolvedCache.has(activeItem.id)) {
+          fetchWardrobeData(activeItem.id).then(d => {
+            if (d && !signal.aborted) renderInspector();
+          });
+        }
+        const activeData = activeItem?.id ? (wardrobeResolvedCache.get(activeItem.id) ?? null) : null;
+
+        const detailSec = document.createElement('section');
+        detailSec.className = 'sec';
+        const activeHead = document.createElement('div');
+        activeHead.className = 'wd-active-head';
+        const metaWrap = document.createElement('div');
+        metaWrap.className = 'wd-active-meta';
+        const slotTag = document.createElement('span');
+        slotTag.className = 'wd-active-slot-tag';
+        slotTag.textContent = SLOT_LABELS[activeKey] ?? activeKey;
+        metaWrap.append(slotTag);
+
+        const activeBtns = document.createElement('div');
+        activeBtns.className = 'wd-active-btns';
+        if (activeItem) {
+          if (activeKey === 'head' && !visor.hidden) {
+            const vQuick = document.createElement('button');
+            vQuick.type = 'button';
+            vQuick.className = 'wd-mini-btn';
+            vQuick.textContent = state.visorEnabled ? '面罩:开' : '面罩:关';
+            vQuick.title = '切换头盔机关 (/visor)';
+            vQuick.onclick = () => visor.click();
+            activeBtns.append(vQuick);
+          }
+          const unequipBtn = document.createElement('button');
+          unequipBtn.type = 'button';
+          unequipBtn.className = 'wd-mini-btn';
+          unequipBtn.dataset.wardrobeAction = 'unequip-slot';
+          unequipBtn.textContent = '卸下';
+          unequipBtn.onclick = () => {
+            modeChoice = 'tryon';
+            const res = unequipWardrobeSlot(wardrobeState, activeKey);
+            applyWardrobeUpdate(res.state, {
+              weaponChanged: activeKey === 'main' || activeKey === 'off',
+              immediate: true,
+            });
+          };
+          activeBtns.append(unequipBtn);
+
+          if (activeItem.id > 0) {
+            const link = document.createElement('a');
+            link.className = 'wd-mini-link';
+            link.href = new URL(`items/${activeItem.id}.html`, root).href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = '查看物品页 ↗';
+            activeBtns.append(link);
+          }
+        }
+        activeHead.append(metaWrap, activeBtns);
+        detailSec.append(activeHead);
+
+        const nameEl = document.createElement('p');
+        nameEl.className = 'wd-active-name';
+        nameEl.textContent = activeItem ? activeItem.name : '当前槽位未装备';
+        detailSec.append(nameEl);
+
+        if (activeLock) {
+          const lockNote = document.createElement('p');
+          lockNote.className = 'wd-lock-note';
+          lockNote.textContent = activeLock.reason;
+          detailSec.append(lockNote);
+        }
+
+        // Quick restore from set if this slot has a set member that's not currently worn
+        const setSlotMember = setMembers?.find(m => slotKeyForItem(m) === activeKey) ?? null;
+        if (setSlotMember && setSlotMember.id !== activeItem?.id) {
+          const restoreBtn = document.createElement('button');
+          restoreBtn.type = 'button';
+          restoreBtn.className = 'wd-btn';
+          restoreBtn.textContent = `穿回套装件：${setSlotMember.name}`;
+          restoreBtn.onclick = () => {
+            const res = equipWardrobeItem(wardrobeState, setSlotMember, {preserveStain: false});
+            applyWardrobeUpdate(res.state, {
+              notices: res.notices,
+              weaponChanged: activeKey === 'main' || activeKey === 'off',
+            });
+          };
+          detailSec.append(restoreBtn);
+        }
+
+        const renderCandidateList = (headingText, list, listKey, {isWeaponSeries = false} = {}) => {
+          if (!list.length) return;
+          const wrap = document.createElement('div');
+          wrap.className = 'field';
+          const lbl = document.createElement('span');
+          lbl.className = 'field-label';
+          lbl.textContent = headingText;
+          wrap.append(lbl);
+
+          const expanded = expandedCandSlots.has(listKey);
+          const visible = expanded ? list : list.slice(0, 10);
+          const listEl = document.createElement('div');
+          listEl.className = 'wd-cand-list';
+
+          for (const cand of visible) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'wd-cand';
+            btn.dataset.candId = String(cand.id);
+            const isEquipped = activeItem?.id === cand.id
+              || wardrobeState.slots[slotKeyForItem(cand)]?.item?.id === cand.id;
+            btn.setAttribute('aria-pressed', String(isEquipped));
+            if (cand.icon) {
+              const img = document.createElement('img');
+              img.src = iconUrl(cand.icon, root);
+              img.alt = '';
+              img.loading = 'lazy';
+              btn.append(img);
+            }
+            const nm = document.createElement('span');
+            nm.className = 'wd-cand-name';
+            nm.textContent = `${cand.id === pageItemId ? '★ ' : ''}${cand.name}`;
+            nm.title = `${cand.name} (#${cand.id}${cand.patch ? ` · ${cand.patch}` : ''})`;
+            btn.append(nm);
+            if (cand.dyeCount >= 2) {
+              const b = document.createElement('span');
+              b.className = 'wd-badge dual';
+              b.textContent = '可双染';
+              btn.append(b);
+            } else if (cand.dyeCount === 1) {
+              const b = document.createElement('span');
+              b.className = 'wd-badge';
+              b.textContent = '可染';
+              btn.append(b);
+            }
+            btn.onclick = () => {
+              const targetSlot = slotKeyForItem(cand);
+              const isWeapon = cand.preview?.kind === 'weapon';
+              const res = equipWardrobeItem(wardrobeState, cand, {
+                preserveStain: !isWeaponSeries && targetSlot === activeKey,
+              });
+              applyWardrobeUpdate(res.state, {
+                notices: res.notices,
+                weaponChanged: isWeapon,
+              });
+            };
+            listEl.append(btn);
+          }
+          wrap.append(listEl);
+
+          if (list.length > 10) {
+            const moreBtn = document.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'wd-mini-btn';
+            moreBtn.textContent = expanded ? '收起列表' : `展开全部 (${list.length} 件)`;
+            moreBtn.onclick = () => {
+              if (expanded) expandedCandSlots.delete(listKey);
+              else expandedCandSlots.add(listKey);
+              renderInspector();
+            };
+            wrap.append(moreBtn);
+          }
+          detailSec.append(wrap);
+        };
+
+        // Weapon series candidates (when active slot is main/off or weapon page)
+        const weaponSeries = activeData?.weaponSeries
+          ?? ((activeKey === 'main' || activeKey === 'off') ? rootWardrobeData?.weaponSeries : null);
+        if (weaponSeries?.members?.length >= 2) {
+          renderCandidateList(
+            `${weaponSeries.title} (${weaponSeries.members.length})`,
+            weaponSeries.members,
+            `ws:${weaponSeries.title}`,
+            {isWeaponSeries: true},
+          );
+        }
+
+        // Same-model exact + color variants for the active slot
+        if (activeData?.sameModel && activeData.sameModel.totalCount > 0) {
+          const allSame = [
+            ...(activeItem ? [activeItem] : []),
+            ...activeData.sameModel.exact,
+            ...activeData.sameModel.variants,
+          ];
+          const truncNote = activeData.sameModel.totalCount > (activeData.sameModel.exact.length + activeData.sameModel.variants.length)
+            ? `（显示前 ${activeData.sameModel.exact.length + activeData.sameModel.variants.length} / 共 ${activeData.sameModel.totalCount} 件）`
+            : ` (${activeData.sameModel.totalCount + (activeItem ? 1 : 0)})`;
+          renderCandidateList(`同模 / 换色${truncNote}`, allSame, `sm:${activeItem?.id ?? activeKey}`);
+        }
+        inspWardrobePane.append(detailSec);
+
+        // Section C: Per-slot independent dual dye picker + Apply-to-All + Copy Recipe
+        const hasAnyEquipped = Object.keys(wardrobeState.slots).length > 0;
+        const dyeChannels = activeItem && Object.keys(stains).length > 0
+          ? Math.min(2, Number(activeItem.dyeCount ?? 0))
+          : 0;
+
+        const dyeTools = document.createElement('div');
+        dyeTools.className = 'wd-dye-tools';
+        if (dyeChannels > 0) {
+          const applyAllBtn = document.createElement('button');
+          applyAllBtn.type = 'button';
+          applyAllBtn.className = 'wd-mini-btn';
+          applyAllBtn.dataset.wardrobeAction = 'dye-all';
+          applyAllBtn.textContent = '应用到全身';
+          applyAllBtn.title = '将本槽染剂同步到所有带对应染色槽的已穿戴装备';
+          applyAllBtn.onclick = () => {
+            const res = applyDyeToAllSlots(wardrobeState, activeEq.stainIds ?? [0, 0]);
+            applyWardrobeUpdate(res.state, {
+              notices: res.updatedCount > 0 ? [`已同步染剂到 ${res.updatedCount} 件装备`] : [],
+            });
+          };
+          dyeTools.append(applyAllBtn);
+        }
+        if (hasAnyEquipped) {
+          const copyRecipeBtn = document.createElement('button');
+          copyRecipeBtn.type = 'button';
+          copyRecipeBtn.className = 'wd-mini-btn';
+          copyRecipeBtn.dataset.wardrobeAction = 'copy-recipe';
+          copyRecipeBtn.textContent = '复制配方';
+          copyRecipeBtn.title = '复制当前全套穿搭与染剂配方文本';
+          copyRecipeBtn.onclick = () => {
+            const text = formatDyeRecipeText(wardrobeState, stains, {title: setTitle || pageTitle});
+            copyText(text, copyRecipeBtn, '已复制 ✓');
+          };
+          dyeTools.append(copyRecipeBtn);
+        }
+
+        if (dyeChannels > 0) {
+          const dyeSec = buildDyePicker({
+            title: '本槽染色',
+            channels: dyeChannels,
+            stainIds: activeEq.stainIds ?? [0, 0],
+            extraTools: dyeTools,
+            onChange: (ch, stainId) => {
+              const res = setSlotStain(wardrobeState, activeKey, ch, stainId);
+              applyWardrobeUpdate(res.state);
+            },
+          });
+          inspWardrobePane.append(dyeSec);
+        } else if (activeItem) {
+          const noDyeSec = document.createElement('section');
+          noDyeSec.className = 'sec';
+          const bar = document.createElement('div');
+          bar.className = 'wd-dye-bar';
+          const h4 = document.createElement('h4');
+          h4.className = 'sec-title';
+          h4.textContent = '本槽染色';
+          bar.append(h4, dyeTools);
+          const help = document.createElement('p');
+          help.className = 'field-help';
+          const hasDualPeer = [...(activeData?.sameModel?.exact ?? []), ...(activeData?.sameModel?.variants ?? [])]
+            .some(p => p.dyeCount >= 2);
+          help.textContent = hasDualPeer
+            ? '当前装备不可染色，但上方同模列表中有「可双染」版本可直接切换。'
+            : '当前装备不支持染色。';
+          noDyeSec.append(bar, help);
+          inspWardrobePane.append(noDyeSec);
+        }
       }
 
       inspectorToggle.onclick = () => {
@@ -4445,12 +5730,20 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
         try {
           const tCommit0 = performance.now();
-          const {scene, recommendedPreset, fullCamera: sceneCamera, notice, poseContext} = await buildPreviewScene(spec, state, {
+          let effectiveSpec = spec;
+          if (state.mode === 'standalone' && canWardrobe && wardrobeState) {
+            const activeEq = wardrobeState.slots[wardrobeState.activeSlot];
+            if (spec.kind === 'outfit' && activeEq?.item?.preview) {
+              effectiveSpec = activeEq.item.preview;
+              state.stainIds = [...(activeEq.stainIds ?? [0, 0])];
+            }
+          }
+          const {scene, recommendedPreset, fullCamera: sceneCamera, notice, poseContext} = await buildPreviewScene(effectiveSpec, state, {
             actors, mountMeta, actionMeta, source, sdk, signal: sig,
           });
           const tBuild = performance.now();
           debugCtx.timings.sceneBuildMs = tBuild - tCommit0;
-          console.log(`[icexiv-preview] buildPreviewScene (${spec.kind}/${state.mode}): ${(tBuild - tCommit0).toFixed(1)}ms`);
+          console.log(`[icexiv-preview] buildPreviewScene (${effectiveSpec.kind}/${state.mode}): ${(tBuild - tCommit0).toFixed(1)}ms`);
           sig.throwIfAborted();
           debugCtx.pendingScene = scene;
           debugCtx.error = null;
@@ -4479,9 +5772,15 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             visor.hidden = !entity;
             if (entity) {
               visor.dataset.entity = entity;
+              visor.setAttribute('aria-pressed', String(Boolean(state.visorEnabled)));
               openByDefault = true;
-              syncInspectorVisibility();
+            } else {
+              delete visor.dataset.entity;
+              state.visorEnabled = false;
+              visor.setAttribute('aria-pressed', 'false');
             }
+            if (canWardrobe && state.mode === 'actor') renderInspector();
+            else syncInspectorVisibility();
           });
           syncSpaceSceneUi();
           syncSpaceCameraUi();
@@ -4504,9 +5803,74 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         }
       }
 
+      async function tryOnExternalItem(itemId) {
+        if (!canWardrobe || !wardrobeState) return;
+        let targetSpec = null;
+        const knownLists = [
+          ...(rootWardrobeData?.set?.members ?? []),
+          ...(rootWardrobeData?.sameModel?.exact ?? []),
+          ...(rootWardrobeData?.sameModel?.variants ?? []),
+          ...(rootWardrobeData?.weaponSeries?.members ?? []),
+        ];
+        targetSpec = knownLists.find(m => m.id === itemId) ?? null;
+        if (!targetSpec) {
+          const fetched = await fetchWardrobeData(itemId);
+          if (signal.aborted) return;
+          targetSpec = fetched?.current ?? null;
+        }
+        if (!targetSpec) {
+          showNotice(`未能加载物品 #${itemId} 的试穿数据。`, {reportable: false});
+          return;
+        }
+        const wasStandalone = state.mode !== 'actor';
+        const res = equipWardrobeItem(wardrobeState, targetSpec, {preserveStain: false});
+        wardrobeState = res.state;
+        state.mode = 'actor';
+        modeChoice = 'tryon';
+        activeInspectorTab = 'wardrobe';
+        poseMenuOpen = false;
+        syncWardrobeToSceneState({weaponChanged: targetSpec.preview?.kind === 'weapon'});
+        renderModeSeg();
+        syncCameraHud();
+        renderInspector();
+        if (res.notices.length) showNotice(res.notices.join('；'), {reportable: false});
+        await scheduleCommitScene({applyPreset: wasStandalone, immediate: true});
+      }
+
+      activeApi = {tryOnItem: tryOnExternalItem};
+
+      // Non-blocking prefetch of wardrobe metadata for mode bar & candidates
+      if (canWardrobe && pageItemId > 0) {
+        fetchWardrobeData(pageItemId).then(data => {
+          if (!data || signal.aborted) return;
+          rootWardrobeData = data;
+          if (wardrobeState && data.current) {
+            const key = slotKeyForItem(data.current);
+            if (key && wardrobeState.slots[key]?.item?.id === data.current.id) {
+              wardrobeState = {
+                ...wardrobeState,
+                slots: {
+                  ...wardrobeState.slots,
+                  [key]: {
+                    ...wardrobeState.slots[key],
+                    item: data.current,
+                  },
+                },
+              };
+            }
+          }
+          renderModeSeg();
+          if (state.mode === 'actor') renderInspector();
+        });
+      }
+
       syncCameraHud();
       renderInspector();
-      await commitScene({applyPreset: true});
+      if (openOpts.tryOnItemId) {
+        await tryOnExternalItem(openOpts.tryOnItemId);
+      } else {
+        await commitScene({applyPreset: true});
+      }
     } catch (err) {
       failInitial(err);
     } finally {
@@ -4514,6 +5878,21 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     }
   }
 
-  button.onclick = () => open();
+  button.onclick = () => { openingPromise = open(); };
+  close.tryOnItem = async ({itemId}) => {
+    const id = Number(itemId);
+    if (!Number.isSafeInteger(id) || id <= 0) return;
+    if (activeApi) {
+      await activeApi.tryOnItem(id);
+      return;
+    }
+    if (!openingPromise) {
+      openingPromise = open({initialMode: 'actor', tryOnItemId: id});
+      await openingPromise;
+      return;
+    }
+    await openingPromise;
+    await activeApi?.tryOnItem?.(id);
+  };
   return close;
 }

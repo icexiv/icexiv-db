@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // Real GPU/Vulkan WebGPU release gate.
@@ -139,7 +139,7 @@ test.describe('real WebGPU rendering gate', () => {
     test(`#${item.id} ${item.label} renders real non-background pixels with 0 WebGPU errors`, async ({ page }) => {
       test.setTimeout(90000);
       const root = resolve(process.env.GAME_ASSETS_DIR || 'cdn/assets');
-      expect(existsSync(resolve(root, 'manifest.json')), 'local cdn/assets/manifest.json').toBe(true);
+      const useLocalAssets = existsSync(resolve(root, 'manifest.json'));
 
       const pageErrors = [];
       const consoleErrors = [];
@@ -151,25 +151,34 @@ test.describe('real WebGPU rendering gate', () => {
       // The production reverse proxy serves this script outside the SSR bundle.
       await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
       const reads = new Set();
-      await page.route('https://cdn.icexiv.top/assets/**', async route => {
-        const rawPath = new URL(route.request().url()).pathname;
-        const path = rawPath.replace(/^\/assets/, '');
-        const headers = { 'Access-Control-Allow-Origin': '*' };
-        const file = resolve(root, '.' + path);
-        if (!/^\/(manifest\.json|(?:icons|index|blobs)\/[a-z0-9./]+)$/.test(path) || path.includes('..') || !existsSync(file)) {
-          return route.fulfill({ status: 404, headers, body: 'missing asset' });
-        }
-        reads.add(path.split('/')[1]);
-        await route.fulfill({
-          path: file,
-          headers,
-          contentType: path.endsWith('.json')
-            ? 'application/json'
-            : path.endsWith('.webp')
-              ? 'image/webp'
-              : 'application/octet-stream',
+      if (useLocalAssets) {
+        await page.route('https://cdn.icexiv.top/assets/**', async route => {
+          const rawPath = new URL(route.request().url()).pathname;
+          const path = rawPath.replace(/^\/assets/, '');
+          const headers = { 'Access-Control-Allow-Origin': '*' };
+          const file = resolve(root, '.' + path);
+          if (!/^\/(manifest\.json|(?:icons|index|blobs)\/[a-z0-9./]+)$/.test(path) || path.includes('..') || !existsSync(file)) {
+            return route.fulfill({ status: 404, headers, body: 'missing asset' });
+          }
+          reads.add(path.split('/')[1]);
+          await route.fulfill({
+            path: file,
+            headers,
+            contentType: path.endsWith('.json')
+              ? 'application/json'
+              : path.endsWith('.webp')
+                ? 'image/webp'
+                : 'application/octet-stream',
+          });
         });
-      });
+      } else {
+        page.on('response', res => {
+          if (res.url().startsWith('https://cdn.icexiv.top/assets/') && res.ok()) {
+            const path = new URL(res.url()).pathname.replace(/^\/assets\//, '');
+            reads.add(path.split('/')[0]);
+          }
+        });
+      }
 
       await page.goto(item.route);
       const launch = page.getByRole('button', { name: item.buttonName ?? '查看 3D 模型' });
@@ -271,4 +280,321 @@ test.describe('real WebGPU rendering gate', () => {
       for (const kind of ['manifest.json', 'index', 'blobs']) expect(reads.has(kind)).toBe(true);
     });
   }
+});
+
+test.describe('real WebGPU wardrobe phase 1 gate', () => {
+  async function setupAssetsRoute(page) {
+    const root = resolve(process.env.GAME_ASSETS_DIR || 'cdn/assets');
+    const useLocalAssets = existsSync(resolve(root, 'manifest.json'));
+    await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    if (useLocalAssets) {
+      await page.route('https://cdn.icexiv.top/assets/**', async route => {
+        const rawPath = new URL(route.request().url()).pathname;
+        const path = rawPath.replace(/^\/assets/, '');
+        const headers = { 'Access-Control-Allow-Origin': '*' };
+        const file = resolve(root, '.' + path);
+        if (!/^\/(manifest\.json|(?:icons|index|blobs)\/[a-z0-9./]+)$/.test(path) || path.includes('..') || !existsSync(file)) {
+          return route.fulfill({ status: 404, headers, body: 'missing asset' });
+        }
+        await route.fulfill({
+          path: file,
+          headers,
+          contentType: path.endsWith('.json')
+            ? 'application/json'
+            : path.endsWith('.webp')
+              ? 'image/webp'
+              : 'application/octet-stream',
+        });
+      });
+    }
+  }
+
+  async function waitNextScene(page, actionFn, timeout = 65000) {
+    const before = await page.evaluate(() => Number(document.body.dataset.sceneCount || '0'));
+    await actionFn();
+    await page.waitForFunction(prev => Number(document.body.dataset.sceneCount || '0') > prev, before, { timeout });
+    await page.waitForTimeout(600);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  }
+
+  async function openPreviewAndWatch(page, routePath) {
+    await page.goto(routePath);
+    const launch = page.getByRole('button', { name: '查看 3D 模型' });
+    await expect(launch).toBeVisible();
+    await page.evaluate(() => {
+      document.body.dataset.sceneCount = '0';
+      const host = document.querySelector('#item-preview');
+      const observer = new MutationObserver(() => {
+        const shell = host.querySelector('icexiv-preview-shell');
+        if (!shell) return;
+        observer.disconnect();
+        shell.shadowRoot.addEventListener('scenechange', e => {
+          if (e.target.localName === 'icexiv-viewport') {
+            document.body.dataset.sceneCount = String(Number(document.body.dataset.sceneCount || '0') + 1);
+          }
+        });
+      });
+      observer.observe(host, { childList: true });
+    });
+    await waitNextScene(page, () => launch.click());
+    return page.locator('icexiv-preview-shell');
+  }
+
+  async function assertCleanGpu(shell, pageErrors, consoleErrors, label) {
+    const viewport = shell.locator('icexiv-viewport');
+    const diag = await viewport.evaluate(vp => vp.getDiagnostics());
+    expect(diag, `${label}: diagnostics`).not.toBeNull();
+    expect(diag.deviceLoss ?? null, `${label}: deviceLoss`).toBeNull();
+    expect(diag.gpu?.uncapturedErrors ?? [], `${label}: uncapturedErrors`).toEqual([]);
+    expect(diag.gpu?.panics ?? [], `${label}: panics`).toEqual([]);
+    expect(pageErrors, `${label}: pageErrors`).toEqual([]);
+    expect(consoleErrors, `${label}: consoleErrors`).toEqual([]);
+    return diag;
+  }
+
+  const verifyDir = process.env.WARDROBE_VERIFY_DIR ? resolve(process.env.WARDROBE_VERIFY_DIR) : null;
+  function saveArtifact(name, bufOrText) {
+    if (!verifyDir) return;
+    mkdirSync(verifyDir, { recursive: true });
+    writeFileSync(resolve(verifyDir, name), bufOrText);
+  }
+
+  test('#30690 full 5-piece set + #30685 swap + per-slot dye + back cam + transparent PNG + mobile zero overflow', async ({ page }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setupAssetsRoute(page);
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', err => pageErrors.push(err?.message ?? String(err)));
+    page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+    const shell = await openPreviewAndWatch(page, 'items/30690.html');
+    const canvas = shell.locator('icexiv-viewport canvas');
+    const viewport = shell.locator('icexiv-viewport');
+
+    // Switch to full 5-piece set
+    const setBtn = shell.locator('.mode-seg [data-mode="set"]');
+    await expect(setBtn).toHaveText('整套 (5)');
+    await waitNextScene(page, () => setBtn.click());
+    const setStats = await analyzeViewport(canvas);
+    expect(setStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+    expect(setStats.lumaSpan).toBeGreaterThan(24);
+    if (verifyDir) {
+      await shell.screenshot({ path: resolve(verifyDir, 'desktop-30690-set.png') });
+      const rawPng = await viewport.evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      saveArtifact('canvas-30690-set.png', Buffer.from(rawPng));
+    }
+
+    // Swap #30690 -> #30685 (same-model color variant)
+    const swapBtn = shell.locator('.wd-cand[data-cand-id="30685"]');
+    await expect(swapBtn).toBeVisible();
+    await waitNextScene(page, () => swapBtn.click());
+    await expect(shell.locator('.wd-active-name')).toHaveText('寄叶五三式制敌军装');
+    const swapStats = await analyzeViewport(canvas);
+    expect(swapStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+
+    // Per-slot dye on body only
+    const swatch = shell.locator('.swatch-grid .swatch:not(.original)').nth(2);
+    await waitNextScene(page, () => swatch.click());
+    const dyedStats = await analyzeViewport(canvas);
+    expect(dyedStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+    expect(dyedStats.brightness).not.toBe(swapStats.brightness);
+
+    // Back camera preset
+    await shell.locator('.cam-hud [data-preset="back"]').click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const backStats = await analyzeViewport(canvas);
+    expect(backStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+    expect(backStats.brightness).not.toBe(dyedStats.brightness);
+
+    // Transparent PNG export proof (verify PNG magic bytes + transparent corner pixels)
+    const transProof = await viewport.evaluate(async vp => {
+      const blob = await vp.captureScreenshot({ type: 'image/png', background: 'transparent' });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const bmp = await createImageBitmap(blob);
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      let transparentPx = 0;
+      let opaquePx = 0;
+      for (let i = 3; i < px.length; i += 4) {
+        if (px[i] === 0) transparentPx++;
+        else if (px[i] > 200) opaquePx++;
+      }
+      return {
+        bytes: Array.from(bytes),
+        magicPng: bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47,
+        width: bmp.width,
+        height: bmp.height,
+        transparentPx,
+        opaquePx,
+      };
+    });
+    expect(transProof.magicPng).toBe(true);
+    expect(transProof.transparentPx).toBeGreaterThan(1000);
+    expect(transProof.opaquePx).toBeGreaterThan(1000);
+    if (verifyDir) {
+      saveArtifact('canvas-30690-back-transparent.png', Buffer.from(transProof.bytes));
+    }
+
+    // Mobile 390x844 layout & zero overflow check
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(300);
+    const mobileOverflow = await shell.evaluate(el => {
+      const insp = el.shadowRoot.querySelector('aside.inspector');
+      return {
+        doc: document.documentElement.scrollWidth > window.innerWidth,
+        insp: insp.scrollWidth > insp.clientWidth,
+      };
+    });
+    expect(mobileOverflow).toEqual({ doc: false, insp: false });
+    if (verifyDir) {
+      await shell.screenshot({ path: resolve(verifyDir, 'mobile-30690-set.png') });
+      saveArtifact('readback-30690.json', JSON.stringify({
+        setStats,
+        swapStats,
+        dyedStats,
+        backStats,
+        transparentPng: {
+          width: transProof.width,
+          height: transProof.height,
+          transparentPx: transProof.transparentPx,
+          opaquePx: transProof.opaquePx,
+        },
+        mobileOverflow,
+      }, null, 2));
+    }
+
+    await assertCleanGpu(shell, pageErrors, consoleErrors, '#30690 wardrobe');
+  });
+
+  test('#2900 gap-fills #3223 5-piece set + swaps #8406 dual-dye + /visor works', async ({ page }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setupAssetsRoute(page);
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', err => pageErrors.push(err?.message ?? String(err)));
+    page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+    const shell = await openPreviewAndWatch(page, 'items/2900.html');
+    const canvas = shell.locator('icexiv-viewport canvas');
+    const viewport = shell.locator('icexiv-viewport');
+
+    await expect(shell.locator('.mode-seg [data-mode="set"]')).toHaveText('整套 (5)');
+    await waitNextScene(page, () => shell.locator('.mode-seg [data-mode="set"]').click());
+    await expect(shell.locator('.wd-slot[data-slot="body"]')).toHaveAttribute('aria-label', /腾龙战铠/);
+    const setStats = await analyzeViewport(canvas);
+    expect(setStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+
+    // Swap head to dual-dye #8406 改良型腾龙战盔
+    const dualBtn = shell.locator('.wd-cand[data-cand-id="8406"]');
+    await expect(dualBtn).toContainText('可双染');
+    await waitNextScene(page, () => dualBtn.click());
+    await expect(shell.locator('.dye-slot')).toHaveCount(2);
+
+    // Visor toggle still works after swapping to #8406
+    const beforeVisor = await analyzeViewport(canvas);
+    await shell.locator('[data-insp-tab="model"]').click();
+    const visorBtn = shell.getByRole('button', { name: '切换面罩' });
+    await expect(visorBtn).toBeVisible();
+    await visorBtn.click();
+    await expect(visorBtn).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(300);
+    const afterVisor = await analyzeViewport(canvas);
+    expect(afterVisor.brightness).not.toBe(beforeVisor.brightness);
+
+    if (verifyDir) {
+      await shell.screenshot({ path: resolve(verifyDir, 'desktop-2900-set-8406.png') });
+      const rawPng = await viewport.evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      saveArtifact('canvas-2900-set-8406.png', Buffer.from(rawPng));
+      saveArtifact('readback-2900.json', JSON.stringify({ setStats, beforeVisor, afterVisor }, null, 2));
+    }
+
+    await assertCleanGpu(shell, pageErrors, consoleErrors, '#2900 wardrobe');
+  });
+
+  test('#42773 weapon series switches to another job weapon with drawn pose', async ({ page }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setupAssetsRoute(page);
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', err => pageErrors.push(err?.message ?? String(err)));
+    page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+    const shell = await openPreviewAndWatch(page, 'items/42773.html');
+    const canvas = shell.locator('icexiv-viewport canvas');
+    const viewport = shell.locator('icexiv-viewport');
+
+    await waitNextScene(page, () => shell.locator('.mode-seg [data-mode="tryon"]').click());
+    await expect(shell.locator('[data-insp-tab="wardrobe"]')).toHaveAttribute('aria-selected', 'true');
+    const swordStats = await analyzeViewport(canvas);
+    expect(swordStats.nonBgRatio).toBeGreaterThanOrEqual(0.02);
+
+    // Switch to another job weapon in the same series (#42775 艳翼巨斧)
+    const axeBtn = shell.locator('.wd-cand[data-cand-id="42775"]');
+    await expect(axeBtn).toBeVisible();
+    await waitNextScene(page, () => axeBtn.click());
+    await expect(shell.locator('.wd-active-name')).toHaveText('艳翼巨斧');
+    await expect(shell.locator('.pose-hud [data-stance="drawn"]')).toHaveAttribute('aria-pressed', 'true');
+    const axeStats = await analyzeViewport(canvas);
+    expect(axeStats.nonBgRatio).toBeGreaterThanOrEqual(0.02);
+    expect(axeStats.brightness).not.toBe(swordStats.brightness);
+
+    if (verifyDir) {
+      await shell.screenshot({ path: resolve(verifyDir, 'desktop-42773-to-42775.png') });
+      const rawPng = await viewport.evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      saveArtifact('canvas-42775-drawn.png', Buffer.from(rawPng));
+      saveArtifact('readback-42773.json', JSON.stringify({ swordStats, axeStats }, null, 2));
+    }
+
+    await assertCleanGpu(shell, pageErrors, consoleErrors, '#42773 weapon series');
+  });
+
+  test('#44650 4-piece winter set equips cleanly with empty hands slot', async ({ page }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setupAssetsRoute(page);
+    const pageErrors = [];
+    const consoleErrors = [];
+    page.on('pageerror', err => pageErrors.push(err?.message ?? String(err)));
+    page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+    const shell = await openPreviewAndWatch(page, 'items/44650.html');
+    const canvas = shell.locator('icexiv-viewport canvas');
+    const viewport = shell.locator('icexiv-viewport');
+
+    await expect(shell.locator('.mode-seg [data-mode="set"]')).toHaveText('整套 (4)');
+    await waitNextScene(page, () => shell.locator('.mode-seg [data-mode="set"]').click());
+    await expect(shell.locator('.wd-slot[data-slot="hands"]')).toHaveAttribute('aria-label', /空/);
+    const setStats = await analyzeViewport(canvas);
+    expect(setStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+    expect(setStats.lumaSpan).toBeGreaterThan(24);
+
+    if (verifyDir) {
+      await shell.screenshot({ path: resolve(verifyDir, 'desktop-44650-set.png') });
+      const rawPng = await viewport.evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      saveArtifact('canvas-44650-set.png', Buffer.from(rawPng));
+      saveArtifact('readback-44650.json', JSON.stringify({ setStats }, null, 2));
+    }
+
+    await assertCleanGpu(shell, pageErrors, consoleErrors, '#44650 winter set');
+  });
 });

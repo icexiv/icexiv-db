@@ -5,6 +5,7 @@ import {previewChoices} from '../preview-scene-builder.js';
 export default class GamePreview extends HTMLElement {
   #revision = 0;
   #close;
+  #onTryOnItem;
   async connectedCallback() {
     const revision = ++this.#revision;
     const rawSpec = this.dataset.spec;
@@ -51,7 +52,9 @@ export default class GamePreview extends HTMLElement {
     try {
       const {mountPreview} = await import('../preview-viewer.js');
       if (revision !== this.#revision) return;
-      const choices = previewChoices(spec);
+      // Outfit items natively use the persistent multi-slot wardrobe inside
+      // mountPreview instead of destroying and recreating the WebGPU worker.
+      const choices = spec.kind === 'outfit' ? [{spec}] : previewChoices(spec);
       const show = choice => {
         this.#close?.();
         body.replaceChildren();
@@ -60,7 +63,7 @@ export default class GamePreview extends HTMLElement {
       if (choices.length > 1) {
         const label = document.createElement('label');
         label.className = 'preview-choice';
-        label.textContent = spec.kind === 'outfit' ? '试穿装备' : '预览动作';
+        label.textContent = '预览动作';
         const select = document.createElement('select');
         for (const {label: name} of choices) select.add(new Option(name));
         select.onchange = () => show(choices[select.selectedIndex]);
@@ -68,12 +71,24 @@ export default class GamePreview extends HTMLElement {
         this.insertBefore(label, body);
       }
       show(choices[0]);
+
+      if (this.#onTryOnItem) window.removeEventListener('icexiv:try-on-item', this.#onTryOnItem);
+      this.#onTryOnItem = event => {
+        const detail = event?.detail;
+        if (!detail?.itemId) return;
+        this.#close?.tryOnItem?.(detail);
+      };
+      window.addEventListener('icexiv:try-on-item', this.#onTryOnItem);
     } catch (e) {
       if (revision === this.#revision) body.textContent = `无法加载预览：${e.message}`;
     }
   }
   disconnectedCallback() {
     this.#revision++;
+    if (this.#onTryOnItem) {
+      window.removeEventListener('icexiv:try-on-item', this.#onTryOnItem);
+      this.#onTryOnItem = undefined;
+    }
     this.#close?.();
     this.#close = undefined;
   }
