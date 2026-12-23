@@ -451,4 +451,6 @@ if (form) {
     links[current < 0 ? (event.key === 'ArrowDown' ? 0 : links.length - 1)
       : (current + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
   });
+  form.dataset.lookupReady = '1';
+  if (document.activeElement === input && input.value.trim()) suggest();
 }
