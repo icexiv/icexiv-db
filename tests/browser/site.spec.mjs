@@ -2415,27 +2415,57 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
   await firstCardTryOn.click();
   await expect(shell.locator('[data-insp-tab="wardrobe"]')).toHaveAttribute('aria-selected', 'true');
 
-  // Mobile 390x844: zero horizontal overflow, compact slot strip outside canvas, compact cam-hud
+  // Mobile 390x844: zero horizontal overflow, compact slot strip outside canvas, compact cam-hud,
+  // and immediately visible active slot detail, same-model candidates, and dye controls inside inspector
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(shell.locator('.mobile-slot-strip')).toBeVisible();
   await expect(shell.locator('.cam-hud [data-preset="upper"]')).toBeHidden();
+  await expect(shell.locator('.wd-grid')).toBeHidden();
+  await expect(shell.locator('.wd-active-name')).toBeVisible();
+  await expect(shell.locator('.wd-cand').first()).toBeVisible();
+  await expect(shell.locator('.swatch-grid').first()).toBeVisible();
+
+  const activeNameBox = await shell.locator('.wd-active-name').boundingBox();
+  const candBox = await shell.locator('.wd-cand').first().boundingBox();
+  const swatchBox = await shell.locator('.swatch-grid').first().boundingBox();
+  expect(activeNameBox?.height ?? 0).toBeGreaterThan(0);
+  expect(candBox?.height ?? 0).toBeGreaterThan(0);
+  expect(swatchBox?.height ?? 0).toBeGreaterThan(0);
+
   const mobileLayout = await shell.evaluate(el => {
     const sr = el.shadowRoot;
     const insp = sr.querySelector('aside.inspector');
     const strip = sr.querySelector('.mobile-slot-strip');
     const stage = sr.querySelector('.stage');
+    const vp = sr.querySelector('icexiv-viewport');
     const camHud = sr.querySelector('.cam-hud').getBoundingClientRect();
+    const camBtns = [...sr.querySelectorAll('.cam-hud button')]
+      .filter(b => getComputedStyle(b).display !== 'none' && !b.hidden)
+      .map(b => ({ text: b.innerText.trim(), h: b.getBoundingClientRect().height }));
     const stageRect = stage.getBoundingClientRect();
+    const vpRect = vp.getBoundingClientRect();
     const stripRect = strip.getBoundingClientRect();
+    const inspRect = insp.getBoundingClientRect();
+    const activeRect = sr.querySelector('.wd-active-name').getBoundingClientRect();
+    const firstCandRect = sr.querySelector('.wd-cand').getBoundingClientRect();
     return {
       docOverflow: document.documentElement.scrollWidth > window.innerWidth,
       inspOverflow: insp.scrollWidth > insp.clientWidth,
       stripBelowStage: stripRect.top >= stageRect.bottom - 1,
+      stageMatchesVp: Math.abs(stageRect.height - vpRect.height) <= 1 && stageRect.height >= 280,
       camHudWidth: camHud.width,
+      camBtns,
+      activeInView: activeRect.top >= inspRect.top && activeRect.bottom <= inspRect.bottom,
+      candInView: firstCandRect.top >= inspRect.top && firstCandRect.bottom <= inspRect.bottom,
     };
   });
   expect(mobileLayout.docOverflow).toBe(false);
   expect(mobileLayout.inspOverflow).toBe(false);
   expect(mobileLayout.stripBelowStage).toBe(true);
+  expect(mobileLayout.stageMatchesVp).toBe(true);
   expect(mobileLayout.camHudWidth).toBeLessThan(180);
+  expect(mobileLayout.camBtns.map(b => b.text)).toEqual(['全身', '头', '背', '↺']);
+  for (const b of mobileLayout.camBtns) expect(b.h).toBeGreaterThan(0);
+  expect(mobileLayout.activeInView).toBe(true);
+  expect(mobileLayout.candInView).toBe(true);
 });

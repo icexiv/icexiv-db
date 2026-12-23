@@ -444,8 +444,9 @@ test.describe('real WebGPU wardrobe phase 1 gate', () => {
       saveArtifact('canvas-30690-back-transparent.png', Buffer.from(transProof.bytes));
     }
 
-    // Mobile 390x844 layout & zero overflow check
+    // Mobile 390x844 layout & zero overflow check (verify dynamic resize + genuine mobile viewport render)
     await page.setViewportSize({ width: 390, height: 844 });
+    await shell.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
     const mobileOverflow = await shell.evaluate(el => {
       const insp = el.shadowRoot.querySelector('aside.inspector');
@@ -455,13 +456,85 @@ test.describe('real WebGPU wardrobe phase 1 gate', () => {
       };
     });
     expect(mobileOverflow).toEqual({ doc: false, insp: false });
+
+    // Open fresh 390x844 mobile page so Chromium Vulkan allocates native mobile surface without resize artifacts
+    const mobilePage = await page.context().newPage();
+    await mobilePage.setViewportSize({ width: 390, height: 844 });
+    await setupAssetsRoute(mobilePage);
+    const mobilePageErrors = [];
+    const mobileConsoleErrors = [];
+    mobilePage.on('pageerror', err => mobilePageErrors.push(err?.message ?? String(err)));
+    mobilePage.on('console', msg => { if (msg.type() === 'error') mobileConsoleErrors.push(msg.text()); });
+
+    const mobileShell = await openPreviewAndWatch(mobilePage, 'items/30690.html');
+    await expect(mobileShell.locator('.mode-seg [data-mode="set"]')).toHaveText('整套 (5)');
+    await waitNextScene(mobilePage, () => mobileShell.locator('.mode-seg [data-mode="set"]').click());
+    await mobileShell.scrollIntoViewIfNeeded();
+    await mobilePage.waitForTimeout(300);
+    await mobilePage.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+    const mobileCanvas = mobileShell.locator('icexiv-viewport canvas');
+    const mobileViewport = mobileShell.locator('icexiv-viewport');
+    const mobileCanvasStats = await analyzeViewport(mobileCanvas);
+    expect(mobileCanvasStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+    expect(mobileCanvasStats.lumaSpan).toBeGreaterThan(24);
+
+    // Assert every mobile region is visible, non-zero height, and inside viewport/inspector bounds
+    await expect(mobileShell.locator('.mobile-slot-strip')).toBeVisible();
+    await expect(mobileShell.locator('.wd-grid')).toBeHidden();
+    await expect(mobileShell.locator('.wd-active-name')).toBeVisible();
+    await expect(mobileShell.locator('.wd-cand[data-cand-id="30685"]')).toBeVisible();
+    await expect(mobileShell.locator('.swatch-grid').first()).toBeVisible();
+    const mobileCheck = await mobileShell.evaluate(el => {
+      const sr = el.shadowRoot;
+      const stage = sr.querySelector('.stage').getBoundingClientRect();
+      const vp = sr.querySelector('icexiv-viewport').getBoundingClientRect();
+      const insp = sr.querySelector('aside.inspector');
+      const inspRect = insp.getBoundingClientRect();
+      const activeRect = sr.querySelector('.wd-active-name').getBoundingClientRect();
+      const candRect = sr.querySelector('.wd-cand[data-cand-id="30685"]').getBoundingClientRect();
+      const swatchRect = sr.querySelector('.swatch-grid').getBoundingClientRect();
+      const camBtns = [...sr.querySelectorAll('.cam-hud button')]
+        .filter(b => getComputedStyle(b).display !== 'none' && !b.hidden)
+        .map(b => ({ text: b.innerText.trim(), h: b.getBoundingClientRect().height }));
+      return {
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+        inspOverflow: insp.scrollWidth > insp.clientWidth,
+        stageHeight: Math.round(stage.height),
+        vpHeight: Math.round(vp.height),
+        camBtns,
+        activeH: activeRect.height,
+        candH: candRect.height,
+        swatchH: swatchRect.height,
+        activeVisibleInInsp: activeRect.top >= inspRect.top && activeRect.bottom <= inspRect.bottom,
+        candVisibleInInsp: candRect.top >= inspRect.top && candRect.bottom <= inspRect.bottom,
+      };
+    });
+    expect(mobileCheck.docOverflow).toBe(false);
+    expect(mobileCheck.inspOverflow).toBe(false);
+    expect(Math.abs(mobileCheck.stageHeight - mobileCheck.vpHeight)).toBeLessThanOrEqual(1);
+    expect(mobileCheck.camBtns.map(b => b.text)).toEqual(['全身', '头', '背', '↺']);
+    for (const b of mobileCheck.camBtns) expect(b.h).toBeGreaterThan(0);
+    expect(mobileCheck.activeH).toBeGreaterThan(0);
+    expect(mobileCheck.candH).toBeGreaterThan(0);
+    expect(mobileCheck.swatchH).toBeGreaterThan(0);
+    expect(mobileCheck.activeVisibleInInsp).toBe(true);
+    expect(mobileCheck.candVisibleInInsp).toBe(true);
+
     if (verifyDir) {
-      await shell.screenshot({ path: resolve(verifyDir, 'mobile-30690-set.png') });
+      await mobileShell.screenshot({ path: resolve(verifyDir, 'mobile-30690-set.png') });
+      const mobileRawPng = await mobileViewport.evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      saveArtifact('canvas-30690-mobile.png', Buffer.from(mobileRawPng));
       saveArtifact('readback-30690.json', JSON.stringify({
         setStats,
         swapStats,
         dyedStats,
         backStats,
+        mobileCanvasStats,
+        mobileCheck,
         transparentPng: {
           width: transProof.width,
           height: transProof.height,
@@ -472,6 +545,8 @@ test.describe('real WebGPU wardrobe phase 1 gate', () => {
       }, null, 2));
     }
 
+    await assertCleanGpu(mobileShell, mobilePageErrors, mobileConsoleErrors, '#30690 mobile wardrobe');
+    await mobilePage.close();
     await assertCleanGpu(shell, pageErrors, consoleErrors, '#30690 wardrobe');
   });
 
@@ -541,6 +616,9 @@ test.describe('real WebGPU wardrobe phase 1 gate', () => {
     await expect(shell.locator('[data-insp-tab="wardrobe"]')).toHaveAttribute('aria-selected', 'true');
     const swordStats = await analyzeViewport(canvas);
     expect(swordStats.nonBgRatio).toBeGreaterThanOrEqual(0.02);
+
+    // Weapon page has no armor set: "整套穿上" button must be hidden
+    await expect(shell.locator('[data-wardrobe-action="wear-set"]')).toHaveCount(0);
 
     // Switch to another job weapon in the same series (#42775 艳翼巨斧)
     const axeBtn = shell.locator('.wd-cand[data-cand-id="42775"]');

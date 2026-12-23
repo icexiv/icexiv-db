@@ -331,11 +331,14 @@ button:focus-visible, select:focus-visible {
   height: 100%;
 }
 .stage icexiv-viewport {
+  display: block;
   width: 100%;
   height: 100%;
+  min-height: clamp(19rem, 48vw, 31rem);
   --viewport-height: clamp(19rem, 48vw, 31rem);
 }
 .shell:fullscreen .stage icexiv-viewport {
+  min-height: 100%;
   --viewport-height: 100%;
 }
 
@@ -1144,7 +1147,7 @@ button:disabled, select:disabled, input:disabled {
 }
 .wd-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   gap: 5px;
 }
 .wd-btn {
@@ -1406,6 +1409,10 @@ button:disabled, select:disabled, input:disabled {
 /* Footer controls */
 .foot {
   background: var(--paper, #ffffff);
+  line-height: 1.4;
+}
+.foot icexiv-controls::part(controls) {
+  padding-bottom: 8px;
 }
 
 /* Debug drawer */
@@ -2098,7 +2105,26 @@ button:disabled, select:disabled, input:disabled {
   .inspector {
     border-left: 0;
     border-top: 1px solid var(--line, #e5e5e5);
-    max-height: 18rem;
+    max-height: 24rem;
+  }
+  .inspector .sec {
+    padding: 8px 10px;
+    gap: 7px;
+  }
+  .inspector .wd-grid,
+  .inspector .wd-acc-row {
+    display: none;
+  }
+  .inspector .wd-cand-list {
+    max-height: 9rem;
+  }
+  .cam-hud,
+  .pose-hud {
+    background: rgba(18, 22, 26, .84);
+    backdrop-filter: none;
+  }
+  .foot icexiv-controls::part(controls) {
+    padding: 6px 8px 10px;
   }
   .hint { display: none; }
   .dbg-grid { grid-template-columns: minmax(0, 1fr); }
@@ -5284,13 +5310,16 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
         const actBar = document.createElement('div');
         actBar.className = 'wd-actions';
-        const wearSetBtn = document.createElement('button');
-        wearSetBtn.type = 'button';
-        wearSetBtn.className = 'wd-btn primary';
-        wearSetBtn.dataset.wardrobeAction = 'wear-set';
-        wearSetBtn.textContent = setMembers?.length ? `整套穿上 (${setMembers.length})` : '整套穿上';
-        wearSetBtn.disabled = !setMembers?.length && !(spec.previewHints?.setCount >= 2);
-        wearSetBtn.onclick = () => enterFullSetMode();
+        const hasSet = Boolean(setMembers?.length >= 2 || (spec.previewHints?.setCount ?? 0) >= 2);
+        if (hasSet) {
+          const wearSetBtn = document.createElement('button');
+          wearSetBtn.type = 'button';
+          wearSetBtn.className = 'wd-btn primary';
+          wearSetBtn.dataset.wardrobeAction = 'wear-set';
+          wearSetBtn.textContent = setMembers?.length ? `整套穿上 (${setMembers.length})` : '整套穿上';
+          wearSetBtn.onclick = () => enterFullSetMode();
+          actBar.append(wearSetBtn);
+        }
 
         const onlyCurBtn = document.createElement('button');
         onlyCurBtn.type = 'button';
@@ -5315,7 +5344,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           modeChoice = 'tryon';
           applyWardrobeUpdate(clearWardrobe(wardrobeState, null).state, {immediate: true});
         };
-        actBar.append(wearSetBtn, onlyCurBtn, clearBtn);
+        actBar.append(onlyCurBtn, clearBtn);
         gridSec.append(actBar);
 
         const makeSlotTile = key => {
