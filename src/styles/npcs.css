@@ -329,8 +329,33 @@
   gap: 8px;
   padding: 10px 14px;
   cursor: pointer;
+  list-style: none;
   background: var(--rail);
+  color: var(--ink);
   font-weight: 600;
+  user-select: none;
+}
+.npc-shop-summary::-webkit-details-marker {
+  display: none;
+}
+.npc-shop-summary::before {
+  content: '▸';
+  flex: none;
+  color: var(--dim);
+  font-size: .78rem;
+  line-height: 1;
+  transition: transform 120ms ease;
+}
+.npc-shop-card[open] > .npc-shop-summary {
+  border-bottom: 1px solid var(--line);
+}
+.npc-shop-card[open] > .npc-shop-summary::before {
+  transform: rotate(90deg);
+}
+.npc-shop-summary .relation-badge {
+  margin-left: auto;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .npc-shop-body {
   padding: 10px 14px 12px;
@@ -347,13 +372,73 @@
 }
 .npc-trade-table {
   width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
   font-size: .88rem;
 }
-.npc-trade-table td {
-  vertical-align: top;
+.npc-trade-table col.col-receive {
+  width: 46%;
+}
+.npc-trade-table col.col-cost {
+  width: 26%;
+}
+.npc-trade-table col.col-req {
+  width: 28%;
+}
+.npc-trade-table.is-multi-cost col.col-receive {
+  width: 34%;
+}
+.npc-trade-table.is-multi-cost col.col-cost {
+  width: 42%;
+}
+.npc-trade-table.is-multi-cost col.col-req {
+  width: 24%;
+}
+.npc-trade-table.is-two-col col.col-receive {
+  width: 64%;
+}
+.npc-trade-table.is-two-col col.col-cost {
+  width: 36%;
+}
+.npc-trade-table.is-two-col.is-multi-cost col.col-receive {
+  width: 44%;
+}
+.npc-trade-table.is-two-col.is-multi-cost col.col-cost {
+  width: 56%;
+}
+.npc-trade-table thead th {
+  padding: 8px 12px;
+  background: var(--rail);
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.npc-trade-table tbody td {
+  padding: 9px 12px;
+  vertical-align: middle;
+  line-height: 1.45;
+  color: var(--ink);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.npc-trade-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.npc-trade-table .shop-atoms {
+  gap: 4px 8px;
+}
+.npc-trade-table .shop-atom,
+.npc-trade-table .shop-item-link {
+  max-width: 100%;
 }
 .npc-trade-reqs {
   margin-left: 0;
+  gap: 4px 6px;
+}
+.npc-trade-reqs .relation-tag {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .npc-tt-decks {
   display: grid;
@@ -378,7 +463,41 @@
 }
 .npc-equip-table {
   width: 100%;
+  border-collapse: collapse;
   font-size: .88rem;
+}
+.npc-equip-table thead th {
+  padding: 8px 12px;
+  background: var(--rail);
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  font-size: .78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.npc-equip-table tbody td {
+  padding: 9px 12px;
+  vertical-align: middle;
+  color: var(--ink);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+.npc-equip-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.npc-equip-table .col-slot {
+  width: 5.5rem;
+  white-space: nowrap;
+  color: var(--dim);
+}
+.npc-equip-table .col-model {
+  width: 8.5rem;
+  white-space: nowrap;
+}
+.npc-equip-table .col-dye {
+  width: 11rem;
+}
+.npc-equip-table .col-match {
+  width: auto;
 }
 .npc-dye-list {
   display: inline-flex;
@@ -520,5 +639,77 @@
   .npc-role-badge {
     padding: 1px 5px;
     font-size: .66rem;
+  }
+  .npc-equip-table {
+    min-width: 24rem;
+  }
+  .npc-equip-table.has-match {
+    min-width: 34rem;
+  }
+  .npc-equip-table thead th,
+  .npc-equip-table tbody td {
+    padding: 8px 10px;
+  }
+}
+
+@media (max-width: 40rem) {
+  .npc-shop-summary {
+    padding: 9px 12px;
+    gap: 6px;
+  }
+  .npc-shop-body {
+    padding: 8px 10px 10px;
+  }
+  .npc-trade-table,
+  .npc-trade-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .npc-trade-table colgroup,
+  .npc-trade-table thead {
+    display: none;
+  }
+  .npc-trade-table tbody tr {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  }
+  .npc-trade-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .npc-trade-table tbody td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .npc-trade-table tbody td.col-receive {
+    font-size: .9rem;
+  }
+  .npc-trade-table tbody td.col-cost,
+  .npc-trade-table tbody td.col-req {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: .84rem;
+  }
+  .npc-trade-table tbody td.col-cost::before,
+  .npc-trade-table tbody td.col-req::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--dim);
+    font-size: .74rem;
+    font-weight: 500;
+    line-height: 22px;
+  }
+  .npc-trade-table tbody td.col-req.is-empty {
+    display: none;
+  }
+  .npc-trade-table .shop-atoms,
+  .npc-trade-table .npc-trade-reqs {
+    flex: 1;
+    min-width: 0;
   }
 }

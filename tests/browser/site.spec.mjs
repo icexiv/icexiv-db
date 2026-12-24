@@ -880,6 +880,105 @@ test('NPC catalog, detail sections, map dialog, cross-links and redirects work c
   await expect(page.locator('#not-found')).toBeVisible();
 });
 
+test('NPC shop trade tables allocate balanced column widths on desktop and stack cleanly on mobile', async ({ page }) => {
+  test.skip(!HAS_NPCS_TABLE || !HAS_SHOP_TABLES, 'npcs/shop tables not present in current SQLite fixture');
+
+  // 1. Gil shop with achievement conditions at narrow desktop (1024px): /npcs/1025763.html
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto('npcs/1025763.html');
+  const gilMetrics = await page.evaluate(() => {
+    const table = document.querySelector('table.npc-trade-table');
+    const ths = [...table.querySelectorAll('thead th')].map(el => ({
+      text: el.textContent.trim(),
+      w: el.getBoundingClientRect().width,
+    }));
+    const rows = [...table.querySelectorAll('tbody tr')];
+    const longRow = rows.find(r => r.textContent.includes('管弦乐琴乐谱：胜利或是死亡'));
+    const longLink = longRow?.querySelector('.col-receive .shop-item-link');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      tableW: table.getBoundingClientRect().width,
+      ths,
+      longRowH: longRow ? longRow.getBoundingClientRect().height : 0,
+      longLinkH: longLink ? longLink.getBoundingClientRect().height : 0,
+    };
+  });
+  expect(gilMetrics.overflow).toBeLessThanOrEqual(0);
+  expect(gilMetrics.ths.map(t => t.text)).toEqual(['获得', '消耗', '条件']);
+  expect(gilMetrics.ths[0].w).toBeGreaterThanOrEqual(220);
+  expect(gilMetrics.ths[0].w / gilMetrics.tableW).toBeGreaterThanOrEqual(0.35);
+  expect(gilMetrics.ths[1].w / gilMetrics.tableW).toBeLessThan(0.45);
+  expect(gilMetrics.longRowH).toBeGreaterThan(0);
+  expect(gilMetrics.longRowH).toBeLessThanOrEqual(56);
+  expect(gilMetrics.longLinkH).toBeLessThanOrEqual(36);
+
+  // 2. Complex multi-currency + quest requirement shop at desktop (1280px): /npcs/1006972.html
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('npcs/1006972.html');
+  const complexMetrics = await page.evaluate(() => {
+    const table = document.querySelector('table.npc-trade-table');
+    const ths = [...table.querySelectorAll('thead th')].map(el => ({
+      text: el.textContent.trim(),
+      w: el.getBoundingClientRect().width,
+    }));
+    const firstRow = table.querySelector('tbody tr');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      hasMultiClass: table.classList.contains('is-multi-cost'),
+      ths,
+      firstRowH: firstRow ? firstRow.getBoundingClientRect().height : 0,
+    };
+  });
+  expect(complexMetrics.overflow).toBeLessThanOrEqual(0);
+  expect(complexMetrics.hasMultiClass).toBe(true);
+  expect(complexMetrics.ths.map(t => t.text)).toEqual(['获得', '消耗', '条件']);
+  expect(complexMetrics.ths[0].w).toBeGreaterThanOrEqual(220);
+  expect(complexMetrics.ths[1].w).toBeGreaterThanOrEqual(300);
+  expect(complexMetrics.ths[2].w).toBeGreaterThanOrEqual(180);
+  expect(complexMetrics.firstRowH).toBeLessThanOrEqual(64);
+
+  // 3. No-requirement shop omits empty 条件 column: /npcs/1000215.html
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto('npcs/1000215.html');
+  const twoColMetrics = await page.evaluate(() => {
+    const table = document.querySelector('table.npc-trade-table');
+    const ths = [...table.querySelectorAll('thead th')].map(el => ({
+      text: el.textContent.trim(),
+      w: el.getBoundingClientRect().width,
+    }));
+    return {
+      tableW: table.getBoundingClientRect().width,
+      hasTwoColClass: table.classList.contains('is-two-col'),
+      ths,
+    };
+  });
+  expect(twoColMetrics.hasTwoColClass).toBe(true);
+  expect(twoColMetrics.ths.map(t => t.text)).toEqual(['获得', '消耗']);
+  expect(twoColMetrics.ths[0].w / twoColMetrics.tableW).toBeGreaterThanOrEqual(0.5);
+
+  // 4. Mobile 390x844: stacked layout with 0px page overflow and full-width item names
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const url of ['npcs/1025763.html', 'npcs/1006972.html']) {
+    await page.goto(url);
+    const mob = await page.evaluate(() => {
+      const receiveCell = document.querySelector('table.npc-trade-table tbody tr .col-receive');
+      const longLink = [...document.querySelectorAll('table.npc-trade-table .col-receive .shop-item-link')]
+        .find(el => el.textContent.includes('管弦乐琴乐谱：胜利或是死亡'));
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        receiveW: receiveCell ? receiveCell.getBoundingClientRect().width : 0,
+        longLinkH: longLink ? longLink.getBoundingClientRect().height : 0,
+      };
+    });
+    expect(mob.overflow, `${url} should have 0px horizontal overflow at 390px`).toBeLessThanOrEqual(0);
+    expect(mob.receiveW, `${url} receive cell should span mobile card width`).toBeGreaterThanOrEqual(220);
+    if (url === 'npcs/1025763.html') {
+      expect(mob.longLinkH).toBeGreaterThan(0);
+      expect(mob.longLinkH).toBeLessThanOrEqual(44);
+    }
+  }
+});
+
 test('toggling NPC located switch and Quest filter reset causes zero layout shift on desktop and mobile', async ({ page }) => {
   test.skip(!HAS_NPCS_TABLE, 'npcs table not present in current SQLite fixture');
 

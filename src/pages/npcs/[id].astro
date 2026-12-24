@@ -114,7 +114,10 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
         <section class="npc-section">
           <h2 id="商店与兑换" class="anchored-heading">商店与兑换（{npc.shops.length}）<SectionAnchor id="商店与兑换" label="商店与兑换"/></h2>
           <div class="npc-shop-list">
-            {npc.shops.map((shop, idx) => (
+            {npc.shops.map((shop, idx) => {
+              const hasReqs = shop.trades.some(t => t.requirements.length > 0);
+              const hasMultiCost = shop.trades.some(t => t.costs.length > 1 || t.costs.some(c => Boolean(c.collectability)));
+              return (
               <details class="npc-shop-card" open={idx === 0 || npc.shops.length <= 2}>
                 <summary class="npc-shop-summary">
                   <span class="npc-shop-name">{shop.name}</span>
@@ -134,18 +137,23 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                     </div>
                   )}
                   <div class="table-scroll">
-                    <table class="npc-trade-table">
+                    <table class:list={['npc-trade-table', !hasReqs && 'is-two-col', hasMultiCost && 'is-multi-cost']}>
+                      <colgroup>
+                        <col class="col-receive"/>
+                        <col class="col-cost"/>
+                        {hasReqs && <col class="col-req"/>}
+                      </colgroup>
                       <thead>
                         <tr>
-                          <th scope="col">获得</th>
-                          <th scope="col">消耗</th>
-                          <th scope="col">条件</th>
+                          <th scope="col" class="col-receive">获得</th>
+                          <th scope="col" class="col-cost">消耗</th>
+                          {hasReqs && <th scope="col" class="col-req">条件</th>}
                         </tr>
                       </thead>
                       <tbody>
                         {shop.trades.map(trade => (
                           <tr>
-                            <td>
+                            <td class="col-receive" data-label="获得">
                               {trade.receives.length === 0 ? <span class="shop-lottery-title">随机鉴定</span> : (
                                 <div class="shop-atoms">
                                   {trade.receives.map((rec, i) => (
@@ -161,7 +169,7 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                                 </div>
                               )}
                             </td>
-                            <td>
+                            <td class="col-cost" data-label="消耗">
                               {trade.costs.length === 0 ? <span class="shop-free-badge">免费领取</span> : (
                                 <div class="shop-atoms">
                                   {trade.costs.map((cost, i) => (
@@ -179,23 +187,25 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                                 </div>
                               )}
                             </td>
-                            <td>
-                              {trade.requirements.length > 0 ? (
-                                <div class="relation-meta npc-trade-reqs">
-                                  {trade.requirements.map(req => req.questId ? (
-                                    <QuestChip
-                                      questId={req.questId}
-                                      questName={req.questName ?? req.label.replace(/^前置：/, '')}
-                                      questIcon={req.questIcon ?? 'side'}
-                                      prefix="前置："
-                                      variant="tag"
-                                    />
-                                  ) : (
-                                    <span class="relation-tag">{req.label}</span>
-                                  ))}
-                                </div>
-                              ) : <span class="muted">—</span>}
-                            </td>
+                            {hasReqs && (
+                              <td class:list={['col-req', trade.requirements.length === 0 && 'is-empty']} data-label="条件">
+                                {trade.requirements.length > 0 ? (
+                                  <div class="relation-meta npc-trade-reqs">
+                                    {trade.requirements.map(req => req.questId ? (
+                                      <QuestChip
+                                        questId={req.questId}
+                                        questName={req.questName ?? req.label.replace(/^前置：/, '')}
+                                        questIcon={req.questIcon ?? 'side'}
+                                        prefix="前置："
+                                        variant="tag"
+                                      />
+                                    ) : (
+                                      <span class="relation-tag">{req.label}</span>
+                                    ))}
+                                  </div>
+                                ) : <span class="muted">—</span>}
+                              </td>
+                            )}
                           </tr>
                         ))}
                       </tbody>
@@ -203,7 +213,8 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                   </div>
                 </div>
               </details>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -390,21 +401,21 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
           {npc.preview && hasPreview && <db-preview data-embedded data-spec={JSON.stringify(npc.preview)}></db-preview>}
           {npc.equipment.length > 0 && (
             <div class="table-scroll">
-              <table class="npc-equip-table">
+              <table class:list={['npc-equip-table', npc.isHumanoid && 'has-match']}>
                 <thead>
                   <tr>
-                    <th scope="col">部位</th>
-                    <th scope="col">模型编号</th>
-                    <th scope="col">染色</th>
-                    {npc.isHumanoid && <th scope="col">玩家同款模型装备</th>}
+                    <th scope="col" class="col-slot">部位</th>
+                    <th scope="col" class="col-model">模型编号</th>
+                    <th scope="col" class="col-dye">染色</th>
+                    {npc.isHumanoid && <th scope="col" class="col-match">玩家同款模型装备</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {npc.equipment.map(eq => (
                     <tr>
-                      <td>{eq.label}</td>
-                      <td class="numeric">{eq.modelLabel}</td>
-                      <td>
+                      <td class="col-slot">{eq.label}</td>
+                      <td class="col-model numeric">{eq.modelLabel}</td>
+                      <td class="col-dye">
                         {eq.dyes.length > 0 ? (
                           <span class="npc-dye-list">
                             {eq.dyes.map(d => (
@@ -417,7 +428,7 @@ const sameNameUrl = npc ? `${catalogUrl('npcs')}?q=${encodeURIComponent(npc.name
                         ) : <span class="muted">—</span>}
                       </td>
                       {npc.isHumanoid && (
-                        <td>
+                        <td class="col-match">
                           {eq.matchedItems.length > 0 ? (
                             <div class="shop-atoms">
                               {eq.matchedItems.map(item => (

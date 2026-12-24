@@ -293,9 +293,9 @@ button:hover:not(:disabled),select:hover,input:hover {border-color:var(--accent)
 table {width:100%;border-collapse:collapse;text-align:left}
 th,td {padding:8px 12px;border-bottom:1px solid var(--line)}
 th {background:var(--rail);font-weight:500;font-size:.8rem;color:var(--dim)}
-td:first-child,.numeric {color:var(--dim);font-variant-numeric:tabular-nums;font-size:.85rem}
-td:first-child {width:5.5rem}
-td:last-child {width:25%;color:var(--dim);font-size:.88rem}
+.numeric {color:var(--dim);font-variant-numeric:tabular-nums;font-size:.85rem}
+:is(#catalog, #quest-catalog) td:first-child {width:5.5rem;color:var(--dim);font-variant-numeric:tabular-nums;font-size:.85rem}
+:is(#catalog, #quest-catalog) td:last-child {width:25%;color:var(--dim);font-size:.88rem}
 td a {color:var(--ink)}
 tbody tr:hover {background:var(--rail)}
 tr:last-child td {border:0}
@@ -638,7 +638,7 @@ td .item-icon {margin-right:8px}
 .relation-sub {color:var(--dim);font-size:.8rem}
 .relation-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
 .relation-badge {padding:2px 7px;border-radius:4px;background:var(--rail);border:1px solid var(--line);color:var(--dim);font-size:.74rem;line-height:1.35}
-.relation-qty {font-weight:600;font-variant-numeric:tabular-nums;font-size:.84rem}
+.relation-qty {font-weight:600;font-variant-numeric:tabular-nums;font-size:.84rem;white-space:nowrap}
 .relation-tag {padding:2px 7px;border-radius:4px;background:var(--selected);color:var(--dim);font-size:.74rem;line-height:1.35}
 .relation-tag-link {text-decoration:underline;text-decoration-color:#ccc;text-underline-offset:2px}
 .relation-tag-link:hover {color:var(--ink);text-decoration-color:var(--ink)}
@@ -1161,8 +1161,8 @@ footer {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;bord
   main {margin-top:16px}
   .back-link {margin-bottom:14px}
   th,td {padding:8px 4px}
-  td:first-child {width:3.4rem}
-  td:last-child {width:23%}
+  :is(#catalog, #quest-catalog) td:first-child {width:3.4rem}
+  :is(#catalog, #quest-catalog) td:last-child {width:23%}
   td .item-icon {margin-right:2px}
   .gear-panel {padding:0 12px}
   .gear-band {grid-template-columns:1fr;gap:4px}
