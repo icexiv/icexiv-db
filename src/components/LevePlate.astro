@@ -14,37 +14,48 @@ const { vfxIcon, frameIcon, cityIcon, alt, frameKind = 'normal', class: extra } 
 const hasPlate = vfxIcon > 0 && frameIcon > 0;
 ---
 {hasPlate && (
-  <figure class:list={['leve-plate', `leve-plate-${frameKind}`, extra]} aria-label={`${alt} 理符塔罗牌`}>
-    <div class="leve-plate-canvas">
-      <img
-        class="leve-plate-layer leve-plate-vfx"
-        src={iconUrl(String(vfxIcon))}
-        width="320"
-        height="512"
-        loading="eager"
-        decoding="async"
-        alt={alt}
-      />
-      <img
-        class="leve-plate-layer leve-plate-frame"
-        src={iconUrl(String(frameIcon))}
-        width="320"
-        height="512"
-        loading="eager"
-        decoding="async"
-        alt=""
-      />
-      {cityIcon > 0 && (
+  <figure
+    class:list={['leve-plate', `leve-plate-${frameKind}`, extra]}
+    aria-label={`${alt} 理符塔罗牌`}
+    data-leve-plate-tilt
+  >
+    <div class="leve-plate-stage">
+      <div class="leve-plate-canvas">
         <img
-          class="leve-plate-layer leve-plate-city"
-          src={iconUrl(String(cityIcon))}
-          width="192"
-          height="48"
+          class="leve-plate-layer leve-plate-vfx"
+          src={iconUrl(String(vfxIcon))}
+          width="320"
+          height="512"
+          loading="eager"
+          decoding="async"
+          alt={alt}
+        />
+        <div class="leve-plate-sheen leve-plate-sheen-glass" aria-hidden="true"></div>
+        <img
+          class="leve-plate-layer leve-plate-frame"
+          src={iconUrl(String(frameIcon))}
+          width="320"
+          height="512"
           loading="eager"
           decoding="async"
           alt=""
         />
-      )}
+        <div class="leve-plate-sheen leve-plate-sheen-metal" aria-hidden="true"></div>
+        {cityIcon > 0 && (
+          <img
+            class="leve-plate-layer leve-plate-city"
+            src={iconUrl(String(cityIcon))}
+            width="192"
+            height="48"
+            loading="eager"
+            decoding="async"
+            alt=""
+          />
+        )}
+      </div>
     </div>
   </figure>
 )}
+<script>
+  import '../client/leve-plate-tilt.js';
+</script>

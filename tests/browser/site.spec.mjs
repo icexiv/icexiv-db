@@ -2938,3 +2938,85 @@ test('Leve Entity Phase 1: /leves/ catalog, tarot plate 3-layer render, map moda
   }
   expect(errors).toEqual([]);
 });
+
+test('leve tarot plate applies damped 3D mouse tilt, resets on leave, and honors reduced motion', async ({ page }) => {
+  test.skip(!HAS_V9_LEVES, 'v9 standalone leves schema not present in current SQLite fixture');
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('leves/1694.html');
+
+  const plate = page.locator('.leve-plate');
+  const canvas = page.locator('.leve-plate-canvas');
+  await expect(plate).toBeVisible();
+  await expect(plate).toHaveAttribute('data-tilt-bound', 'true');
+
+  const readTilt = () => page.evaluate(() => {
+    const p = document.querySelector('.leve-plate');
+    const c = document.querySelector('.leve-plate-canvas');
+    return {
+      rx: parseFloat(p.style.getPropertyValue('--tilt-rx') || '0'),
+      ry: parseFloat(p.style.getPropertyValue('--tilt-ry') || '0'),
+      glareX: parseFloat(p.style.getPropertyValue('--tilt-glare-x') || '50'),
+      glareY: parseFloat(p.style.getPropertyValue('--tilt-glare-y') || '34'),
+      active: parseFloat(p.style.getPropertyValue('--tilt-active') || '0'),
+      tilting: p.dataset.tilting ?? null,
+      transformStyle: getComputedStyle(c).transformStyle,
+      transform: getComputedStyle(c).transform,
+    };
+  });
+
+  const box = await plate.boundingBox();
+  expect(box).not.toBeNull();
+
+  // 1. Move pointer to top-left corner -> tilts (+rx, -ry) with preserve-3d active
+  await page.mouse.move(box.x + 12, box.y + 12);
+  await expect.poll(async () => (await readTilt()).active).toBeGreaterThan(0.85);
+  await expect.poll(async () => (await readTilt()).rx).toBeGreaterThan(6);
+  const tl = await readTilt();
+  expect(tl.ry).toBeLessThan(-6);
+  expect(tl.glareX).toBeLessThan(30);
+  expect(tl.glareY).toBeLessThan(30);
+  expect(tl.transformStyle).toBe('preserve-3d');
+  expect(tl.transform).toMatch(/^matrix3d\(/);
+
+  // 2. Move pointer to bottom-right corner -> tilts (-rx, +ry) and shifts glare to bottom-right
+  await page.mouse.move(box.x + box.width - 12, box.y + box.height - 12);
+  await expect.poll(async () => (await readTilt()).rx).toBeLessThan(-6);
+  await expect.poll(async () => (await readTilt()).ry).toBeGreaterThan(6);
+  const br = await readTilt();
+  expect(br.glareX).toBeGreaterThan(70);
+  expect(br.glareY).toBeGreaterThan(70);
+
+  // 3. Move pointer outside plate -> damps smoothly back to 0deg and stops rAF loop
+  await page.mouse.move(box.x + box.width + 120, box.y + 40);
+  await expect.poll(async () => (await readTilt()).tilting, { timeout: 3000 }).toBeNull();
+  const rest = await readTilt();
+  expect(Math.abs(rest.rx)).toBeLessThanOrEqual(0.02);
+  expect(Math.abs(rest.ry)).toBeLessThanOrEqual(0.02);
+  expect(rest.active).toBeLessThanOrEqual(0.01);
+
+  // 4. prefers-reduced-motion: reduce keeps plate completely flat on hover
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.mouse.move(box.x + 16, box.y + 16);
+  await page.waitForTimeout(180);
+  const reduced = await readTilt();
+  expect(reduced.rx).toBe(0);
+  expect(reduced.ry).toBe(0);
+  expect(reduced.active).toBe(0);
+  expect(reduced.transform).toBe('none');
+
+  // 5. Mobile 390x844 has zero horizontal overflow and flat plate
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('leves/1694.html');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  const mobileRest = await readTilt();
+  expect(mobileRest.rx).toBe(0);
+  expect(mobileRest.ry).toBe(0);
+  expect(mobileRest.active).toBe(0);
+
+  expect(errors).toEqual([]);
+});
