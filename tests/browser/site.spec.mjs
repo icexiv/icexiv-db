@@ -206,17 +206,17 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-24.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-24');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-25.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-25');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-24.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 24 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-24');
+    await expect(page).toHaveURL(new URL('updates/2026-12-25.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 25 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-25');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(20);
+    await expect(sidebarList.locator('a')).toHaveCount(21);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览性能优化（渲染器 v0.6.1）');
-    await expect(page.locator('.update-detail article')).toContainText('兽主裘皮衣');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.6.2）');
+    await expect(page.locator('.update-detail article')).toContainText('埃斯蒂尼安');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -230,12 +230,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(20);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-24');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('兽主裘皮衣');
-  await expect(entries.nth(9).locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.nth(7).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-24.html', baseURL).pathname);
+  await expect(entries).toHaveCount(21);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-25');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('埃斯蒂尼安');
+  await expect(entries.nth(10).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(8).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-25.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -245,7 +245,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-24.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-25.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -1107,7 +1107,7 @@ test('renderer v0.2 discovers and applies render settings before opening a scene
       after: await viewport.getRenderSetting('msaa'),
       eventDetail,
     };
-  }, new URL('model-sdk/icexiv-viewport.js?v=v0.6.1', baseURL).href);
+  }, new URL('model-sdk/icexiv-viewport.js?v=v0.6.2', baseURL).href);
   expect(result).toEqual({
     version: 1,
     settingIds: ['msaa', 'modelLod', 'shadowsEnabled', 'ssaoEnabled', 'dofEnabled', 'taaEnabled', 'colorGradeStrength'],

@@ -258,6 +258,8 @@ test.describe('real WebGPU rendering gate', () => {
         await viewport.evaluate(vp => vp.setCamera({pan: [0, 0], zoom: 1}));
         await canvas.press('Home');
         await expect.poll(camera).toEqual(initial);
+        await page.waitForTimeout(300);
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       }
       const stats = await analyzeViewport(canvas);
       console.log(`[webgpu] #${item.id} ${item.label}: ${(stats.nonBgRatio * 100).toFixed(2)}% non-bg (${stats.nonBgCount}/${stats.total}), lumaSpan=${stats.lumaSpan}`);

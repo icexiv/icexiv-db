@@ -441,10 +441,19 @@ pub async fn extract_vfs(
     jobs: usize,
     ui: &Ui,
 ) -> Result<()> {
+    let assets_owned = assets_dir.to_path_buf();
+    let existing_human_paths = tokio::task::spawn_blocking(move || -> Result<Vec<String>> {
+        let Some(manifest) = Manifest::load_optional(&assets_owned)? else {
+            return Ok(Vec::new());
+        };
+        btree::collect_paths_with_prefix(&assets_owned, &manifest.vfs_root, "chara/human/")
+    })
+    .await
+    .context("existing VFS path scan panicked")??;
     crawl_and_commit(
         sqpack,
         assets_dir,
-        build_seed_work(items, npcs),
+        build_seed_work_with_existing(items, npcs, &existing_human_paths),
         game_version,
         jobs,
         ui,
@@ -624,7 +633,16 @@ fn build_action_work(manifests_dir: &Path, prefix: &str) -> Result<Vec<Work>> {
     Ok(work)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
+    build_seed_work_with_existing(items, npcs, &[])
+}
+
+fn build_seed_work_with_existing(
+    items: &ItemsDoc,
+    npcs: &[NpcRecord],
+    existing_human_paths: &[String],
+) -> Vec<Work> {
     let mut work = Vec::new();
     let mut imc_groups: HashMap<String, HashSet<ImcConsumer>> = HashMap::new();
     let mut est_groups: HashMap<String, HashSet<EstConsumer>> = HashMap::new();
@@ -807,14 +825,22 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
                         )));
                     } else if feature_kind == "hairstyle" {
                         for race in 1u8..=18 {
+                            let rc = u16::from(race) * 100 + 1;
+                            add_est(
+                                "chara/xls/charadb/hairskeletontemplate.est".to_owned(),
+                                EstConsumer {
+                                    race: rc,
+                                    set: fid as u16,
+                                },
+                            );
                             work.push(Work::Mdl {
                                 path: format!(
-                                    "chara/human/c{race:02}01/obj/hair/h{fid:04}/model/c{race:02}01h{fid:04}_hir.mdl"
+                                    "chara/human/c{rc:04}/obj/hair/h{fid:04}/model/c{rc:04}h{fid:04}_hir.mdl"
                                 ),
                                 variant: Some(1),
                             });
                             work.push(Work::Raw(format!(
-                                "chara/human/c{race:02}01/skeleton/hair/h{fid:04}/skl_c{race:02}01h{fid:04}.sklb"
+                                "chara/human/c{rc:04}/skeleton/hair/h{fid:04}/skl_c{rc:04}h{fid:04}.sklb"
                             )));
                         }
                     }
@@ -846,6 +872,11 @@ fn build_seed_work(items: &ItemsDoc, npcs: &[NpcRecord]) -> Vec<Work> {
     }
     for npc in npcs {
         seed_npc(npc, &mut work, &mut add_imc, &mut add_est);
+    }
+    for path in existing_human_paths {
+        if let Some(consumer) = parse_human_face_mdl_consumer(path) {
+            add_est("chara/xls/charadb/faceskeletontemplate.est".to_owned(), consumer);
+        }
     }
 
     if has_barding {
@@ -1373,6 +1404,48 @@ async fn try_store_valid_pap(state: &CrawlState, path: &str) -> Result<bool> {
     Ok(false)
 }
 
+fn direct_equipment_partial_sklb(mdl_path: &str) -> Option<String> {
+    let rest = mdl_path.strip_prefix("chara/equipment/e")?;
+    let (set, rest) = rest.split_once("/model/c")?;
+    if set.len() != 4 || !set.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (race, rest) = rest.split_once('e')?;
+    if race.len() != 4 || !race.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let rest = rest.strip_prefix(set)?;
+    let (kind, prefix) = match rest {
+        "_met.mdl" => ("met", 'm'),
+        "_top.mdl" => ("top", 't'),
+        _ => return None,
+    };
+    Some(format!(
+        "chara/human/c{race}/skeleton/{kind}/{prefix}{set}/skl_c{race}{prefix}{set}.sklb"
+    ))
+}
+
+fn parse_human_face_mdl_consumer(path: &str) -> Option<EstConsumer> {
+    let rest = path.strip_prefix("chara/human/c")?;
+    let (race_str, rest) = rest.split_once("/obj/face/f")?;
+    let (set_str, rest) = rest.split_once("/model/c")?;
+    if race_str.len() != 4
+        || set_str.len() != 4
+        || !race_str.bytes().all(|b| b.is_ascii_digit())
+        || !set_str.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let rest = rest.strip_prefix(race_str)?.strip_prefix('f')?.strip_prefix(set_str)?;
+    if rest != "_fac.mdl" {
+        return None;
+    }
+    Some(EstConsumer {
+        race: race_str.parse().ok()?,
+        set: set_str.parse().ok()?,
+    })
+}
+
 fn parse_est_table(bytes: &[u8]) -> Result<HashMap<u32, u16>> {
     anyhow::ensure!(bytes.len() >= 4, "truncated EST table");
     let count = u32::from_le_bytes(bytes[..4].try_into()?) as usize;
@@ -1601,8 +1674,8 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
                 .get(&path)
                 .cloned();
 
-            let mats = if let Some(mats) = cached_mats {
-                mats
+            let (mats, direct_sklb) = if let Some(mats) = cached_mats {
+                (mats, None)
             } else {
                 let Some(bytes) = read_optional(&state.sqpack, &path).await? else {
                     return Ok(Vec::new());
@@ -1623,10 +1696,13 @@ async fn process_work(state: Arc<CrawlState>, work: Work) -> Result<Vec<Work>> {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .insert(path.clone(), parsed.clone());
-                parsed
+                (parsed, direct_equipment_partial_sklb(&path))
             };
 
-            let mut next = Vec::with_capacity(mats.len());
+            let mut next = Vec::with_capacity(mats.len() + usize::from(direct_sklb.is_some()));
+            if let Some(sklb) = direct_sklb {
+                next.push(Work::Raw(sklb));
+            }
             for mat_ref in mats {
                 let candidates = material_paths(&path, &mat_ref, variant);
                 if !candidates.is_empty() {
@@ -2242,5 +2318,91 @@ mod tests {
         bytes[28 + 4..28 + 8].copy_from_slice(&10u32.to_le_bytes());
         bytes.extend_from_slice(b"bt_common\0bt_9xx_emp\0");
         assert_eq!(parse_plt_bt_styles(&bytes), vec!["bt_9xx_emp".to_string()]);
+    }
+
+    #[test]
+    fn partial_sklb_rules_cover_direct_equipment_hairstyle_est_and_existing_faces() {
+        assert_eq!(
+            direct_equipment_partial_sklb("chara/equipment/e9105/model/c0501e9105_met.mdl")
+                .as_deref(),
+            Some("chara/human/c0501/skeleton/met/m9105/skl_c0501m9105.sklb")
+        );
+        assert_eq!(
+            direct_equipment_partial_sklb("chara/equipment/e0855/model/c0101e0855_met.mdl")
+                .as_deref(),
+            Some("chara/human/c0101/skeleton/met/m0855/skl_c0101m0855.sklb")
+        );
+        assert_eq!(
+            direct_equipment_partial_sklb("chara/equipment/e0123/model/c0201e0123_top.mdl")
+                .as_deref(),
+            Some("chara/human/c0201/skeleton/top/t0123/skl_c0201t0123.sklb")
+        );
+        assert_eq!(
+            direct_equipment_partial_sklb("chara/equipment/e9105/model/c0501e9105_glv.mdl"),
+            None
+        );
+        assert_eq!(
+            direct_equipment_partial_sklb("chara/equipment/e9105/model/c0501e9106_met.mdl"),
+            None
+        );
+
+        assert_eq!(
+            parse_human_face_mdl_consumer(
+                "chara/human/c0401/obj/face/f0202/model/c0401f0202_fac.mdl"
+            ),
+            Some(EstConsumer {
+                race: 401,
+                set: 202
+            })
+        );
+        assert_eq!(
+            parse_human_face_mdl_consumer(
+                "chara/human/c0401/obj/hair/h0113/model/c0401h0113_hir.mdl"
+            ),
+            None
+        );
+
+        let items = ItemsDoc {
+            items: vec![ItemRecord {
+                id: 99999,
+                icon: None,
+                portrait: None,
+                orchestrion: None,
+                preview: Some(PreviewSpec::Customize {
+                    feature_kind: "hairstyle".into(),
+                    feature_id: 113,
+                    feature_ids: vec![],
+                }),
+            }],
+        };
+        let existing = vec!["chara/human/c0401/obj/face/f0202/model/c0401f0202_fac.mdl".to_owned()];
+        let work = build_seed_work_with_existing(&items, &[], &existing);
+
+        let hair_est = work
+            .iter()
+            .find_map(|w| match w {
+                Work::Est { path, consumers }
+                    if path == "chara/xls/charadb/hairskeletontemplate.est" =>
+                {
+                    Some(consumers)
+                }
+                _ => None,
+            })
+            .expect("hairskeletontemplate.est consumers");
+        assert!(hair_est.contains(&EstConsumer { race: 401, set: 113 }));
+        assert!(hair_est.contains(&EstConsumer { race: 1801, set: 113 }));
+
+        let face_est = work
+            .iter()
+            .find_map(|w| match w {
+                Work::Est { path, consumers }
+                    if path == "chara/xls/charadb/faceskeletontemplate.est" =>
+                {
+                    Some(consumers)
+                }
+                _ => None,
+            })
+            .expect("faceskeletontemplate.est consumers");
+        assert!(face_est.contains(&EstConsumer { race: 401, set: 202 }));
     }
 }

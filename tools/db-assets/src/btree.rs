@@ -421,6 +421,47 @@ pub fn lookup(assets_dir: &Path, root_sha: &str, raw_path: &str) -> Result<Optio
     }
 }
 
+/// Collect all normalized VFS paths starting with `prefix` from the B+Tree at `root_sha`.
+pub fn collect_paths_with_prefix(
+    assets_dir: &Path,
+    root_sha: &str,
+    prefix: &str,
+) -> Result<Vec<String>> {
+    fn walk(assets_dir: &Path, sha: &str, prefix: &str, out: &mut Vec<String>) -> Result<()> {
+        let (_, node) = read_node_raw(assets_dir, sha)?;
+        match node {
+            NodeIn::Leaf { entries } => {
+                for key in entries.keys() {
+                    if key.starts_with(prefix) {
+                        out.push(key.clone());
+                    }
+                }
+            }
+            NodeIn::Internal { keys, children } => {
+                for (i, child) in children.iter().enumerate() {
+                    if let Some(hi) = keys.get(i)
+                        && hi.as_str() <= prefix
+                    {
+                        continue;
+                    }
+                    if i > 0
+                        && let Some(lo) = keys.get(i - 1)
+                        && !lo.starts_with(prefix)
+                        && lo.as_str() > prefix
+                    {
+                        continue;
+                    }
+                    walk(assets_dir, child, prefix, out)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(assets_dir, root_sha, prefix, &mut out)?;
+    Ok(out)
+}
+
 /// Walk and validate the entire B+Tree starting at `root_sha`:
 /// SHA-256 node hashes, acyclicity, key ordering & bounds, normalized leaf keys,
 /// valid blob SHA-256 hashes, and uniform leaf depth (balance).
@@ -705,5 +746,33 @@ mod tests {
         fs::write(cas::index_node_path(dir.path(), &l1), b"tampered").unwrap();
         let err = verify_tree(dir.path(), &l1).unwrap_err();
         assert!(format!("{err:#}").contains("hash mismatch"));
+    }
+
+    #[test]
+    fn collect_paths_with_prefix_matches_exact_subset_across_splits() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = "0".repeat(64);
+        let mut updates = BTreeMap::new();
+        for p in [
+            "bgcommon/a.mdl",
+            "chara/equipment/e0001.mdl",
+            "chara/human/c0101/obj/face/f0001/model/c0101f0001_fac.mdl",
+            "chara/human/c0401/obj/face/f0202/model/c0401f0202_fac.mdl",
+            "chara/human/c0501/skeleton/met/m9105/skl_c0501m9105.sklb",
+            "chara/monster/m0001.mdl",
+            "vfx/common/a.avfx",
+        ] {
+            updates.insert(p.to_owned(), b.clone());
+        }
+        let stats = upsert_batch_with_limits(dir.path(), None, &updates, 2, 2).unwrap();
+        let hits = collect_paths_with_prefix(dir.path(), &stats.root, "chara/human/").unwrap();
+        assert_eq!(
+            hits,
+            vec![
+                "chara/human/c0101/obj/face/f0001/model/c0101f0001_fac.mdl",
+                "chara/human/c0401/obj/face/f0202/model/c0401f0202_fac.mdl",
+                "chara/human/c0501/skeleton/met/m9105/skl_c0501m9105.sklb",
+            ]
+        );
     }
 }
