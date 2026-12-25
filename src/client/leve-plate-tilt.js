@@ -212,13 +212,19 @@ export function initLevePlateTilt(plate, win = typeof window !== 'undefined' ? w
   };
 }
 
+import { onPageMount } from './page-lifecycle.js';
+
 export function initAllLevePlates(root = typeof document !== 'undefined' ? document : null) {
-  if (!root) return;
+  if (!root) return () => {};
+  const disposers = [];
   for (const plate of root.querySelectorAll('[data-leve-plate-tilt]')) {
-    initLevePlateTilt(plate);
+    disposers.push(initLevePlateTilt(plate));
   }
+  return () => {
+    for (const dispose of disposers) dispose();
+  };
 }
 
 if (typeof document !== 'undefined') {
-  initAllLevePlates(document);
+  onPageMount(() => initAllLevePlates(document));
 }

@@ -5,11 +5,12 @@
 // Both views drive the same right-hand Game-Engine Inspector backed by /api/quests/[id].json.
 
 import { attachAtlasGestures } from './atlas-gestures.js';
+import { onPageMount } from './page-lifecycle.js';
 import { cleanQuestName, createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
+import { pushAppState, registerIntraPopState, replaceAppState } from './router-history.js';
 import { siteRoot } from './site.js';
 
-const root = document.querySelector('#quest-workspace');
-if (root) start();
+const workspaceDataCache = new Map();
 
 const EDGE_AND = 0;
 const EDGE_OR = 1;
@@ -62,7 +63,7 @@ function lookupMap(rows) {
   return new Map(rows.map(([id, name]) => [String(id), name]));
 }
 
-function start() {
+function start(root, signal) {
   const shell = document.querySelector('#qw-shell');
   const canvas = document.querySelector('#qw-canvas');
   const mini = document.querySelector('#qw-minimap');
@@ -156,7 +157,7 @@ function start() {
     topbar?.classList.toggle('is-filter-collapsed', !open);
     filterToggleBtn.setAttribute('aria-expanded', String(open));
     if (filterToggleLabel) filterToggleLabel.textContent = open ? '收起筛选' : '筛选';
-    if (resize) requestAnimationFrame(() => resizeCanvas());
+    if (resize) requestAnimationFrame(() => { if (!signal.aborted) resizeCanvas(); });
   }
 
   // Collapse filters immediately on narrow mobile viewports unless URL specifies active filters.
@@ -253,8 +254,22 @@ function start() {
   let miniDrag = false;
   let frame = 0;
   let cameraAnimation = 0;
+  let resizeObserver = null;
   let miniMapping = null;
   let canvasReady = false;
+
+  signal.addEventListener('abort', () => {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    if (cameraAnimation) { cancelAnimationFrame(cameraAnimation); cameraAnimation = 0; }
+    clearTimeout(searchHoverTimer);
+    clearTimeout(copyLinkTimer);
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    canvas.width = 0;
+    canvas.height = 0;
+    mini.width = 0;
+    mini.height = 0;
+  }, { once: true });
 
   function readInitialUrlState() {
     const params = new URLSearchParams(location.search);
@@ -323,9 +338,9 @@ function start() {
     set('quest', selected ? String(selected.id) : '');
     set('duty', selectedDuty ? String(selectedDuty.id) : '');
     url.searchParams.delete('focus');
-    const nextState = historyState !== undefined ? historyState : history.state;
-    if (push) history.pushState(nextState, '', url);
-    else history.replaceState(nextState, '', url);
+    const patch = historyState !== undefined ? historyState : null;
+    if (push) pushAppState(patch, url);
+    else replaceAppState(patch, url);
   }
 
   function updateSelectionNavButtons() {
@@ -2455,15 +2470,16 @@ function start() {
   }
 
   function scheduleRender() {
-    if (frame || atlasView.hidden) return;
+    if (signal.aborted || frame || atlasView.hidden) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      renderAtlas();
+      if (!signal.aborted) renderAtlas();
     });
   }
 
   function animateCamera(target, duration = 400) {
     cancelAnimationFrame(cameraAnimation);
+    if (signal.aborted) return;
     if (reducedMotion || duration <= 0) {
       camera = { ...camera, ...target };
       scheduleRender();
@@ -2472,6 +2488,7 @@ function start() {
     const from = { ...camera };
     const started = performance.now();
     const step = now => {
+      if (signal.aborted) { cameraAnimation = 0; return; }
       const p = clamp((now - started) / duration, 0, 1);
       const eased = 1 - Math.pow(1 - p, 3);
       camera = {
@@ -3951,7 +3968,7 @@ function start() {
       if (document.querySelector('dialog[open]')) return;
       event.preventDefault();
       setInspectorExpanded(false);
-    });
+    }, { signal });
     document.querySelector('#qwi-tab-overview').addEventListener('click', () => setInspectorTab('overview'));
     document.querySelector('#qwi-tab-steps').addEventListener('click', () => setInspectorTab('steps'));
     document.querySelector('#qwi-tab-dialogue').addEventListener('click', () => setInspectorTab('dialogue'));
@@ -4110,12 +4127,12 @@ function start() {
           stepSelectionHistory(1);
         }
       }
-    });
+    }, { signal });
 
     document.querySelector('#qwi-nav-back')?.addEventListener('click', () => stepSelectionHistory(-1));
     document.querySelector('#qwi-nav-forward')?.addEventListener('click', () => stepSelectionHistory(1));
 
-    window.addEventListener('popstate', event => {
+    registerIntraPopState('quests-workspace', event => {
       const st = event.state;
       const params = new URLSearchParams(location.search);
       const dutyParam = Number(params.get('duty') || 0);
@@ -4140,12 +4157,12 @@ function start() {
         clearSelection({ sync: false });
       }
       updateSelectionNavButtons();
-    });
+    }, { signal });
     document.addEventListener('pointerdown', event => {
       if (!searchInput.parentElement.parentElement.contains(event.target)) {
         closeSearchSuggestions({ clearPreview: true });
       }
-    });
+    }, { signal });
 
     // Canvas pointer, multi-touch gesture & wheel interactions
     attachAtlasGestures(canvas, {
@@ -4251,17 +4268,29 @@ function start() {
     mini.addEventListener('pointerup', () => { miniDrag = false; });
     mini.addEventListener('pointercancel', () => { miniDrag = false; });
 
-    const resizeObserver = new ResizeObserver(() => resizeCanvas());
+    resizeObserver = new ResizeObserver(() => {
+      if (!signal.aborted) resizeCanvas();
+    });
     resizeObserver.observe(canvas);
   }
 
   async function load() {
     try {
-      const [rawGraph, indexRows, filters] = await Promise.all([graphUrl, indexUrl, filtersUrl].map(async url => {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      }));
+      const cacheKey = `${graphUrl}|${indexUrl}|${filtersUrl}`;
+      let dataPromise = workspaceDataCache.get(cacheKey);
+      if (!dataPromise) {
+        dataPromise = Promise.all([graphUrl, indexUrl, filtersUrl].map(async url => {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })).catch(err => {
+          workspaceDataCache.delete(cacheKey);
+          throw err;
+        });
+        workspaceDataCache.set(cacheKey, dataPromise);
+      }
+      const [rawGraph, indexRows, filters] = await dataPromise;
+      if (signal.aborted || !root.isConnected) return;
       filtersMeta = filters;
       atlas = unpack(rawGraph, indexRows);
       columns = atlas.columns;
@@ -4286,14 +4315,21 @@ function start() {
       }
       setMode(state.mode, { focusSelected: Boolean(selected || selectedDuty), sync: false });
       if (selectedDuty && state.mode === 'atlas') {
-        requestAnimationFrame(() => focusDuty(selectedDuty, false));
+        requestAnimationFrame(() => { if (!signal.aborted) focusDuty(selectedDuty, false); });
       }
       root.dataset.ready = 'true';
     } catch (err) {
+      if (signal.aborted) return;
       console.error(err);
-      document.querySelector('#qw-error').hidden = false;
+      const errEl = document.querySelector('#qw-error');
+      if (errEl) errEl.hidden = false;
     }
   }
 
   load();
 }
+
+onPageMount(signal => {
+  const root = document.querySelector('#quest-workspace');
+  if (root) start(root, signal);
+});

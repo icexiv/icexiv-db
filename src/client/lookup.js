@@ -1,9 +1,28 @@
 // Site-wide unified lookup (Ctrl+K): searches Items, Quests, Leves, Duties, NPCs, and Emotes from any page.
 import {iconUrl} from './assets.js';
+import {onPageMount} from './page-lifecycle.js';
 import {cleanQuestName, createQuestIcon, questDetailHref, resolveQuestIcon} from './quest-ui.js';
 
-const form = document.querySelector('#item-lookup');
-if (form) {
+const DUTY_COLOR = {
+  2: '#2563eb',
+  4: '#c2410c',
+  5: '#7c3aed',
+  21: '#b45309',
+  28: '#be123c',
+};
+
+const indexCache = new Map();
+
+async function fetchJson(url) {
+  if (!url) return null;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+function mountLookup(signal) {
+  const form = document.querySelector('#item-lookup');
+  if (!form) return;
   const input = form.elements.q;
   const popup = document.querySelector('#lookup-results');
   const assets = new URL(form.dataset.assets || './', location.href);
@@ -23,26 +42,12 @@ if (form) {
   const preferNpc = form.dataset.section === 'npcs';
   const preferEmote = form.dataset.section === 'emotes';
 
-  const DUTY_COLOR = {
-    2: '#2563eb',
-    4: '#c2410c',
-    5: '#7c3aed',
-    21: '#b45309',
-    28: '#be123c',
-  };
-
-  let pending = null;
+  const cacheKey = [itemsIndexUrl?.href, questsIndexUrl?.href, questsGraphUrl?.href, levesIndexUrl?.href, npcsIndexUrl?.href, emotesIndexUrl?.href].join('|');
   let revision = 0;
   let lastTotals = { items: 0, quests: 0, leves: 0, duties: 0, npcs: 0, emotes: 0 };
 
-  async function fetchJson(url) {
-    if (!url) return null;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  }
-
   function loadAll() {
+    let pending = indexCache.get(cacheKey);
     if (!pending) {
       pending = Promise.all([
         itemsIndexUrl ? Promise.all([fetchJson(itemsIndexUrl), fetchJson(new URL('filters.json', itemsIndexUrl))]) : [null, null],
@@ -72,9 +77,10 @@ if (form) {
           members: Array.isArray(d[11]) ? d[11] : [],
         })),
       })).catch(error => {
-        pending = null;
+        indexCache.delete(cacheKey);
         throw error;
       });
+      indexCache.set(cacheKey, pending);
     }
     return pending;
   }
@@ -97,7 +103,7 @@ if (form) {
     if (!query) { close(); return; }
     try {
       const data = await loadAll();
-      if (revision !== token) return;
+      if (signal.aborted || revision !== token) return;
 
       // 1. Items (Gear + Other Items)
       const gearHits = [];
@@ -457,7 +463,7 @@ if (form) {
       popup.replaceChildren(fragment);
       popup.hidden = false;
     } catch {
-      if (revision !== token) return;
+      if (signal.aborted || revision !== token) return;
       popup.textContent = '搜索建议暂不可用，可按回车前往目录搜索。';
       popup.hidden = false;
     }
@@ -486,17 +492,17 @@ if (form) {
     form.action = targetUrl.href;
   });
 
-  input.addEventListener('input', event => { if (!event.isComposing) suggest(); });
-  input.addEventListener('compositionend', suggest);
-  input.addEventListener('focus', suggest);
-  form.addEventListener('focusout', event => { if (!form.contains(event.relatedTarget)) close(); });
-  document.addEventListener('pointerdown', event => { if (!form.contains(event.target)) close(); });
+  input.addEventListener('input', event => { if (!event.isComposing) suggest(); }, { signal });
+  input.addEventListener('compositionend', suggest, { signal });
+  input.addEventListener('focus', suggest, { signal });
+  form.addEventListener('focusout', event => { if (!form.contains(event.relatedTarget)) close(); }, { signal });
+  document.addEventListener('pointerdown', event => { if (!form.contains(event.target)) close(); }, { signal });
   document.addEventListener('keydown', event => {
     if (event.isComposing || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
     event.preventDefault();
     input.focus();
     input.select();
-  });
+  }, { signal });
   form.addEventListener('keydown', event => {
     if (event.isComposing) return;
     if (event.key === 'Escape') { event.preventDefault(); input.focus(); close(); return; }
@@ -508,7 +514,10 @@ if (form) {
     const current = links.indexOf(document.activeElement);
     links[current < 0 ? (event.key === 'ArrowDown' ? 0 : links.length - 1)
       : (current + (event.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length].focus();
-  });
+  }, { signal });
   form.dataset.lookupReady = '1';
   if (document.activeElement === input && input.value.trim()) suggest();
+  return () => { close(); };
 }
+
+onPageMount(mountLookup);

@@ -77,6 +77,31 @@ test('createVfsSource traverses B+Tree nodes, verifies paths, and throws NotFoun
     () => source.read('chara/missing.mdl'),
     err => err && err.name === 'NotFoundError',
   );
+
+  // Verify LRU blobCache eviction respects maxBlobCacheBytes
+  let lruFetches = 0;
+  const lruSource = createVfsSource({
+    indexBase: 'https://cdn.test/index',
+    blobsBase: 'https://cdn.test/blobs',
+    vfsRoot: root,
+    maxBlobCacheBytes: 10, // each blob is 5 bytes -> capacity holds at most 2 blobs
+    fetcher: async url => {
+      lruFetches++;
+      return fetcher(url);
+    },
+    useIntegrity: false,
+  });
+  await lruSource.read('bgcommon/a.mdl');    // caches b1 (5B)
+  await lruSource.read('chara/e0001/a.mdl'); // caches b2 (10B)
+  const beforeTouch = lruFetches;
+  await lruSource.read('bgcommon/a.mdl');    // LRU touch b1 (cache hit, 0 fetches)
+  assert.equal(lruFetches, beforeTouch);
+  await lruSource.read('chara/w0001/a.tex'); // inserts b3 -> evicts LRU b2
+  const beforeReReadEvicted = lruFetches;
+  await lruSource.read('bgcommon/a.mdl');    // b1 still cached -> 0 fetches
+  assert.equal(lruFetches, beforeReReadEvicted);
+  await lruSource.read('chara/e0001/a.mdl'); // b2 was evicted -> triggers re-fetch
+  assert.equal(lruFetches, beforeReReadEvicted + 1);
 });
 
 test('createVfsSource + game-tables work end-to-end against real local cdn/assets/manifest.json + B+Tree', async t => {

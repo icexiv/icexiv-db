@@ -1,6 +1,8 @@
-export function initPortraitLightbox(kit) {
+export function initPortraitLightbox(kit, { signal } = {}) {
+  if (!kit || kit.dataset.lightboxInit === '1') return;
   const links = [...kit.querySelectorAll('a.portrait-open')];
   if (!links.length) return;
+  kit.dataset.lightboxInit = '1';
   const dialog = document.createElement('dialog');
   dialog.className = 'portrait-lightbox';
   dialog.setAttribute('aria-label', '肖像教材部件预览');
@@ -8,6 +10,7 @@ export function initPortraitLightbox(kit) {
     <img alt=""><p aria-live="polite"></p>
     <nav aria-label="切换部件"><button type="button">上一张</button><button type="button">下一张</button></nav>`;
   kit.append(dialog);
+  signal?.addEventListener('abort', () => { if (dialog.open) dialog.close(); }, { once: true });
   const [close, prev, next] = dialog.querySelectorAll('button');
   const picture = dialog.querySelector('img');
   const caption = dialog.querySelector('p');

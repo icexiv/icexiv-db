@@ -1,7 +1,9 @@
 import {element, itemCard} from './item-list.js';
 import {iconUrl as resolveIconUrl, portraitUrl as resolvePortraitUrl} from './assets.js';
+import {onPageMount} from './page-lifecycle.js';
+import {pushAppState, registerIntraPopState, replaceAppState} from './router-history.js';
 
-const root = document.querySelector('#catalog');
+const catalogDataCache = new Map();
 const flagLabels = {tradable:'可交易', craftable:'可合成'};
 const filterKeys = ['area', 'category', 'patch', ...Object.keys(flagLabels), 'job', 'slot', 'rarity', 'equipMin', 'equipMax', 'itemMin', 'itemMax', 'buffs'];
 const rarityMeta = [
@@ -88,7 +90,7 @@ function batches(items, groupPatch, groupSet, sets) {
   return result;
 }
 
-function enablePortraitTips(container, previews, assetRoot) {
+function enablePortraitTips(container, previews, assetRoot, signal) {
   const tip = element('aside', null, 'portrait-tip');
   tip.id = 'portrait-tip';
   tip.setAttribute('role', 'tooltip');
@@ -106,7 +108,7 @@ function enablePortraitTips(container, previews, assetRoot) {
     hide();
     anchor = link;
     timer = setTimeout(() => {
-      if (!link.isConnected) return hide();
+      if (signal?.aborted || !link.isConnected) return hide();
       const [image, summary] = previews[link.dataset.portrait];
       tip.replaceChildren(element('strong', '解锁内容'), element('span', summary));
       const src = resolvePortraitUrl(image, assetRoot);
@@ -127,22 +129,26 @@ function enablePortraitTips(container, previews, assetRoot) {
   }
   container.addEventListener('pointerover', event => {
     if (event.pointerType === 'mouse') show(event.target.closest('[data-portrait]'));
-  });
+  }, { signal });
   container.addEventListener('pointerout', event => {
     if (anchor && !anchor.contains(event.relatedTarget) && !tip.contains(event.relatedTarget)) hide();
-  });
-  tip.addEventListener('pointerleave', hide);
+  }, { signal });
+  tip.addEventListener('pointerleave', hide, { signal });
   container.addEventListener('focusin', event => {
     if (event.target.matches(':focus-visible')) show(event.target.closest('[data-portrait]'));
-  });
-  container.addEventListener('focusout', hide);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
-  window.addEventListener('scroll', hide, true);
-  window.addEventListener('resize', hide);
+  }, { signal });
+  container.addEventListener('focusout', hide, { signal });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); }, { signal });
+  window.addEventListener('scroll', hide, { capture: true, signal });
+  window.addEventListener('resize', hide, { signal });
+  signal?.addEventListener('abort', () => {
+    hide();
+    tip.remove();
+  }, { once: true });
   return hide;
 }
 
-async function start() {
+async function start(root, signal) {
   const pageRoot = document.querySelector('#catalog-page') || root;
   const status = root.querySelector('#catalog-status');
   const table = root.querySelector('table');
@@ -182,13 +188,23 @@ async function start() {
 
   status.textContent = '正在加载物品搜索索引…';
   try {
-    const [index, facets] = await Promise.all(['index.json', 'filters.json'].map(async file => {
-      const response = await fetch(pageRoot.dataset.indexUrl.replace(/index\.json$/, file));
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    }));
+    const indexUrl = pageRoot.dataset.indexUrl;
+    let dataPromise = catalogDataCache.get(indexUrl);
+    if (!dataPromise) {
+      dataPromise = Promise.all(['index.json', 'filters.json'].map(async file => {
+        const response = await fetch(indexUrl.replace(/index\.json$/, file));
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })).catch(err => {
+        catalogDataCache.delete(indexUrl);
+        throw err;
+      });
+      catalogDataCache.set(indexUrl, dataPromise);
+    }
+    const [index, facets] = await dataPromise;
+    if (signal.aborted || !root.isConnected) return;
     const hideTip = Object.keys(facets.portraits || {}).length
-      ? enablePortraitTips(root, facets.portraits, new URL(pageRoot.dataset.assetRoot, documentUrl)) : null;
+      ? enablePortraitTips(root, facets.portraits, new URL(pageRoot.dataset.assetRoot, documentUrl), signal) : null;
     let state = readState();
     let presets = history.state?.gearPresets || {};
     let lastGear = presets.last || 'normal';
@@ -379,7 +395,7 @@ async function start() {
     function saveDisplay() {
       const url = new URL(location.href);
       writeDisplay(url);
-      if (url.href !== location.href) history.replaceState(history.state, '', url);
+      if (url.href !== location.href) replaceAppState(null, url);
     }
     const summary = document.createElement('summary');
     panel.append(summary, areaBox, consumableBox, buffBox, unlockCloud);
@@ -944,7 +960,8 @@ async function start() {
       render();
       const url = catalogUrl(state.page);
       rememberGear();
-      history[replace ? 'replaceState' : 'pushState']({gearPresets:presets}, '', url);
+      if (replace) replaceAppState({gearPresets:presets}, url);
+      else pushAppState({gearPresets:presets}, url);
     }
 
     function turnPage(n) {
@@ -954,13 +971,13 @@ async function start() {
     }
     previous.addEventListener('click', () => turnPage(state.page - 1));
     next.addEventListener('click', () => turnPage(state.page + 1));
-    window.addEventListener('popstate', () => {
+    registerIntraPopState('items-catalog', () => {
       presets = history.state?.gearPresets || {};
       lastGear = presets.last || 'normal';
       state = readState();
       restoreDisplay();
       render();
-    });
+    }, { signal });
 
     function activate() {
       if (staticPagination) staticPagination.hidden = true;
@@ -971,8 +988,13 @@ async function start() {
     activate();
     render();
   } catch (error) {
-    status.textContent = `搜索索引加载失败（${error.message}）。仍可使用下方静态目录和翻页链接。`;
+    if (!signal.aborted) {
+      status.textContent = `搜索索引加载失败（${error.message}）。仍可使用下方静态目录和翻页链接。`;
+    }
   }
 }
 
-if (root) start();
+onPageMount(signal => {
+  const root = document.querySelector('#catalog');
+  if (root) start(root, signal);
+});

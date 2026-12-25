@@ -66,7 +66,9 @@ function dedupeFetch(cache, inflight, key, loader, signal) {
 
 const singletons = new Map();
 
-export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fetcher = globalThis.fetch, useIntegrity = true}) {
+const MAX_BLOB_CACHE_BYTES = 192 * 1024 * 1024;
+
+export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fetcher = globalThis.fetch, useIntegrity = true, maxBlobCacheBytes = MAX_BLOB_CACHE_BYTES}) {
   if (!indexBase || !blobsBase || (!manifestUrl && !vfsRoot)) {
     throw Error('VFS requires indexBase, blobsBase, and manifestUrl or vfsRoot');
   }
@@ -75,6 +77,24 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
   const blobCache = new Map();
   const blobInflight = new Map();
   let cachedBlobBytes = 0;
+
+  function touchBlobCache(sha, bytes) {
+    if (blobCache.has(sha)) {
+      const existing = blobCache.get(sha);
+      blobCache.delete(sha);
+      blobCache.set(sha, existing);
+      return existing;
+    }
+    blobCache.set(sha, bytes);
+    cachedBlobBytes += bytes.byteLength;
+    while (cachedBlobBytes > maxBlobCacheBytes && blobCache.size > 1) {
+      const oldestKey = blobCache.keys().next().value;
+      const oldestVal = blobCache.get(oldestKey);
+      blobCache.delete(oldestKey);
+      cachedBlobBytes -= oldestVal?.byteLength ?? 0;
+    }
+    return bytes;
+  }
   const decoder = new TextDecoder();
   const manifestCache = new Map();
   const manifestInflight = new Map();
@@ -113,15 +133,18 @@ export function createVfsSource({indexBase, blobsBase, manifestUrl, vfsRoot, fet
     return resp.json();
   }, signal);
 
-  const fetchBlob = (path, sha, signal) => dedupeFetch(blobCache, blobInflight, sha, async sig => {
-    const url = joinUrl(blobsBase, `${sha.slice(0, 2)}/${sha}`);
-    const opts = useIntegrity ? {signal: sig, integrity: sriIntegrity(sha)} : {signal: sig};
-    const resp = await fetcher(url, opts);
-    if (!resp.ok) throw Error(`${path}: HTTP ${resp.status}`);
-    const bytes = new Uint8Array(await resp.arrayBuffer());
-    if (!blobCache.has(sha)) cachedBlobBytes += bytes.byteLength;
-    return bytes;
-  }, signal);
+  const fetchBlob = (path, sha, signal) => {
+    if (blobCache.has(sha)) return Promise.resolve(touchBlobCache(sha, blobCache.get(sha)));
+    return dedupeFetch(blobCache, blobInflight, sha, async sig => {
+      const url = joinUrl(blobsBase, `${sha.slice(0, 2)}/${sha}`);
+      const opts = useIntegrity ? {signal: sig, integrity: sriIntegrity(sha)} : {signal: sig};
+      const resp = await fetcher(url, opts);
+      if (!resp.ok) throw Error(`${path}: HTTP ${resp.status}`);
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      touchBlobCache(sha, bytes);
+      return bytes;
+    }, signal);
+  };
 
   async function lookup(rawPath, {signal} = {}) {
     const target = normalizeVfsPath(rawPath);

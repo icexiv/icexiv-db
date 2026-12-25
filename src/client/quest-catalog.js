@@ -1,12 +1,10 @@
 // Quest catalog: static pages remain the no-JS fallback; this module filters,
 // groups and paginates the full index in the browser.
+import { onPageMount } from './page-lifecycle.js';
 import { cleanQuestName, createQuestIcon, questDetailHref, resolveQuestIcon } from './quest-ui.js';
+import { pushAppState, registerIntraPopState } from './router-history.js';
 
-const root = document.querySelector('#quest-catalog');
-const pageRoot = document.querySelector('#quest-catalog-page');
-const status = document.querySelector('#quest-catalog-status');
-
-if (root && pageRoot && status) start();
+const questCatalogDataCache = new Map();
 
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -48,7 +46,7 @@ function writeState(state) {
   return url;
 }
 
-function start() {
+function start(root, pageRoot, status, signal) {
   const staticTable = root.querySelector('.table-scroll');
   const staticPager = root.querySelector('.pagination');
   const pageSize = Number(pageRoot.dataset.pageSize) || 100;
@@ -59,11 +57,21 @@ function start() {
   const catalogUrl = pageRoot.dataset.catalogUrl || 'index.html';
 
   status.textContent = '正在加载任务索引…';
-  Promise.all([indexUrl, filtersUrl].map(async url => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  })).then(([index, filters]) => {
+  const cacheKey = `${indexUrl}|${filtersUrl}`;
+  let dataPromise = questCatalogDataCache.get(cacheKey);
+  if (!dataPromise) {
+    dataPromise = Promise.all([indexUrl, filtersUrl].map(async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    })).catch(err => {
+      questCatalogDataCache.delete(cacheKey);
+      throw err;
+    });
+    questCatalogDataCache.set(cacheKey, dataPromise);
+  }
+  dataPromise.then(([index, filters]) => {
+    if (signal.aborted || !root.isConnected) return;
     const state = readState();
     const collator = new Intl.Collator('zh-CN', {numeric: true});
     const sectionOrder = new Map(filters.sections.map(([key], i) => [key, i]));
@@ -219,7 +227,7 @@ function start() {
 
     function navigate() {
       const url = writeState(state);
-      if (url.href !== location.href) history.pushState(history.state, '', url);
+      if (url.href !== location.href) pushAppState(null, url);
       render();
     }
 
@@ -340,17 +348,25 @@ function start() {
       else canonical.searchParams.delete('page');
     }
 
-    window.addEventListener('popstate', () => {
+    registerIntraPopState('quests-catalog', () => {
       Object.assign(state, readState());
       queryInput.value = state.query;
       minInput.value = state.levelMin;
       maxInput.value = state.levelMax;
       render();
-    });
+    }, { signal });
 
     render();
   }).catch(error => {
+    if (signal.aborted) return;
     status.textContent = '任务索引加载失败，当前显示静态目录。';
     console.error(error);
   });
 }
+
+onPageMount(signal => {
+  const root = document.querySelector('#quest-catalog');
+  const pageRoot = document.querySelector('#quest-catalog-page');
+  const status = document.querySelector('#quest-catalog-status');
+  if (root && pageRoot && status) start(root, pageRoot, status, signal);
+});

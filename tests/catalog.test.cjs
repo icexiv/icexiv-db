@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const vm = require('node:vm');
 
 class Element {
-  constructor(tag) { this.tag = tag; this.children = []; this.events = {}; }
+  constructor(tag) { this.tag = tag; this.children = []; this.events = {}; this.isConnected = true; }
   append(...children) { this.children.push(...children); }
   before(node) { node.preceding = this.preceding; this.preceding = node; }
   after(node) { this.following = node; }
@@ -41,15 +41,21 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
         createDocumentFragment: () => new Element('fragment'),
         createTextNode: text => ({ text }),
       },
-      location, URL, URLSearchParams,
+      location, URL, URLSearchParams, AbortController,
       window: { addEventListener: (event, callback) => { listeners[event] = callback; } },
-      history: { pushState(_, __, url) {
-        location.href = url.href;
-        location.search = url.search;
-      }, replaceState(_, __, url) {
-        location.href = url.href;
-        location.search = url.search;
-      } },
+      history: {
+        state: null,
+        pushState(st, __, url) {
+          this.state = st;
+          location.href = url.href;
+          location.search = url.search;
+        },
+        replaceState(st, __, url) {
+          this.state = st;
+          location.href = url.href;
+          location.search = url.search;
+        },
+      },
       fetch: async url => ({ ok: true, json: async () => url.endsWith('filters.json')
         ? { categories: {2:['单手剑','装备 · 武器与盾'], 35:['身体防具','装备 · 防具'], 44:['药品','药品与食品'], 46:['食品','药品与食品'],
           57:['家具','住宅与部队工房'], 76:['庭具','住宅与部队工房'], 78:['桌上','住宅与部队工房'], 90:['飞空艇部件（船体）','住宅与部队工房']}, jobs:{1:['骑士']}, slots:{1:['主手'], 3:['身体']},
@@ -93,7 +99,13 @@ for (const [path, prefix, gear] of [['index.html', '../', false], ['page/2.html'
           .replaceAll('export function', 'function')
           .replace('function iconUrl(', 'function resolveIconUrl(')
           .replace('function portraitUrl(', 'function resolvePortraitUrl('))
-      .replace('if (root) start();', 'globalThis.completion = start();');
+      .replace("import {onPageMount} from './page-lifecycle.js';",
+        'function onPageMount(fn) { fn(new AbortController().signal); }')
+      .replace("import {pushAppState, registerIntraPopState, replaceAppState} from './router-history.js';",
+        `function pushAppState(state, url) { history.pushState(state, '', url); }
+         function replaceAppState(state, url) { history.replaceState(state, '', url); }
+         function registerIntraPopState(_scope, handler) { window.addEventListener('popstate', handler); }`)
+      .replace('if (root) start(root, signal);', 'if (root) globalThis.completion = start(root, signal);');
     vm.runInContext(code, context);
     await context.completion;
     const grid = status.following.following;

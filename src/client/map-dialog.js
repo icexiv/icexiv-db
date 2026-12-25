@@ -4,6 +4,15 @@ import { siteRoot } from './site.js';
 const mapCache = new Map();
 let dialogEl = null;
 let controller = null;
+let swapBound = false;
+
+function bindSwapClose() {
+  if (swapBound || typeof document === 'undefined') return;
+  swapBound = true;
+  document.addEventListener('astro:before-swap', () => {
+    if (dialogEl?.open) dialogEl.close();
+  });
+}
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -93,7 +102,11 @@ function createFlagSvg() {
 }
 
 function ensureDialog() {
-  if (dialogEl && controller) return controller;
+  bindSwapClose();
+  if (dialogEl && controller) {
+    if (!dialogEl.isConnected) document.body.append(dialogEl);
+    return controller;
+  }
 
   const dialog = el('dialog', null, 'map-dialog');
   dialog.setAttribute('aria-label', '位置地图');

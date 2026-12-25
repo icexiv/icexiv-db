@@ -2,11 +2,11 @@
 // Vertical expansion bands x horizontal series columns, with chronological
 // horizontal MSQ series lanes, smooth metro fork-join rails, and floating HUD.
 import { attachAtlasGestures } from './atlas-gestures.js';
+import { onPageMount } from './page-lifecycle.js';
 import { cleanQuestName, createQuestChip, createQuestIcon, resolveQuestIcon, setQuestSectionBadge } from './quest-ui.js';
 import { siteRoot } from './site.js';
 
-const root = document.querySelector('#quest-atlas');
-if (root) start();
+const atlasDataCache = new Map();
 
 const EDGE_AND = 0;
 const EDGE_OR = 1;
@@ -17,7 +17,7 @@ const EDGE_RELAY = 4;
 const EXPANSION_PREFIX = ['2.0', '3.0', '4.0', '5.0', '6.0', '7.0'];
 const EXPANSION_SHORT = ['重生', '苍穹', '红莲', '暗影', '晓月', '金曦'];
 
-function start() {
+function start(root, signal) {
   const canvas = document.querySelector('#atlas-canvas');
   const mini = document.querySelector('#atlas-minimap');
   const tooltip = document.querySelector('#atlas-tooltip');
@@ -75,8 +75,20 @@ function start() {
   let panelOpen = true;
   let frame = 0;
   let cameraAnimation = 0;
+  let resizeObserver = null;
   let miniMapping = null;
   let ready = false;
+
+  signal.addEventListener('abort', () => {
+    if (frame) { cancelAnimationFrame(frame); frame = 0; }
+    if (cameraAnimation) { cancelAnimationFrame(cameraAnimation); cameraAnimation = 0; }
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    canvas.width = 0;
+    canvas.height = 0;
+    mini.width = 0;
+    mini.height = 0;
+  }, { once: true });
 
   const state = { series: true, crossLinks: true, labels: true };
 
@@ -405,15 +417,16 @@ function start() {
   }
 
   function scheduleRender() {
-    if (frame) return;
+    if (signal.aborted || frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      render();
+      if (!signal.aborted) render();
     });
   }
 
   function animateCamera(target, duration = 420) {
     cancelAnimationFrame(cameraAnimation);
+    if (signal.aborted) return;
     if (reducedMotion || duration <= 0) {
       camera = { ...camera, ...target };
       scheduleRender();
@@ -422,6 +435,7 @@ function start() {
     const from = { ...camera };
     const started = performance.now();
     const step = now => {
+      if (signal.aborted) { cameraAnimation = 0; return; }
       const progress = clamp((now - started) / duration, 0, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
       camera = {
@@ -1412,7 +1426,7 @@ function start() {
         setPanelOpen(true);
         search.focus();
       }
-    });
+    }, { signal });
 
     search.addEventListener('input', updateSearch);
     search.addEventListener('keydown', event => {
@@ -1435,7 +1449,7 @@ function start() {
     });
     document.addEventListener('pointerdown', event => {
       if (!root.contains(event.target)) results.hidden = true;
-    });
+    }, { signal });
 
     attachAtlasGestures(canvas, {
       onInteractionStart: () => {
@@ -1525,15 +1539,28 @@ function start() {
     mini.addEventListener('pointerup', () => { miniDrag = false; });
     mini.addEventListener('pointercancel', () => { miniDrag = false; });
 
-    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver = new ResizeObserver(() => {
+      if (!signal.aborted) resize();
+    });
     resizeObserver.observe(canvas);
   }
 
   async function load() {
     try {
-      const response = await fetch(graphUrl);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      atlas = unpack(await response.json());
+      let dataPromise = atlasDataCache.get(graphUrl);
+      if (!dataPromise) {
+        dataPromise = fetch(graphUrl).then(response => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        }).catch(err => {
+          atlasDataCache.delete(graphUrl);
+          throw err;
+        });
+        atlasDataCache.set(graphUrl, dataPromise);
+      }
+      const raw = await dataPromise;
+      if (signal.aborted || !root.isConnected) return;
+      atlas = unpack(raw);
       columns = atlas.columns;
       sections = atlas.sections;
       versions = atlas.versions;
@@ -1549,14 +1576,20 @@ function start() {
       document.querySelector('#atlas-series-count').textContent = (atlas.meta.chainCount ?? atlas.meta.seriesCount).toLocaleString('zh-CN');
       document.querySelector('#atlas-version-summary').textContent = `${versions.length} 个版本 · 自上而下`;
       root.dataset.ready = 'true';
-      requestAnimationFrame(resize);
+      requestAnimationFrame(() => { if (!signal.aborted) resize(); });
     } catch (error) {
+      if (signal.aborted) return;
       console.error(error);
       status.textContent = '任务星图加载失败。';
       const notice = document.querySelector('#atlas-error');
-      notice.hidden = false;
+      if (notice) notice.hidden = false;
     }
   }
 
   load();
 }
+
+onPageMount(signal => {
+  const root = document.querySelector('#quest-atlas');
+  if (root) start(root, signal);
+});

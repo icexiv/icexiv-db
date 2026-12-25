@@ -79,6 +79,7 @@ function runLeveLookupHarness(section = 'items') {
   const context = {
     URL,
     URLSearchParams,
+    AbortController,
     location: { href: 'https://example.test/leves/index.html' },
     document: {
       activeElement: null,
@@ -98,6 +99,7 @@ function runLeveLookupHarness(section = 'items') {
     .replace(/^export\s+/gm, '');
   const code = readFileSync(`${__dirname}/../src/client/lookup.js`, 'utf8')
     .replace("import {iconUrl} from './assets.js';", 'function iconUrl(id) { return `/icons/${id}.webp`; }')
+    .replace("import {onPageMount} from './page-lifecycle.js';", 'function onPageMount(fn) { fn(new AbortController().signal); }')
     .replace(/import\s+\{[^}]+\}\s+from\s+'\.\/quest-ui\.js';/, '');
   vm.runInContext(`${questUiCode}\n${code}`, context);
 

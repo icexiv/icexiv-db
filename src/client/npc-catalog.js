@@ -1,5 +1,10 @@
 // Instant client-side filtering, sorting & pagination for the NPC catalog (/npcs/).
+import { onPageMount } from './page-lifecycle.js';
+import { pushAppState, registerIntraPopState, replaceAppState } from './router-history.js';
 
+const npcDataCache = new Map();
+
+function mountNpcCatalog(signal) {
 const page = document.querySelector('#npc-catalog-page');
 const root = document.querySelector('#npc-catalog');
 
@@ -79,8 +84,8 @@ if (page && root && page.dataset.indexUrl) {
     const target = buildUrl();
     const current = location.pathname + location.search;
     if (target === current) return;
-    if (replace) history.replaceState(null, '', target);
-    else history.pushState(null, '', target);
+    if (replace) replaceAppState(null, target);
+    else pushAppState(null, target);
   }
 
   function pageWindow(current, total) {
@@ -90,10 +95,20 @@ if (page && root && page.dataset.indexUrl) {
     return [...pages].sort((a, b) => a - b);
   }
 
-  Promise.all([
-    fetch(indexUrl).then(r => r.json()),
-    fetch(filtersUrl).then(r => r.json()),
-  ]).then(([rows, filters]) => {
+  const cacheKey = `${indexUrl.href}|${filtersUrl.href}`;
+  let dataPromise = npcDataCache.get(cacheKey);
+  if (!dataPromise) {
+    dataPromise = Promise.all([
+      fetch(indexUrl).then(r => r.json()),
+      fetch(filtersUrl).then(r => r.json()),
+    ]).catch(err => {
+      npcDataCache.delete(cacheKey);
+      throw err;
+    });
+    npcDataCache.set(cacheKey, dataPromise);
+  }
+  dataPromise.then(([rows, filters]) => {
+    if (signal.aborted || !root.isConnected) return;
     const places = filters.places || {};
     const regions = filters.regions || {};
     const races = filters.races || {};
@@ -496,15 +511,18 @@ if (page && root && page.dataset.indexUrl) {
       buildBottomPager(totalPages);
     }
 
-    window.addEventListener('popstate', () => {
+    registerIntraPopState('npcs-catalog', () => {
       state = readStateFromUrl();
       if (state.query || state.region || state.race || state.located) filtersOpen = true;
       syncControlValues();
       render({ skipUrl: true });
-    });
+    }, { signal });
 
     render({ skipUrl: !initialLegacyLocated });
   }).catch(() => {
     // Keep SSR fallback table intact on network error.
   });
 }
+}
+
+onPageMount(mountNpcCatalog);

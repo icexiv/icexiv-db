@@ -41,34 +41,50 @@ const latestDate = entries[0]?.date.slice(5);
 )}
 
 <script>
-  const dialog = document.querySelector<HTMLDialogElement>('#changelog-dialog');
-  const trigger = document.querySelector<HTMLAnchorElement>('[data-changelog-trigger]');
-  const close = document.querySelector<HTMLButtonElement>('[data-changelog-close]');
-  const previews = [...document.querySelectorAll<HTMLElement>('[data-changelog-preview]')];
+  import { onPageMount } from '../client/page-lifecycle.js';
 
-  function updateTruncation() {
-    if (!dialog?.open) return;
-    for (const preview of previews) {
-      preview.classList.toggle('is-truncated', preview.scrollHeight > preview.clientHeight + 1);
-    }
-  }
+  onPageMount((signal: AbortSignal) => {
+    const dialog = document.querySelector<HTMLDialogElement>('#changelog-dialog');
+    const trigger = document.querySelector<HTMLAnchorElement>('[data-changelog-trigger]');
+    const close = document.querySelector<HTMLButtonElement>('[data-changelog-close]');
+    const previews = [...document.querySelectorAll<HTMLElement>('[data-changelog-preview]')];
+    let rafId = 0;
 
-  if (dialog && trigger) {
-    trigger.addEventListener('click', event => {
-      if (typeof dialog.showModal !== 'function') return;
-      event.preventDefault();
-      if (!dialog.open) dialog.showModal();
-      requestAnimationFrame(updateTruncation);
-    });
-    dialog.addEventListener('toggle', () => requestAnimationFrame(updateTruncation));
-    window.addEventListener('resize', updateTruncation);
-  }
-  close?.addEventListener('click', () => dialog?.close());
-  dialog?.addEventListener('click', event => {
-    if (event.target !== dialog) return;
-    const bounds = dialog.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
-      dialog.close();
+    function updateTruncation() {
+      rafId = 0;
+      if (signal.aborted || !dialog?.open) return;
+      for (const preview of previews) {
+        preview.classList.toggle('is-truncated', preview.scrollHeight > preview.clientHeight + 1);
+      }
     }
+
+    function scheduleUpdate() {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(updateTruncation);
+    }
+
+    if (dialog && trigger) {
+      trigger.addEventListener('click', event => {
+        if (typeof dialog.showModal !== 'function') return;
+        event.preventDefault();
+        if (!dialog.open) dialog.showModal();
+        scheduleUpdate();
+      }, { signal });
+      dialog.addEventListener('toggle', scheduleUpdate, { signal });
+      window.addEventListener('resize', updateTruncation, { signal });
+    }
+    close?.addEventListener('click', () => dialog?.close(), { signal });
+    dialog?.addEventListener('click', event => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        dialog.close();
+      }
+    }, { signal });
+
+    return () => {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (dialog?.open) dialog.close();
+    };
   });
 </script>

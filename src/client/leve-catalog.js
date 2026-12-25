@@ -1,6 +1,8 @@
 // Instant client-side filtering, job icon tabs, reward sorting, sticky grouping & pagination for /leves/.
 import { iconUrl } from './assets.js';
+import { onPageMount } from './page-lifecycle.js';
 import { createQuestRow } from './quest-ui.js';
+import { pushAppState, registerIntraPopState, replaceAppState } from './router-history.js';
 import {
   CATEGORY_LABELS,
   LEVE_GROUP_MODES,
@@ -16,6 +18,9 @@ import {
   writeLeveSearchParams,
 } from './leve-catalog-logic.js';
 
+const leveDataCache = new Map();
+
+function mountLeveCatalog(signal) {
 const page = document.querySelector('#leve-catalog-page');
 const root = document.querySelector('#leve-catalog');
 
@@ -52,8 +57,8 @@ if (page && root && page.dataset.indexUrl) {
     const target = buildUrl();
     const current = location.pathname + location.search;
     if (target === current) return;
-    if (replace) history.replaceState(null, '', target);
-    else history.pushState(null, '', target);
+    if (replace) replaceAppState(null, target);
+    else pushAppState(null, target);
   }
 
   function pageWindow(current, total) {
@@ -63,10 +68,20 @@ if (page && root && page.dataset.indexUrl) {
     return [...pages].sort((a, b) => a - b);
   }
 
-  Promise.all([
-    fetch(indexUrl).then(r => r.json()),
-    fetch(filtersUrl).then(r => r.json()),
-  ]).then(([rows, filters]) => {
+  const cacheKey = `${indexUrl.href}|${filtersUrl.href}`;
+  let dataPromise = leveDataCache.get(cacheKey);
+  if (!dataPromise) {
+    dataPromise = Promise.all([
+      fetch(indexUrl).then(r => r.json()),
+      fetch(filtersUrl).then(r => r.json()),
+    ]).catch(err => {
+      leveDataCache.delete(cacheKey);
+      throw err;
+    });
+    leveDataCache.set(cacheKey, dataPromise);
+  }
+  dataPromise.then(([rows, filters]) => {
+    if (signal.aborted || !root.isConnected) return;
     const assignTypes = filters.assignmentTypes || {};
     const expansions = filters.expansions || {};
     const places = filters.places || {};
@@ -679,7 +694,7 @@ if (page && root && page.dataset.indexUrl) {
       if (!skipUrl) syncUrl(!push);
     }
 
-    window.addEventListener('popstate', () => {
+    registerIntraPopState('leves-catalog', () => {
       state = readLeveState(location.search);
       if (state.query || state.exp !== '' || state.place || state.large || state.repeat) {
         filtersOpen = true;
@@ -688,10 +703,13 @@ if (page && root && page.dataset.indexUrl) {
       rebuildPlaceOptions();
       syncControlValues();
       render({ skipUrl: true });
-    });
+    }, { signal });
 
     render({ skipUrl: true });
   }).catch(() => {
     // Keep static SSR fallback visible on network error.
   });
 }
+}
+
+onPageMount(mountLeveCatalog);

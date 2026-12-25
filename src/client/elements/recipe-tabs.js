@@ -1,7 +1,11 @@
 export default class GameRecipeTabs extends HTMLElement {
+  #ac = null;
+
   connectedCallback() {
     if (this._init) return;
     this._init = true;
+    this.#ac = new AbortController();
+    const { signal } = this.#ac;
 
     const tabs = [...this.querySelectorAll('.recipe-craft-tab')];
     const panels = [...this.querySelectorAll('section.recipe-entry[data-craft]')];
@@ -30,7 +34,7 @@ export default class GameRecipeTabs extends HTMLElement {
 
     const enabledTabs = tabs.filter(t => !t.disabled);
     for (const tab of enabledTabs) {
-      tab.addEventListener('click', () => activate(tab.dataset.craft));
+      tab.addEventListener('click', () => activate(tab.dataset.craft), { signal });
       tab.addEventListener('keydown', ev => {
         if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
         ev.preventDefault();
@@ -38,10 +42,16 @@ export default class GameRecipeTabs extends HTMLElement {
         const next = enabledTabs[(cur + (ev.key === 'ArrowRight' ? 1 : -1) + enabledTabs.length) % enabledTabs.length];
         activate(next.dataset.craft);
         next.focus();
-      });
+      }, { signal });
     }
 
-    window.addEventListener('hashchange', syncFromHash);
+    window.addEventListener('hashchange', syncFromHash, { signal });
     syncFromHash();
+  }
+
+  disconnectedCallback() {
+    this.#ac?.abort();
+    this.#ac = null;
+    this._init = false;
   }
 }

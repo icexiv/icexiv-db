@@ -1,7 +1,12 @@
 // Instant client-side filtering, version grouping & sorting for the Emote catalog (/emotes/).
 import { iconUrl } from './assets.js';
+import { onPageMount } from './page-lifecycle.js';
 import { createQuestIcon, questDetailHref } from './quest-ui.js';
+import { pushAppState, registerIntraPopState, replaceAppState } from './router-history.js';
 
+const emoteDataCache = new Map();
+
+function mountEmoteCatalog(signal) {
 const page = document.querySelector('#emote-catalog-page');
 const root = document.querySelector('#emote-catalog');
 
@@ -151,10 +156,20 @@ if (page && root && page.dataset.indexUrl) {
     return a;
   }
 
-  Promise.all([
-    fetch(indexUrl).then(r => r.json()),
-    fetch(filtersUrl).then(r => r.json()),
-  ]).then(([rows, filters]) => {
+  const cacheKey = `${indexUrl.href}|${filtersUrl.href}`;
+  let dataPromise = emoteDataCache.get(cacheKey);
+  if (!dataPromise) {
+    dataPromise = Promise.all([
+      fetch(indexUrl).then(r => r.json()),
+      fetch(filtersUrl).then(r => r.json()),
+    ]).catch(err => {
+      emoteDataCache.delete(cacheKey);
+      throw err;
+    });
+    emoteDataCache.set(cacheKey, dataPromise);
+  }
+  dataPromise.then(([rows, filters]) => {
+    if (signal.aborted || !root.isConnected) return;
     const categories = filters.categories || { '1': '通常', '2': '特别', '3': '表情' };
     const counts = filters.counts || {};
     const catCounts = counts.categories || {};
@@ -197,8 +212,8 @@ if (page && root && page.dataset.indexUrl) {
       const target = buildUrl();
       const current = location.pathname + location.search;
       if (target === current) return;
-      if (replace) history.replaceState(null, '', target);
-      else history.pushState(null, '', target);
+      if (replace) replaceAppState(null, target);
+      else pushAppState(null, target);
     }
 
     const tabsBar = el('div', null, 'catalog-tabs-bar');
@@ -648,15 +663,18 @@ if (page && root && page.dataset.indexUrl) {
       grid.replaceChildren(frag);
     }
 
-    window.addEventListener('popstate', () => {
+    registerIntraPopState('emotes-catalog', () => {
       state = readStateFromUrl(validPatches);
       if (state.query || state.src || state.feat || state.patch) filtersOpen = true;
       syncControlValues();
       render({ skipUrl: true });
-    });
+    }, { signal });
 
     render({ skipUrl: true });
   }).catch(() => {
     // Keep SSR fallback list intact on network error.
   });
 }
+}
+
+onPageMount(mountEmoteCatalog);
