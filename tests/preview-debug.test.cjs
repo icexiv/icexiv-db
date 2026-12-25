@@ -562,3 +562,126 @@ test('extractFatalWebGpuErrors flags ShaderModule and RenderPipeline uncapturedE
   assert.equal(pipelineDiag.errors.length, 1);
   assert.match(pipelineDiag.headline, /渲染管线/);
 });
+
+test('detectSoftwareRendering and probeWebGpuAdapter identify fallback/CPU adapters and stay silent on hardware GPUs', async () => {
+  const {detectSoftwareRendering, probeWebGpuAdapter, resetBrowserEnvironmentCache} = await import(
+    '../src/client/preview-debug.js'
+  );
+
+  // Hardware GPU -> completely silent
+  const hw = detectSoftwareRendering(
+    {
+      webgpu: {
+        available: true,
+        adapterFound: true,
+        isFallbackAdapter: false,
+        info: {vendor: 'nvidia', architecture: 'ampere', device: 'rtx-4070', description: 'NVIDIA GeForce RTX 4070'},
+      },
+    },
+    {
+      gpu: {
+        adapter: {name: 'NVIDIA GeForce RTX 4070', deviceType: 'DiscreteGpu', backend: 'Vulkan'},
+        effectiveTier: 'high',
+        msaaSamples: 4,
+      },
+    },
+  );
+  assert.equal(hw.isSoftware, false);
+  assert.equal(hw.adapterLabel, '');
+  assert.equal(hw.autoLowActive, false);
+  assert.equal(hw.message, '');
+
+  // WebGPU isFallbackAdapter + SwiftShader + auto downgraded low
+  const swiftAuto = detectSoftwareRendering(
+    {
+      webgpu: {
+        available: true,
+        adapterFound: true,
+        isFallbackAdapter: true,
+        info: {vendor: 'google', architecture: 'swiftshader', device: '', description: ''},
+      },
+    },
+    null,
+    {qualityTier: 'low', autoDowngraded: true},
+  );
+  assert.equal(swiftAuto.isSoftware, true);
+  assert.equal(swiftAuto.adapterLabel, 'SwiftShader');
+  assert.equal(swiftAuto.reason, 'isFallbackAdapter');
+  assert.equal(swiftAuto.autoLowActive, true);
+  assert.match(swiftAuto.message, /CPU 软渲染（SwiftShader）/);
+  assert.match(swiftAuto.message, /已自动切至低画质/);
+  assert.match(swiftAuto.message, /硬件 WebGPU/);
+
+  // User manually switched quality to high -> drop auto-low phrase
+  const swiftHigh = detectSoftwareRendering(
+    {
+      webgpu: {
+        isFallbackAdapter: true,
+        info: {vendor: 'google', architecture: 'swiftshader'},
+      },
+    },
+    {gpu: {effectiveTier: 'high'}},
+    {qualityTier: 'high', autoDowngraded: false},
+  );
+  assert.equal(swiftHigh.isSoftware, true);
+  assert.equal(swiftHigh.autoLowActive, false);
+  assert.doesNotMatch(swiftHigh.message, /已自动切至低画质/);
+
+  // Fallback adapter with hidden adapter info -> no empty parentheses
+  const genericFallback = detectSoftwareRendering({webgpu: {isFallbackAdapter: true, info: null}});
+  assert.equal(genericFallback.isSoftware, true);
+  assert.equal(genericFallback.adapterLabel, '');
+  assert.doesNotMatch(genericFallback.message, /（）/);
+
+  // Renderer diagnostics reporting softwareFallback / llvmpipe / WARP / Cpu deviceType
+  const llvmpipeDiag = detectSoftwareRendering(
+    {webgpu: {isFallbackAdapter: false, info: null}},
+    {
+      gpu: {
+        softwareFallback: true,
+        effectiveTier: 'low',
+        adapter: {name: 'llvmpipe (LLVM 19.1.0, 256 bits)', deviceType: 'Cpu', backend: 'Vulkan'},
+      },
+    },
+    {qualityTier: 'auto', autoDowngraded: false},
+  );
+  assert.equal(llvmpipeDiag.isSoftware, true);
+  assert.equal(llvmpipeDiag.adapterLabel, 'llvmpipe');
+  assert.equal(llvmpipeDiag.autoLowActive, true);
+  assert.match(llvmpipeDiag.message, /llvmpipe/);
+  assert.match(llvmpipeDiag.message, /已自动切至低画质/);
+
+  const warpDiag = detectSoftwareRendering(null, {
+    gpu: {adapter: {name: 'Microsoft Basic Render Driver', deviceType: 'Cpu', backend: 'Dx12'}},
+  });
+  assert.equal(warpDiag.isSoftware, true);
+  assert.equal(warpDiag.adapterLabel, 'WARP');
+  assert.match(warpDiag.message, /WARP/);
+
+  // probeWebGpuAdapter against mocked navigator.gpu
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    resetBrowserEnvironmentCache();
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        gpu: {
+          getPreferredCanvasFormat: () => 'bgra8unorm',
+          requestAdapter: async () => ({
+            isFallbackAdapter: true,
+            info: {vendor: 'google', architecture: 'swiftshader', device: '', description: 'SwiftShader Device'},
+            features: new Set(['texture-compression-bc']),
+          }),
+        },
+      },
+    });
+    const probed = await probeWebGpuAdapter({fresh: true});
+    assert.equal(probed.available, true);
+    assert.equal(probed.adapterFound, true);
+    assert.equal(probed.isFallbackAdapter, true);
+    assert.equal(probed.info.architecture, 'swiftshader');
+  } finally {
+    resetBrowserEnvironmentCache();
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+  }
+});

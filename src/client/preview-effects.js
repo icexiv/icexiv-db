@@ -48,24 +48,45 @@ export function effectSelect(label, choices, initial, apply, onError) {
     }
   };
   row.append(select);
-  return {row, select};
+  return {
+    row,
+    select,
+    setValue(value) {
+      current = value;
+      select.value = value;
+    },
+  };
 }
 
-export function createImageControls({viewport, source, signal, renderSettings, makeRangeControl, onError}) {
+export function createImageControls({
+  viewport,
+  source,
+  signal,
+  renderSettings,
+  makeRangeControl,
+  onError,
+  initialQualityTier = 'auto',
+  onQualityChange,
+}) {
   const section = document.createElement('section');
   section.className = 'sec';
   const frame = patch => updateFrame(viewport, patch);
   const choice = (label, values, initial, apply) => effectSelect(label, values, initial, apply, onError);
   const {capabilities, values} = renderSettings;
   let antialiasing;
-  const quality = choice('画质', {auto: '自动', high: '高', medium: '中', low: '低'}, 'auto', qualityTier => {
-    frame({qualityTier});
+  let userChangedQuality = false;
+  const syncAntialiasingForQuality = qualityTier => {
     // Medium and Low force one sample. Keep the preferred MSAA setting for Auto/High.
-    if (antialiasing) {
-      const singleSample = qualityTier === 'medium' || qualityTier === 'low';
-      for (const option of antialiasing.options) option.disabled = singleSample && Number(option.value) > 1;
-      if (!viewport.taaEnabled) antialiasing.value = String(singleSample ? 1 : viewport.msaaSamples ?? values.msaa);
-    }
+    if (!antialiasing) return;
+    const singleSample = qualityTier === 'medium' || qualityTier === 'low';
+    for (const option of antialiasing.options) option.disabled = singleSample && Number(option.value) > 1;
+    if (!viewport.taaEnabled) antialiasing.value = String(singleSample ? 1 : viewport.msaaSamples ?? values.msaa);
+  };
+  const quality = choice('画质', {auto: '自动', high: '高', medium: '中', low: '低'}, initialQualityTier, qualityTier => {
+    userChangedQuality = true;
+    frame({qualityTier});
+    syncAntialiasingForQuality(qualityTier);
+    onQualityChange?.(qualityTier, {userInitiated: true});
   });
   const gamma = makeRangeControl({
     label: 'Gamma', min: 0, max: 100, step: 1, defaultValue: 50, format: String,
@@ -99,10 +120,25 @@ export function createImageControls({viewport, source, signal, renderSettings, m
       await viewport.setRenderSetting('taaEnabled', mode === 'taa');
     });
     antialiasing = aa.select;
+    syncAntialiasingForQuality(initialQualityTier);
     section.append(aa.row);
     replaced.add('msaa');
     replaced.add('taaEnabled');
   }
+  const setQualityTier = (qualityTier, {userInitiated = false} = {}) => {
+    if (userInitiated) userChangedQuality = true;
+    quality.setValue(qualityTier);
+    frame({qualityTier});
+    syncAntialiasingForQuality(qualityTier);
+    onQualityChange?.(qualityTier, {userInitiated});
+  };
   const remaining = capabilities.settings.filter(s => !replaced.has(s.id));
-  return {section, probe: probe.select, remaining};
+  return {
+    section,
+    probe: probe.select,
+    quality: quality.select,
+    hasUserChangedQuality: () => userChangedQuality,
+    setQualityTier,
+    remaining,
+  };
 }

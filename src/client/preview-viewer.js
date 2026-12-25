@@ -52,9 +52,11 @@ import {
   collectBrowserEnvironment,
   createPreviewDebugTracker,
   describeModelSpec,
+  detectSoftwareRendering,
   extractFatalWebGpuErrors,
   formatBytes,
   prepareReportImage,
+  probeWebGpuAdapter,
   submitIssueReport,
 } from './preview-debug.js';
 
@@ -306,6 +308,92 @@ button:focus-visible, select:focus-visible {
 .shot-menu small {
   color: var(--dim, #686868);
   font-size: 10.5px;
+}
+
+/* Software rendering (CPU fallback adapter) restrained hint bar */
+.soft-render-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-width: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid #e7d7b9;
+  border-bottom-color: color-mix(in srgb, light-dark(#9a6318, #e5b869) 24%, var(--line, #e5e5e5));
+  background: #fbf7ef;
+  background: color-mix(in srgb, light-dark(#b45309, #f59e0b) 7%, var(--rail, #fafafa));
+  color: #7c4a12;
+  color: light-dark(#7c4a12, #f1cf91);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.soft-render-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.soft-render-icon {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: .88;
+}
+.soft-render-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.soft-render-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.soft-render-env {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid #dec9a2;
+  border-color: color-mix(in srgb, light-dark(#9a6318, #e5b869) 30%, var(--line, #e5e5e5));
+  background: var(--paper, #ffffff);
+  background: color-mix(in srgb, light-dark(#b45309, #f59e0b) 5%, var(--paper, #ffffff));
+  color: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms, border-color 120ms;
+}
+.soft-render-env:hover {
+  background: color-mix(in srgb, light-dark(#b45309, #f59e0b) 14%, var(--paper, #ffffff));
+  border-color: color-mix(in srgb, light-dark(#9a6318, #e5b869) 48%, var(--line, #e5e5e5));
+}
+.soft-render-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  opacity: .72;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms, opacity 120ms;
+}
+.soft-render-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, light-dark(#9a6318, #e5b869) 14%, transparent);
 }
 
 /* Main workspace */
@@ -2039,6 +2127,15 @@ button:disabled, select:disabled, input:disabled {
   .shot-split .shot-caret {
     width: 20px;
   }
+  .soft-render-hint {
+    align-items: flex-start;
+    padding: 6px 8px;
+    gap: 6px 8px;
+    font-size: 11.5px;
+  }
+  .soft-render-icon {
+    margin-top: 2px;
+  }
   .mobile-slot-strip {
     display: flex;
     align-items: center;
@@ -2298,6 +2395,16 @@ class IcexivPreviewShell extends HTMLElement {
             <button type="button" class="hbtn close-btn" aria-label="关闭预览">关闭 <span aria-hidden="true">×</span></button>
           </div>
         </header>
+        <div class="soft-render-hint" role="status" aria-live="polite" hidden>
+          <div class="soft-render-main">
+            <svg class="soft-render-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><path d="M10 6.8v4.1M10 13.6h.01"/></svg>
+            <span class="soft-render-text"></span>
+          </div>
+          <div class="soft-render-actions">
+            <button type="button" class="soft-render-env">查看环境</button>
+            <button type="button" class="soft-render-close" aria-label="关闭软渲染提示">×</button>
+          </div>
+        </div>
         <div class="body" data-inspector="closed">
           <div class="stage">
             <div class="load-pill" role="status" aria-live="polite" hidden>
@@ -2451,6 +2558,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     const gpuErrorCopyBtn = sr.querySelector('.gpu-error-copy');
     const gpuErrorDebugBtn = sr.querySelector('.gpu-error-debug');
     const gpuErrorCloseBtn = sr.querySelector('.gpu-error-close');
+    const softRenderHint = sr.querySelector('.soft-render-hint');
+    const softRenderText = sr.querySelector('.soft-render-text');
+    const softRenderEnvBtn = sr.querySelector('.soft-render-env');
+    const softRenderCloseBtn = sr.querySelector('.soft-render-close');
     const presetBtns = [...sr.querySelectorAll('.cam-hud [data-preset]')];
     const camDivider = sr.querySelector('.cam-divider');
     const camReset = sr.querySelector('.cam-reset');
@@ -2498,6 +2609,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     let fileSearchQuery = '';
     let dismissedGpuErrorSig = '';
     let lastGpuErrorSig = '';
+    let softRenderDismissed = false;
+    let webgpuEnvInfo = null;
+    let lastRendererDiag = null;
+    let currentQualityTier = 'auto';
+    let userChangedQuality = false;
+    let autoLowApplied = false;
+    let applySoftFallbackQuality = null;
     const gpuHealthTimers = new Set();
 
     const debugCtx = {
@@ -2797,9 +2915,10 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       } else if (!gpu.adapterFound) {
         gpuRows.push({label: 'WebGPU 状态', value: gpu.error || '未能获取 WebGPU 适配器'});
       } else {
+        const swGpu = detectSoftwareRendering({webgpu: gpu}, lastRendererDiag);
         gpuRows.push({
           label: 'WebGPU 状态',
-          value: `${gpu.isFallbackAdapter ? '软件回退适配器 (Fallback)' : '硬件加速适配器'} · 画布格式 ${gpu.preferredCanvasFormat ?? '未知'}`,
+          value: `${swGpu.isSoftware ? '软件回退适配器 (Fallback)' : '硬件加速适配器'} · 画布格式 ${gpu.preferredCanvasFormat ?? '未知'}`,
           mono: true,
         });
         if (gpu.info) {
@@ -2887,7 +3006,11 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
     async function renderDebugLogsPane() {
       const renderer = await (debugCtx.vp?.getDiagnostics?.().catch(() => null) ?? Promise.resolve(null));
       if (signal.aborted) return;
-      if (renderer) syncGpuErrorBanner(extractFatalWebGpuErrors(renderer));
+      if (renderer) {
+        lastRendererDiag = renderer;
+        syncGpuErrorBanner(extractFatalWebGpuErrors(renderer));
+        syncSoftRenderState(renderer);
+      }
 
       const gpu = renderer?.gpu;
       const adapterRows = [];
@@ -2910,6 +3033,16 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           value: `${gpu.surfaceFormat ?? '—'} (${(gpu.canvasSize ?? [0, 0]).join('×')}) · BC 压缩 ${gpu.bcCompression ? '已启用' : '未启用'}`,
           mono: true,
         });
+        if (gpu.effectiveTier || gpu.msaaSamples) {
+          adapterRows.push({
+            label: '当前渲染档位',
+            value: [
+              gpu.effectiveTier && `tier=${gpu.effectiveTier}`,
+              gpu.effectiveSamples != null ? `samples=${gpu.effectiveSamples}x` : (gpu.msaaSamples ? `msaa=${gpu.msaaSamples}x` : ''),
+            ].filter(Boolean).join(' · '),
+            mono: true,
+          });
+        }
       }
       if (renderer?.deviceLoss) {
         adapterRows.push({label: '设备丢失', value: renderer.deviceLoss});
@@ -3465,12 +3598,44 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       gpuErrorBanner.hidden = false;
     }
 
+    function syncSoftRenderHint() {
+      if (signal.aborted || !softRenderHint) return;
+      const info = detectSoftwareRendering(webgpuEnvInfo, lastRendererDiag, {
+        qualityTier: currentQualityTier,
+        autoDowngraded: autoLowApplied && !userChangedQuality,
+      });
+      if (!info.isSoftware || softRenderDismissed) {
+        softRenderHint.hidden = true;
+        delete softRenderHint.dataset.adapter;
+        delete softRenderHint.dataset.autoLow;
+        return;
+      }
+      softRenderText.textContent = info.message;
+      if (info.adapterLabel) softRenderHint.dataset.adapter = info.adapterLabel.toLowerCase();
+      else delete softRenderHint.dataset.adapter;
+      softRenderHint.dataset.autoLow = String(info.autoLowActive);
+      softRenderHint.hidden = false;
+    }
+
+    function syncSoftRenderState(diag = null) {
+      if (diag) lastRendererDiag = diag;
+      const info = detectSoftwareRendering(webgpuEnvInfo, lastRendererDiag, {
+        qualityTier: currentQualityTier,
+        autoDowngraded: autoLowApplied && !userChangedQuality,
+      });
+      if (info.isSoftware && !userChangedQuality && applySoftFallbackQuality) {
+        applySoftFallbackQuality(lastRendererDiag);
+      }
+      syncSoftRenderHint();
+    }
+
     async function checkWebGpuHealth() {
       if (signal.aborted || !debugCtx.vp?.getDiagnostics) return;
       const diag = await debugCtx.vp.getDiagnostics({timeoutMs: 1200}).catch(() => null);
       if (signal.aborted || !diag) return;
       const info = extractFatalWebGpuErrors(diag);
       syncGpuErrorBanner(info);
+      syncSoftRenderState(diag);
       if (info.fatal && debugOpen && activeDebugTab === 'logs') {
         renderDebugLogsPane();
       }
@@ -3506,6 +3671,20 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       gpuErrorCloseBtn.onclick = () => {
         dismissedGpuErrorSig = lastGpuErrorSig;
         gpuErrorBanner.hidden = true;
+      };
+    }
+    if (softRenderEnvBtn) {
+      softRenderEnvBtn.onclick = () => {
+        debugOpen = true;
+        activeDebugTab = 'env';
+        syncDebugUi();
+        debugPanelEl?.scrollIntoView?.({behavior: 'smooth', block: 'nearest'});
+      };
+    }
+    if (softRenderCloseBtn) {
+      softRenderCloseBtn.onclick = () => {
+        softRenderDismissed = true;
+        softRenderHint.hidden = true;
       };
     }
 
@@ -3569,20 +3748,62 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       // Fetch item metadata & shared actor/stain tables in parallel
       const wearableCapable = isWearableKind(spec.kind);
       const tMeta0 = performance.now();
-      const [actors, mountMeta, actionMeta, stains, renderSettings] = await Promise.all([
+      const [actors, mountMeta, actionMeta, stains, renderSettings, probedWebgpu] = await Promise.all([
         usesActor(spec.kind) ? source.readJson('_actors.json', {signal}).catch(() => ({})) : Promise.resolve({}),
         spec.kind === 'mount' ? source.readJson(`_mounts/${spec.itemId}.json`, {signal}).catch(() => null) : Promise.resolve(null),
         spec.kind === 'emote' ? loadEmoteProgram(source, spec, {signal}) : Promise.resolve(null),
         ((spec.dyeCount > 0 && ['equipment', 'weapon'].includes(spec.kind)) || wearableCapable) ? loadStains() : Promise.resolve({}),
         discoverRenderSettings(vp),
+        probeWebGpuAdapter().catch(() => null),
       ]);
       debugCtx.timings.metaLoadMs = performance.now() - tMeta0;
       debugCtx.actors = actors;
       debugCtx.mountMeta = mountMeta;
       debugCtx.actionMeta = actionMeta;
       debugCtx.stains = stains;
+      webgpuEnvInfo = probedWebgpu;
       console.log(`[icexiv-preview] meta (${spec.kind} #${spec.emote ?? spec.itemId ?? ''}): ${debugCtx.timings.metaLoadMs.toFixed(1)}ms`);
       signal.throwIfAborted();
+
+      let hasRenderedOnce = false;
+      let imageControls = null;
+      applySoftFallbackQuality = (diag = null) => {
+        if (userChangedQuality) return;
+        const effectiveTier = diag?.gpu?.effectiveTier ?? null;
+        const currentMsaa = diag?.gpu?.msaaSamples ?? vp.msaaSamples ?? renderSettings.values?.msaa ?? null;
+        const supportsMsaa1 = Boolean(
+          renderSettings.capabilities?.settings?.some(
+            s => s.id === 'msaa' && Array.isArray(s.values) && s.values.some(v => v.value === 1),
+          ) || typeof vp.setMsaaSamples === 'function',
+        );
+        // When renderer `auto` already settled on `low` and single-sample MSAA, stay coordinated with `auto`.
+        if (effectiveTier === 'low' && (currentMsaa == null || currentMsaa <= 1)) {
+          autoLowApplied = true;
+          return;
+        }
+        if (!autoLowApplied || currentQualityTier !== 'low') {
+          autoLowApplied = true;
+          currentQualityTier = 'low';
+          if (imageControls) {
+            imageControls.setQualityTier('low', {userInitiated: false});
+          } else {
+            updateFrame(vp, {qualityTier: 'low'});
+          }
+        }
+        if (supportsMsaa1 && currentMsaa !== 1) {
+          if (hasRenderedOnce && typeof vp.setRenderSetting === 'function') {
+            vp.setRenderSetting('msaa', 1).catch(() => {});
+          } else if ('msaaSamples' in vp) {
+            try {
+              vp.msaaSamples = 1;
+              if (renderSettings.values && 'msaa' in renderSettings.values) renderSettings.values.msaa = 1;
+            } catch {}
+          } else if (typeof vp.setRenderSetting === 'function') {
+            vp.setRenderSetting('msaa', 1).catch(() => {});
+          }
+        }
+      };
+      syncSoftRenderState(null);
 
       const caps = describeCapabilities(spec, {actors, mountMeta, stains});
       const canWardrobe = wearableCapable && caps.availRaces.length > 0;
@@ -3661,7 +3882,6 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       let poseReq;
       let commitDebounceTimer = null;
       let pendingCommitApplyPreset = false;
-      let hasRenderedOnce = false;
       let currentPreset = 'full';
       let fullCamera;
       let lastSceneControls = null;
@@ -4539,8 +4759,23 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         if (!signal.aborted) showNotice(error?.message ?? String(error));
       };
       const image = createImageControls({
-        viewport: vp, source: baseSource, signal, renderSettings, makeRangeControl, onError: onEffectError,
+        viewport: vp,
+        source: baseSource,
+        signal,
+        renderSettings,
+        makeRangeControl,
+        onError: onEffectError,
+        initialQualityTier: currentQualityTier,
+        onQualityChange: (tier, {userInitiated}) => {
+          currentQualityTier = tier;
+          if (userInitiated) {
+            userChangedQuality = true;
+            autoLowApplied = false;
+          }
+          syncSoftRenderHint();
+        },
       });
+      imageControls = image;
       const renderSettingsPanel = createRenderSettingsPanel({
         viewport: vp,
         capabilities: {...renderSettings.capabilities, settings: image.remaining},

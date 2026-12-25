@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setProbe, updateFrame, visorTarget} from '../src/client/preview-effects.js';
+import {createImageControls, setProbe, updateFrame, visorTarget} from '../src/client/preview-effects.js';
 
 test('preview frame changes preserve unrelated quality, output and wetness options', () => {
   const viewport = {frameOptions: {qualityTier: 'auto'}};
@@ -37,4 +37,73 @@ test('visor requires an enabled GMP entry in a populated block, including high b
   assert.equal(await visorTarget(head(161), source), null);
   assert.equal(await visorTarget(head(6401), {read: async () => { throw Error('missing'); }}), null);
   assert.equal(await visorTarget({entities: []}, {}), null);
+});
+
+test('createImageControls supports initial low quality tier and tracks user vs automatic quality switches', async () => {
+  class StubNode {
+    constructor(tag = 'div') {
+      this.tagName = tag.toUpperCase();
+      this.children = [];
+      this.options = [];
+      this.attributes = new Map();
+      this.className = '';
+      this.textContent = '';
+      this.value = '';
+      this.hidden = false;
+      this.disabled = false;
+    }
+    setAttribute(k, v) { this.attributes.set(k, String(v)); }
+    append(...nodes) { this.children.push(...nodes); }
+    add(opt) { this.options.push(opt); }
+  }
+  const prevDoc = globalThis.document;
+  const prevOption = globalThis.Option;
+  globalThis.document = {createElement: tag => new StubNode(tag)};
+  globalThis.Option = class {
+    constructor(text, value) {
+      this.textContent = text;
+      this.value = String(value);
+      this.disabled = false;
+    }
+  };
+  try {
+    const viewport = {frameOptions: {qualityTier: 'low'}, msaaSamples: 1, taaEnabled: false};
+    const qualityEvents = [];
+    const controls = createImageControls({
+      viewport,
+      source: {},
+      signal: new AbortController().signal,
+      renderSettings: {
+        capabilities: {
+          settings: [
+            {id: 'msaa', type: 'enum', values: [{value: 1, label: '关闭'}, {value: 4, label: '4x MSAA'}]},
+            {id: 'taaEnabled', type: 'boolean'},
+          ],
+        },
+        values: {msaa: 4, taaEnabled: false},
+      },
+      makeRangeControl: () => ({row: new StubNode('div'), range: {value: '50'}}),
+      onError: () => {},
+      initialQualityTier: 'low',
+      onQualityChange: (tier, meta) => qualityEvents.push({tier, ...meta}),
+    });
+
+    assert.equal(controls.quality.value, 'low');
+    assert.equal(controls.hasUserChangedQuality(), false);
+
+    // Programmatic auto switch does not mark userChangedQuality
+    controls.setQualityTier('low', {userInitiated: false});
+    assert.equal(controls.hasUserChangedQuality(), false);
+    assert.equal(viewport.frameOptions.qualityTier, 'low');
+
+    // User manual switch to high marks userChangedQuality
+    controls.quality.value = 'high';
+    await controls.quality.onchange();
+    assert.equal(controls.hasUserChangedQuality(), true);
+    assert.equal(viewport.frameOptions.qualityTier, 'high');
+    assert.deepEqual(qualityEvents.at(-1), {tier: 'high', userInitiated: true});
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.Option = prevOption;
+  }
 });

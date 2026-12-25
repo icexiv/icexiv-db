@@ -602,47 +602,19 @@ export function summarizeUserAgent(ua = '', uaData = null) {
 }
 
 let cachedStaticEnvPromise = null;
+let cachedStaticEnvGpu = undefined;
+let cachedWebGpuPromise = null;
+let cachedWebGpuRef = undefined;
 
-function probeWebglRenderer() {
-  if (typeof document === 'undefined') return null;
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) return null;
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
-    const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return {vendor: vendor || '', renderer: renderer || ''};
-  } catch {
-    return null;
-  }
+export function resetBrowserEnvironmentCache() {
+  cachedStaticEnvPromise = null;
+  cachedStaticEnvGpu = undefined;
+  cachedWebGpuPromise = null;
+  cachedWebGpuRef = undefined;
 }
 
-async function queryStaticEnvironment() {
+async function queryWebGpuAdapter() {
   const nav = globalThis.navigator ?? {};
-  const ua = nav.userAgent ?? '';
-  let uaData = null;
-  if (nav.userAgentData) {
-    try {
-      const high = await nav.userAgentData.getHighEntropyValues?.(['architecture', 'bitness', 'platformVersion', 'model']);
-      uaData = {
-        brands: nav.userAgentData.brands ?? [],
-        mobile: Boolean(nav.userAgentData.mobile),
-        platform: nav.userAgentData.platform ?? '',
-        ...high,
-      };
-    } catch {
-      uaData = {
-        brands: nav.userAgentData.brands ?? [],
-        mobile: Boolean(nav.userAgentData.mobile),
-        platform: nav.userAgentData.platform ?? '',
-      };
-    }
-  }
-
   const webgpu = {
     available: Boolean(nav.gpu),
     preferredCanvasFormat: null,
@@ -690,6 +662,60 @@ async function queryStaticEnvironment() {
     }
   }
 
+  return webgpu;
+}
+
+export async function probeWebGpuAdapter({fresh = false} = {}) {
+  const gpuRef = globalThis.navigator?.gpu;
+  if (fresh || !cachedWebGpuPromise || cachedWebGpuRef !== gpuRef) {
+    cachedWebGpuRef = gpuRef;
+    cachedWebGpuPromise = queryWebGpuAdapter();
+  }
+  return cachedWebGpuPromise;
+}
+
+function probeWebglRenderer() {
+  if (typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return null;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+    const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return {vendor: vendor || '', renderer: renderer || ''};
+  } catch {
+    return null;
+  }
+}
+
+async function queryStaticEnvironment() {
+  const nav = globalThis.navigator ?? {};
+  const ua = nav.userAgent ?? '';
+  let uaData = null;
+  if (nav.userAgentData) {
+    try {
+      const high = await nav.userAgentData.getHighEntropyValues?.(['architecture', 'bitness', 'platformVersion', 'model']);
+      uaData = {
+        brands: nav.userAgentData.brands ?? [],
+        mobile: Boolean(nav.userAgentData.mobile),
+        platform: nav.userAgentData.platform ?? '',
+        ...high,
+      };
+    } catch {
+      uaData = {
+        brands: nav.userAgentData.brands ?? [],
+        mobile: Boolean(nav.userAgentData.mobile),
+        platform: nav.userAgentData.platform ?? '',
+      };
+    }
+  }
+
+  const webgpu = await probeWebGpuAdapter();
+
   const webglHint = probeWebglRenderer();
 
   return {
@@ -734,7 +760,9 @@ export function measureViewportCanvas(vp) {
 }
 
 export async function collectBrowserEnvironment({sdkRev = '', vp = null, vfsStats = null} = {}) {
-  if (!cachedStaticEnvPromise) {
+  const gpuRef = globalThis.navigator?.gpu;
+  if (!cachedStaticEnvPromise || cachedStaticEnvGpu !== gpuRef) {
+    cachedStaticEnvGpu = gpuRef;
     cachedStaticEnvPromise = queryStaticEnvironment();
   }
   const base = await cachedStaticEnvPromise;
@@ -959,5 +987,86 @@ export function extractFatalWebGpuErrors(diagnostics) {
     headline,
     detail,
     signature,
+  };
+}
+
+const SOFTWARE_ADAPTER_PATTERNS = [
+  {re: /swiftshader/i, label: 'SwiftShader'},
+  {re: /llvmpipe/i, label: 'llvmpipe'},
+  {re: /lavapipe/i, label: 'Lavapipe'},
+  {re: /softpipe/i, label: 'softpipe'},
+  {re: /microsoft\s+basic\s+render|\bwarp\b/i, label: 'WARP'},
+];
+
+function matchSoftwareAdapterLabel(fields) {
+  const text = fields
+    .filter(v => typeof v === 'string' && v.trim())
+    .join(' ');
+  if (!text) return '';
+  for (const {re, label} of SOFTWARE_ADAPTER_PATTERNS) {
+    if (re.test(text)) return label;
+  }
+  return '';
+}
+
+export function detectSoftwareRendering(envOrWebgpu, renderer = null, {qualityTier = 'auto', autoDowngraded = false} = {}) {
+  const webgpu = envOrWebgpu && typeof envOrWebgpu === 'object' && 'webgpu' in envOrWebgpu
+    ? envOrWebgpu.webgpu
+    : envOrWebgpu;
+  const gpu = renderer?.gpu ?? null;
+  const wgpuAdapter = gpu?.adapter ?? null;
+
+  const adapterLabel = matchSoftwareAdapterLabel([
+    webgpu?.info?.vendor,
+    webgpu?.info?.architecture,
+    webgpu?.info?.device,
+    webgpu?.info?.description,
+    wgpuAdapter?.name,
+    typeof wgpuAdapter?.vendor === 'string' ? wgpuAdapter.vendor : '',
+    wgpuAdapter?.architecture,
+    wgpuAdapter?.description,
+    wgpuAdapter?.driver,
+    wgpuAdapter?.driverInfo,
+  ]);
+
+  const fallbackFlag = Boolean(
+    webgpu?.isFallbackAdapter
+    || gpu?.isFallbackAdapter
+    || wgpuAdapter?.isFallbackAdapter,
+  );
+  const softwareFlag = Boolean(
+    renderer?.softwareFallback
+    || gpu?.softwareFallback,
+  );
+  const cpuDeviceType = String(wgpuAdapter?.deviceType ?? '').trim().toLowerCase() === 'cpu';
+
+  let reason = null;
+  if (fallbackFlag) reason = 'isFallbackAdapter';
+  else if (softwareFlag) reason = 'softwareFallback';
+  else if (cpuDeviceType) reason = 'cpuDeviceType';
+  else if (adapterLabel) reason = 'adapterName';
+
+  const isSoftware = reason !== null;
+  const effectiveTier = typeof gpu?.effectiveTier === 'string' ? gpu.effectiveTier : null;
+  const autoLowActive = isSoftware && (
+    Boolean(autoDowngraded)
+    || (qualityTier === 'auto' && effectiveTier === 'low')
+  );
+
+  let message = '';
+  if (isSoftware) {
+    const labelPart = adapterLabel ? `（${adapterLabel}）` : '';
+    message = autoLowActive
+      ? `当前使用 CPU 软渲染${labelPart}，已自动切至低画质，画面可能偏慢；可尝试开启浏览器硬件 WebGPU`
+      : `当前使用 CPU 软渲染${labelPart}，画面可能偏慢；可尝试开启浏览器硬件 WebGPU`;
+  }
+
+  return {
+    isSoftware,
+    adapterLabel,
+    reason,
+    effectiveTier,
+    autoLowActive,
+    message,
   };
 }

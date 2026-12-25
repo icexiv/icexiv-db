@@ -1192,6 +1192,174 @@ test('preview shell surfaces fatal WebGPU ShaderModule/RenderPipeline errors and
   await expect(shell.locator('[data-dbg-tab="logs"]')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('preview shell shows restrained dismissible CPU soft-render hint only on fallback adapters, auto-downgrades quality, and has 0px mobile overflow', async ({ page }) => {
+  await page.route('https://cdn.icexiv.top/assets/**', route => route.fulfill({ status: 404, body: '' }));
+  await page.route('**/model-sdk/icexiv-viewport.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `
+      if (!customElements.get('icexiv-viewport')) {
+        customElements.define('icexiv-viewport', class extends HTMLElement {
+          constructor() {
+            super();
+            this._frameOptions = {};
+            this._msaaSamples = 4;
+            this._renderSettingCalls = [];
+          }
+          get frameOptions() { return { ...this._frameOptions }; }
+          set frameOptions(v) { this._frameOptions = { ...v }; }
+          get msaaSamples() { return this._msaaSamples; }
+          set msaaSamples(v) { this._msaaSamples = v; }
+          async setMsaaSamples(v) { this._msaaSamples = v; }
+          async getRenderCapabilities() {
+            return {
+              version: 1,
+              settings: [
+                { id: 'msaa', label: '多重采样', type: 'enum', default: 4, runtimeSwitchable: true, values: [{ value: 1, label: '关闭' }, { value: 4, label: '4x MSAA' }] },
+                { id: 'taaEnabled', label: 'TAA', type: 'boolean', default: false, runtimeSwitchable: true },
+              ],
+            };
+          }
+          async getRenderSetting(id) { return id === 'msaa' ? this._msaaSamples : false; }
+          async setRenderSetting(id, value) {
+            this._renderSettingCalls.push({ id, value });
+            if (id === 'msaa') this._msaaSamples = value;
+          }
+          getCamera() { return { yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0] }; }
+          getSceneEnvironment() { return { background: { mode: 'studio', color: '#252c31' }, lighting: { yaw: 0, key: 1, ambient: 1 } }; }
+          async loadScene() {
+            window.__mockViewport = this;
+            window.__loadSceneSnapshot = {
+              frameOptions: { ...this._frameOptions },
+              msaaSamples: this._msaaSamples,
+            };
+            const detail = { selected: {}, warnings: [] };
+            this.dispatchEvent(new CustomEvent('scenechange', { detail }));
+            return detail;
+          }
+          async getDiagnostics() {
+            return {
+              loaded: true,
+              workerActive: true,
+              deviceLoss: null,
+              gpu: window.__mockDiagGpu ?? {
+                adapter: { name: 'NVIDIA GeForce RTX 4070', deviceType: 'DiscreteGpu', backend: 'Vulkan' },
+                effectiveTier: 'high',
+                msaaSamples: this._msaaSamples,
+                uncapturedErrors: [],
+              },
+              logs: [],
+            };
+          }
+        });
+      }
+      export {};
+    `,
+  }));
+  await page.route('**/model-sdk/icexiv-controls.js*', route => route.fulfill({
+    status: 200,
+    contentType: 'application/javascript',
+    body: `if (!customElements.get('icexiv-controls')) customElements.define('icexiv-controls', class extends HTMLElement {}); export {};`,
+  }));
+
+  // Case 1: Normal hardware GPU -> soft-render hint completely hidden, quality & MSAA untouched
+  await page.addInitScript(() => {
+    const mode = sessionStorage.getItem('__mockGpuMode') || 'hardware';
+    const adapter = mode === 'swiftshader'
+      ? {
+          isFallbackAdapter: true,
+          info: { vendor: 'google', architecture: 'swiftshader', device: '', description: 'SwiftShader Device (Subzero)' },
+          features: new Set(['texture-compression-bc']),
+        }
+      : {
+          isFallbackAdapter: false,
+          info: { vendor: 'nvidia', architecture: 'ampere', device: 'rtx-4070', description: 'NVIDIA GeForce RTX 4070' },
+          features: new Set(['texture-compression-bc']),
+        };
+    Object.defineProperty(navigator, 'gpu', {
+      configurable: true,
+      value: {
+        getPreferredCanvasFormat: () => 'bgra8unorm',
+        requestAdapter: async () => adapter,
+      },
+    });
+  });
+
+  await page.goto('items/708.html');
+  await page.evaluate(() => sessionStorage.setItem('__mockGpuMode', 'hardware'));
+  await page.reload();
+  await page.getByRole('button', { name: '查看 3D 模型' }).click();
+  const shell = page.locator('icexiv-preview-shell');
+  await expect(shell).toBeVisible();
+  await page.waitForFunction(() => Boolean(window.__loadSceneSnapshot));
+  await page.waitForTimeout(250);
+  await expect(shell.locator('.soft-render-hint')).toBeHidden();
+  const hwSnap = await page.evaluate(() => window.__loadSceneSnapshot);
+  expect(hwSnap.frameOptions.qualityTier).toBeUndefined();
+  expect(hwSnap.msaaSamples).toBe(4);
+
+  // Case 2: Simulated WebGPU software fallback (isFallbackAdapter=true + SwiftShader)
+  await page.evaluate(() => sessionStorage.setItem('__mockGpuMode', 'swiftshader'));
+  await page.reload();
+  await page.evaluate(() => {
+    window.__mockDiagGpu = {
+      adapter: { name: 'SwiftShader Device (Subzero)', deviceType: 'Cpu', backend: 'Vulkan' },
+      effectiveTier: 'low',
+      msaaSamples: 1,
+      uncapturedErrors: [],
+    };
+  });
+  await page.getByRole('button', { name: '查看 3D 模型' }).click();
+  await expect(shell).toBeVisible();
+  await page.waitForFunction(() => Boolean(window.__loadSceneSnapshot));
+
+  const swSnap = await page.evaluate(() => window.__loadSceneSnapshot);
+  expect(swSnap.frameOptions.qualityTier).toBe('low');
+  expect(swSnap.msaaSamples).toBe(1);
+
+  const hint = shell.locator('.soft-render-hint');
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText('CPU 软渲染（SwiftShader）');
+  await expect(hint).toContainText('已自动切至低画质');
+  await expect(hint).toContainText('硬件 WebGPU');
+
+  // Hint sits above stage without overlapping the 3D viewport stage
+  const overlap = await shell.evaluate(el => {
+    const sr = el.shadowRoot;
+    const h = sr.querySelector('.soft-render-hint').getBoundingClientRect();
+    const s = sr.querySelector('.stage').getBoundingClientRect();
+    return { hintBottom: h.bottom, stageTop: s.top, width: h.width };
+  });
+  expect(overlap.hintBottom).toBeLessThanOrEqual(overlap.stageTop + 1);
+
+  // Mobile 390x844: hint remains visible with 0px page & shell horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(hint).toBeVisible();
+  const mobLayout = await page.evaluate(() => {
+    const sh = document.querySelector('icexiv-preview-shell');
+    const hintEl = sh.shadowRoot.querySelector('.soft-render-hint');
+    return {
+      pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      hintOverflow: hintEl.scrollWidth - hintEl.clientWidth,
+      hintRight: hintEl.getBoundingClientRect().right,
+      vw: window.innerWidth,
+    };
+  });
+  expect(mobLayout.pageOverflow).toBeLessThanOrEqual(0);
+  expect(mobLayout.hintOverflow).toBeLessThanOrEqual(1);
+  expect(mobLayout.hintRight).toBeLessThanOrEqual(mobLayout.vw + 1);
+
+  // Restore desktop viewport, open env tab via hint action, test manual quality switch & dismiss
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await hint.getByRole('button', { name: '查看环境' }).click();
+  await expect(shell.locator('.debug-panel')).toBeVisible();
+  await expect(shell.locator('[data-dbg-tab="env"]')).toHaveAttribute('aria-selected', 'true');
+
+  // Dismiss hint cleanly
+  await hint.getByRole('button', { name: '关闭软渲染提示' }).click();
+  await expect(hint).toBeHidden();
+});
+
 test('preview shell shows staged initial loading progress before renderer loadprogress and hides on first frame', async ({ page }) => {
   await page.addInitScript(() => {
     if (!navigator.gpu) Object.defineProperty(navigator, 'gpu', { value: {} });
