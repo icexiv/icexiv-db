@@ -38,6 +38,7 @@ export default defineConfig({
   adapter: node({ mode: 'standalone' }),
   site: 'https://db.icexiv.top',
   base: '/',
+  prefetch: false,
   publicDir: './static',
   outDir: `./dist/${target}`,
   build: { format: 'preserve', inlineStylesheets: 'never' },

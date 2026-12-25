@@ -1,4 +1,5 @@
 ---
+import { ClientRouter } from 'astro:transitions';
 import Header from '../components/Header.astro';
 import { latestChangelog } from '../lib/changelog';
 import { items } from '../lib/data';
@@ -22,7 +23,9 @@ const canonical = new URL(path === 'index.html' ? '/' : `/${path}`, Astro.site);
     <link rel="icon" type="image/x-icon" href={siteUrl('favicon.ico')}/>
     <link rel="icon" type="image/png" sizes="32x32" href={siteUrl('favicon.png')}/>
     <link rel="apple-touch-icon" sizes="180x180" href={siteUrl('apple-touch-icon.png')}/>
-    <script is:inline>document.documentElement.classList.add('js');</script>
+    <script is:inline>if(!window.__icexivPopStateGuard){window.__icexivPopStateGuard={handler:null};window.addEventListener('popstate',function(ev){var h=window.__icexivPopStateGuard.handler;if(typeof h==='function')h(ev);});}</script>
+    <ClientRouter />
+    <script is:inline data-astro-rerun>document.documentElement.classList.add('js');</script>
     <slot name="head"/>
     <Fragment set:html={tracker}/>
   </head>
@@ -37,8 +40,10 @@ const canonical = new URL(path === 'index.html' ? '/' : `/${path}`, Astro.site);
         <Fragment set:html={registration}/>
       </footer>
     </div>
+    <div id="icexiv-viewport-park" transition:persist="icexiv-viewport-park" hidden aria-hidden="true"></div>
     {hasMedia && <script is:inline type="application/json" id="site-assets" set:html={JSON.stringify(media).replaceAll('<', '\\u003c')}/>}
     <script>
+      import '../client/router-history.js';
       import '../client/map-trigger.js';
     </script>
   </body>
