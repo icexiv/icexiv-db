@@ -104,16 +104,38 @@ test('wardrobe conflict matrix covers all combined armor slots 15-23, 2H/offhand
   assert.ok(mState.notices.some(n => n.includes('武僧拳套')), 'monk glove weapon warns about hands override');
   assert.equal(getLockedSlots(mState.state).hands?.softOverride, true);
 
-  // Facewear <-> head mutual exclusion
+  // Facewear <-> head mutual exclusion (default) + Phase 2 co-equip opt-in + dual ring slots
+  const {
+    DUAL_RING_SLOTS,
+    resolveRingTargetSlot,
+  } = await import('../src/client/preview-wardrobe.js');
   const glasses = makeGear(301, '幻象椭圆眼镜', 0, {kind: 'facewear', dyeCount: 0});
   let fState = createWardrobeState(head);
   const fRes = equipWardrobeItem(fState, glasses);
   assert.equal(fRes.state.slots.facewear.item.id, 301);
-  assert.equal(fRes.state.slots.head, undefined, 'facewear replaces head');
+  assert.equal(fRes.state.slots.head, undefined, 'facewear replaces head by default');
   assert.ok(fRes.notices.some(n => n.includes('面饰')));
   const hRes = equipWardrobeItem(fRes.state, head);
   assert.equal(hRes.state.slots.head.item.id, 1);
-  assert.equal(hRes.state.slots.facewear, undefined, 'head replaces facewear');
+  assert.equal(hRes.state.slots.facewear, undefined, 'head replaces facewear by default');
+
+  // Phase 2 opt-in: head + facewear co-equip when renderer supports independent facewear slot
+  const coRes = equipWardrobeItem(createWardrobeState(head), glasses, {allowHeadWithFacewear: true});
+  assert.equal(coRes.state.slots.head.item.id, 1);
+  assert.equal(coRes.state.slots.facewear.item.id, 301);
+  assert.equal(getLockedSlots(coRes.state, {allowHeadWithFacewear: true}).head, undefined);
+
+  // Phase 2 dual ring slot contract (rir / ril)
+  assert.deepEqual(DUAL_RING_SLOTS, ['rir', 'ril']);
+  const ringA = makeGear(311, '测试右戒', 12, {modelMain: '65580'});
+  const ringB = makeGear(312, '测试左戒', 12, {modelMain: '65581'});
+  let rState = createWardrobeState(body);
+  assert.equal(resolveRingTargetSlot(rState), 'rir');
+  rState = equipWardrobeItem(rState, ringA, {targetSlot: 'rir'}).state;
+  assert.equal(resolveRingTargetSlot(rState), 'ril');
+  rState = equipWardrobeItem(rState, ringB, {targetSlot: 'ril'}).state;
+  assert.equal(rState.slots.rir.item.id, 311);
+  assert.equal(rState.slots.ril.item.id, 312);
 
   // Per-slot dye, applyDyeToAllSlots, and plain-text recipe output
   const body1Dye = makeGear(401, '单染上衣', 4, {dyeCount: 1});

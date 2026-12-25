@@ -61,6 +61,15 @@ import {
 } from './preview-debug.js';
 
 import {formatPreviewLoading} from './preview-loading.js';
+import {
+  applyStainUpdate,
+  commitWardrobeDelta,
+  resolveStainTargetEntities,
+} from './preview-v07-hooks.js';
+import {
+  acquireSingletonViewport,
+  markSingletonDeviceLost,
+} from './viewport-singleton.js';
 
 export const RENDERER_RELEASE = 'v0.6.3';
 
@@ -2503,20 +2512,36 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
   let shell;
   let activeApi = null;
   let openingPromise = null;
+  let viewportHandle = null;
+  let activeTransport = null;
+  let closing = false;
 
   function close() {
-    if (document.fullscreenElement && shell?.shadowRoot?.contains(document.fullscreenElement)) {
-      document.exitFullscreen?.().catch(() => {});
+    if (closing) return;
+    closing = true;
+    try {
+      if (document.fullscreenElement && shell?.shadowRoot?.contains(document.fullscreenElement)) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+      session?.abort();
+      session = undefined;
+      if (activeTransport) {
+        try { activeTransport.target = null; } catch {}
+        activeTransport = null;
+      }
+      const handle = viewportHandle;
+      viewportHandle = null;
+      handle?.release?.();
+      activeApi = null;
+      openingPromise = null;
+      shell?.remove();
+      shell = undefined;
+      button.disabled = false;
+      button.hidden = false;
+      status.textContent = '';
+    } finally {
+      closing = false;
     }
-    session?.abort();
-    session = undefined;
-    activeApi = null;
-    openingPromise = null;
-    shell?.remove();
-    shell = undefined;
-    button.disabled = false;
-    button.hidden = false;
-    status.textContent = '';
   }
 
   async function open(openOpts = {}) {
@@ -3633,6 +3658,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       if (signal.aborted || !debugCtx.vp?.getDiagnostics) return;
       const diag = await debugCtx.vp.getDiagnostics({timeoutMs: 1200}).catch(() => null);
       if (signal.aborted || !diag) return;
+      if (diag.deviceLoss) markSingletonDeviceLost();
       const info = extractFatalWebGpuErrors(diag);
       syncGpuErrorBanner(info);
       syncSoftRenderState(diag);
@@ -3721,29 +3747,32 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
 
       setLoading('meta');
 
-      const vp = document.createElement('icexiv-viewport');
+      viewportHandle = await acquireSingletonViewport({stageEl, onRelease: close});
+      signal.throwIfAborted();
+      const vp = viewportHandle.viewport;
       const transport = document.createElement('icexiv-controls');
+      activeTransport = transport;
       transport.target = vp;
       transport.hidden = true;
-      stageEl.prepend(vp);
       footEl.append(transport);
       debugCtx.vp = vp;
 
-      vp.addEventListener('pointerdown', () => { hintEl.toggleAttribute('data-faded', true); }, {once: true});
+      vp.addEventListener('pointerdown', () => { hintEl.toggleAttribute('data-faded', true); }, {once: true, signal});
       vp.addEventListener('loadprogress', ({detail}) => {
         // Optional environment changes finish without a scenechange event.
         if (detail.phase !== 'environment') setLoading(detail.phase, detail.done, detail.total, detail.detail);
-      });
+      }, {signal});
       vp.addEventListener('error', ({detail}) => {
         const msg = detail?.message ?? String(detail);
+        if (/device\s*lost/i.test(msg)) markSingletonDeviceLost();
         debugCtx.error = msg;
         setLoading(null);
         showNotice(msg);
         scheduleWebGpuHealthCheck();
         if (debugOpen) refreshDebugViews();
-      });
-      vp.addEventListener('rendersettingchange', () => scheduleWebGpuHealthCheck());
-      vp.addEventListener('emptied', () => setLoading(null));
+      }, {signal});
+      vp.addEventListener('rendersettingchange', () => scheduleWebGpuHealthCheck(), {signal});
+      vp.addEventListener('emptied', () => setLoading(null), {signal});
 
       // Fetch item metadata & shared actor/stain tables in parallel
       const wearableCapable = isWearableKind(spec.kind);
@@ -5098,11 +5127,11 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       vp.addEventListener('camerachange', () => {
         syncSpaceCameraUi();
         if (debugOpen && activeDebugTab === 'model') renderDebugModelPane();
-      });
+      }, {signal});
       vp.addEventListener('environmentchange', () => {
         syncSpaceSceneUi();
         if (debugOpen && activeDebugTab === 'model') renderDebugModelPane();
-      });
+      }, {signal});
       syncSpaceSceneUi();
       syncSpaceCameraUi();
 
@@ -5318,7 +5347,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
                 wardrobeState = setSlotStain(wardrobeState, wardrobeState.activeSlot, ch, id).state;
               }
               renderInspector();
-              scheduleCommitScene({applyPreset: false});
+              const targets = resolveStainTargetEntities({mode: state.mode, spec, slotKey: wardrobeState?.activeSlot, wardrobe: null});
+              applyStainUpdate({
+                viewport: vp,
+                updates: targets.map(entityId => ({entityId, stainIds: [...state.stainIds]})),
+                scene: debugCtx.scene,
+                fallback: () => scheduleCommitScene({applyPreset: false}),
+              });
             },
           });
           inspModelPane.append(dyeSec);
@@ -5460,12 +5495,50 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         syncInspectorVisibility();
       }
 
-      function applyWardrobeUpdate(nextWardrobe, {notices = [], weaponChanged = false, immediate = false} = {}) {
+      function applyWardrobeUpdate(nextWardrobe, {notices = [], weaponChanged = false, immediate = false, stainOnlySlots = null} = {}) {
+        const prevWardrobe = wardrobeState;
         wardrobeState = nextWardrobe;
         syncWardrobeToSceneState({weaponChanged});
         renderModeSeg();
         renderInspector();
-        scheduleCommitScene({applyPreset: false, immediate});
+        const fallback = () => scheduleCommitScene({applyPreset: false, immediate});
+        if (Array.isArray(stainOnlySlots) && stainOnlySlots.length > 0 && hasRenderedOnce && state.mode === 'actor') {
+          const updates = [];
+          for (const sk of stainOnlySlots) {
+            const eq = wardrobeState?.slots?.[sk];
+            if (!eq) continue;
+            const entities = resolveStainTargetEntities({mode: state.mode, spec, slotKey: sk, wardrobe: wardrobeState});
+            for (const entityId of entities) updates.push({entityId, stainIds: [...(eq.stainIds ?? [0, 0])]});
+          }
+          applyStainUpdate({viewport: vp, updates, scene: debugCtx.scene, fallback});
+        } else {
+          commitWardrobeDelta({
+            viewport: vp,
+            prevWardrobe,
+            nextWardrobe,
+            mode: state.mode,
+            hasRenderedOnce,
+            weaponChanged,
+            scene: debugCtx.scene,
+            signal,
+            onHeadChanged: async () => {
+              if (!debugCtx.scene) return;
+              const entity = await visorTarget(debugCtx.scene, baseSource, signal);
+              if (signal.aborted) return;
+              visor.hidden = !entity;
+              if (entity) {
+                visor.dataset.entity = entity;
+                visor.setAttribute('aria-pressed', String(Boolean(state.visorEnabled)));
+              } else {
+                delete visor.dataset.entity;
+                state.visorEnabled = false;
+                visor.setAttribute('aria-pressed', 'false');
+              }
+              renderInspector();
+            },
+            fallback,
+          });
+        }
         if (notices.length > 0) showNotice(notices.join('；'), {reportable: false});
       }
 
@@ -5899,8 +5972,12 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           applyAllBtn.title = '将本槽染剂同步到所有带对应染色槽的已穿戴装备';
           applyAllBtn.onclick = () => {
             const res = applyDyeToAllSlots(wardrobeState, activeEq.stainIds ?? [0, 0]);
+            const dyedSlots = Object.entries(res.state.slots ?? {})
+              .filter(([, eq]) => Number(eq?.item?.dyeCount ?? 0) > 0)
+              .map(([k]) => k);
             applyWardrobeUpdate(res.state, {
               notices: res.updatedCount > 0 ? [`已同步染剂到 ${res.updatedCount} 件装备`] : [],
+              stainOnlySlots: dyedSlots,
             });
           };
           dyeTools.append(applyAllBtn);
@@ -5927,7 +6004,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             extraTools: dyeTools,
             onChange: (ch, stainId) => {
               const res = setSlotStain(wardrobeState, activeKey, ch, stainId);
-              applyWardrobeUpdate(res.state);
+              applyWardrobeUpdate(res.state, {stainOnlySlots: [activeKey]});
             },
           });
           inspWardrobePane.append(dyeSec);
@@ -5981,7 +6058,7 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         renderPoseHud();
         scheduleWebGpuHealthCheck();
         if (debugOpen) refreshDebugViews();
-      });
+      }, {signal});
 
       async function commitScene({applyPreset = false} = {}) {
         activeReq?.abort();

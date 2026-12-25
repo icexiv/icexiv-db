@@ -3189,3 +3189,144 @@ test('leve tarot plate applies damped 3D mouse tilt, resets on leave, and honors
 
   expect(errors).toEqual([]);
 });
+
+test('ClientRouter soft navigation preserves SPA epoch across catalog Back/Forward round trips', async ({ page }) => {
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+  await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+  await page.route('https://cdn.icexiv.top/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }));
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('items/index.html');
+  await expect(page.locator('#catalog-name')).toBeVisible();
+  await expect(page.locator('#next')).toBeEnabled();
+
+  await page.evaluate(() => { window.__spaEpoch = 'epoch-catalog-nav'; });
+
+  // 1) Intra-route pagination via pushAppState (page 1 -> page 2)
+  await page.locator('#next').click();
+  await expect(page).toHaveURL(/\/items\/index\.html\?.*page=2/);
+  await expect(page.locator('#catalog .item-grid a[href*="items/"]').first()).toBeVisible();
+
+  // 2) Cross-route soft navigation into item detail
+  const firstCard = page.locator('#catalog .item-grid a[href*="items/"]').first();
+  const targetHref = await firstCard.getAttribute('href');
+  const itemIdMatch = targetHref?.match(/items\/(\d+)\.html/);
+  expect(itemIdMatch).not.toBeNull();
+  const targetId = itemIdMatch[1];
+  await firstCard.click();
+  await expect(page).toHaveURL(new RegExp(`/items/${targetId}\\.html`));
+  expect(await page.evaluate(() => ({
+    epoch: window.__spaEpoch,
+    hasJs: document.documentElement.classList.contains('js'),
+  }))).toEqual({ epoch: 'epoch-catalog-nav', hasJs: true });
+
+  // 3) Cross-route Back -> returns to page 2 without full reload
+  await page.goBack();
+  await expect(page).toHaveURL(/\/items\/index\.html\?.*page=2/);
+  expect(await page.evaluate(() => window.__spaEpoch)).toBe('epoch-catalog-nav');
+
+  // 4) Intra-route Back -> handled in-place by router-history guard before ClientRouter (page 2 -> page 1)
+  await page.goBack();
+  await expect(page).toHaveURL(/\/items\/index\.html$/);
+  expect(await page.evaluate(() => window.__spaEpoch)).toBe('epoch-catalog-nav');
+
+  // 5) Intra-route Forward -> restores page 2 in-place
+  await page.goForward();
+  await expect(page).toHaveURL(/\/items\/index\.html\?.*page=2/);
+  expect(await page.evaluate(() => window.__spaEpoch)).toBe('epoch-catalog-nav');
+
+  // 6) Cross-route Forward -> soft-navigates back to detail page
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp(`/items/${targetId}\\.html`));
+  expect(await page.evaluate(() => window.__spaEpoch)).toBe('epoch-catalog-nav');
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('ClientRouter multi-route round trips keep map-dialog, Ctrl+K, ChangelogDialog healthy with zero listener leaks', async ({ page }) => {
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', err => pageErrors.push(err.message));
+  page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+  await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+  await page.route('https://cdn.icexiv.top/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.alloc(0) }));
+
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.goto('items/index.html');
+  await expect(page.locator('#catalog-name')).toBeVisible();
+  await page.evaluate(() => { window.__spaEpoch = 'epoch-multi-route'; });
+
+  // Perform 2 full multi-section soft-navigation loops via left rail
+  for (let round = 0; round < 2; round++) {
+    await page.locator('nav.primary-nav a[title="任务星图与目录"]').click();
+    await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+
+    await page.locator('nav.primary-nav a[title="理符图鉴"]').click();
+    await expect(page.locator('#leve-catalog')).toBeVisible();
+
+    await page.locator('nav.primary-nav a[title="NPC 图鉴"]').click();
+    await expect(page.locator('#npc-catalog')).toBeVisible();
+
+    await page.locator('nav.primary-nav a[title="情感动作图鉴"]').click();
+    await expect(page.locator('#emote-catalog')).toBeVisible();
+
+    await page.locator('nav.primary-nav a[title="物品图鉴"]').click();
+    await expect(page.locator('#catalog-name')).toBeVisible();
+  }
+
+  const domHealth = await page.evaluate(() => ({
+    epoch: window.__spaEpoch,
+    hasJs: document.documentElement.classList.contains('js'),
+    parkCount: document.querySelectorAll('#icexiv-viewport-park').length,
+    portraitTipCount: document.querySelectorAll('#portrait-tip').length,
+  }));
+  expect(domHealth.epoch).toBe('epoch-multi-route');
+  expect(domHealth.hasJs).toBe(true);
+  expect(domHealth.parkCount).toBe(1);
+  expect(domHealth.portraitTipCount).toBeLessThanOrEqual(1);
+
+  // Verify ChangelogDialog still opens & closes cleanly once after multiple swaps
+  const changelogTrigger = page.locator('[data-changelog-trigger]');
+  await expect(changelogTrigger).toBeVisible();
+  await changelogTrigger.click();
+  await expect(page.locator('#changelog-dialog')).toHaveJSProperty('open', true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#changelog-dialog')).toHaveJSProperty('open', false);
+
+  // Verify Ctrl+K lookup works after multiple swaps and soft-navigates to an NPC with map coordinates
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('#lookup-query')).toBeFocused();
+  await page.locator('#lookup-query').fill('1000100');
+  const npcResult = page.locator('#lookup-results a[href*="npcs/1000100.html"]').first();
+  await expect(npcResult).toBeVisible();
+  await npcResult.click();
+  await expect(page).toHaveURL(/\/npcs\/1000100\.html/);
+  expect(await page.evaluate(() => window.__spaEpoch)).toBe('epoch-multi-route');
+
+  // Open map-dialog, close, soft-navigate away and back, then reopen to verify re-attachment
+  const mapBtn = page.locator('.map-coord-btn').first();
+  await expect(mapBtn).toBeVisible();
+  await mapBtn.click();
+  await expect(page.locator('dialog.map-dialog')).toHaveJSProperty('open', true);
+  await expect(page.locator('dialog.map-dialog')).toHaveJSProperty('isConnected', true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.map-dialog')).toHaveJSProperty('open', false);
+
+  // Soft-nav to quests and back to verify cached map-dialog reattaches to the new document.body
+  await page.locator('nav.primary-nav a[title="任务星图与目录"]').click();
+  await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/npcs\/1000100\.html/);
+  await page.locator('.map-coord-btn').first().click();
+  await expect(page.locator('dialog.map-dialog')).toHaveJSProperty('open', true);
+  await expect(page.locator('dialog.map-dialog')).toHaveJSProperty('isConnected', true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.map-dialog')).toHaveJSProperty('open', false);
+
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});

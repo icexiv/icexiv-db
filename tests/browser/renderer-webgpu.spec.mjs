@@ -678,3 +678,192 @@ test.describe('real WebGPU wardrobe phase 1 gate', () => {
     await assertCleanGpu(shell, pageErrors, consoleErrors, '#44650 winter set');
   });
 });
+
+test.describe('singleton WebGPU cross-page soft navigation gate', () => {
+  test('Item A -> Quest Workspace park -> Item B -> NPC -> Emote reuses one WASM/WebGPU singleton across all stations', async ({ page }) => {
+    test.setTimeout(180000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const root = resolve(process.env.GAME_ASSETS_DIR || 'cdn/assets');
+    const useLocalAssets = existsSync(resolve(root, 'manifest.json'));
+    const shotsDir = process.env.SINGLETON_SHOTS_DIR || '';
+    if (shotsDir) mkdirSync(shotsDir, { recursive: true });
+
+    const pageErrors = [];
+    const consoleErrors = [];
+    let wasmInitCount = 0;
+    let station1WasmInitCount = 0;
+    page.on('pageerror', err => pageErrors.push(err?.message ?? String(err)));
+    page.on('console', msg => {
+      const text = msg.text();
+      if (msg.type() === 'error') consoleErrors.push(text);
+      if (text.includes('[icexiv-worker] init WASM:')) wasmInitCount++;
+    });
+
+    await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    if (useLocalAssets) {
+      await page.route('https://cdn.icexiv.top/assets/**', async route => {
+        const rawPath = new URL(route.request().url()).pathname;
+        const rel = rawPath.replace(/^\/assets/, '');
+        const headers = { 'Access-Control-Allow-Origin': '*' };
+        const file = resolve(root, '.' + rel);
+        if (!/^\/(manifest\.json|(?:icons|index|blobs)\/[a-z0-9./]+)$/.test(rel) || rel.includes('..') || !existsSync(file)) {
+          return route.fulfill({ status: 404, headers, body: 'missing asset' });
+        }
+        await route.fulfill({
+          path: file,
+          headers,
+          contentType: rel.endsWith('.json') ? 'application/json' : rel.endsWith('.webp') ? 'image/webp' : 'application/octet-stream',
+        });
+      });
+    }
+
+    const waitAndVerifyStation = async (label, buttonName, minNonBgRatio, { isFirst = false } = {}) => {
+      const launch = page.getByRole('button', { name: buttonName });
+      await expect(launch).toBeVisible();
+
+      if (isFirst) {
+        await page.evaluate(() => {
+          window.__stationReady = false;
+          const host = document.querySelector('#item-preview');
+          const observer = new MutationObserver(() => {
+            const shell = host?.querySelector('icexiv-preview-shell');
+            if (!shell?.shadowRoot) return;
+            observer.disconnect();
+            shell.shadowRoot.addEventListener('scenechange', e => {
+              if (e.target.localName === 'icexiv-viewport') window.__stationReady = true;
+            }, { once: true });
+          });
+          if (host) observer.observe(host, { childList: true });
+        });
+      } else {
+        await page.evaluate(() => {
+          window.__stationReady = false;
+          window.__vp0?.addEventListener('scenechange', () => { window.__stationReady = true; }, { once: true });
+        });
+      }
+
+      await launch.click();
+      await page.waitForFunction(() => window.__stationReady === true
+        || Boolean(document.querySelector('icexiv-preview-shell')?.shadowRoot?.querySelector('.notice:not([hidden]) .notice-text')?.textContent?.trim()),
+        undefined, { timeout: 65000 });
+      expect(await page.evaluate(() => window.__stationReady)).toBe(true);
+
+      await page.waitForTimeout(800);
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+      const shell = page.locator('icexiv-preview-shell');
+      await expect(shell.locator('.load-pill')).toBeHidden();
+      await expect(shell.locator('.gpu-error-banner')).toBeHidden();
+
+      const identity = await page.evaluate(first => {
+        const vp = document.querySelector('icexiv-preview-shell')?.shadowRoot?.querySelector('icexiv-viewport') ?? null;
+        if (first) window.__vp0 = vp;
+        return {
+          hasVp: Boolean(vp),
+          sameInstance: first ? Boolean(vp) : Object.is(window.__vp0, vp),
+          hidden: vp?.hidden ?? null,
+          epoch: window.__spaEpoch,
+        };
+      }, isFirst);
+      expect(identity.hasVp, `${label}: viewport exists`).toBe(true);
+      expect(identity.sameInstance, `${label}: Object.is(vp0, currentVp)`).toBe(true);
+      expect(identity.hidden, `${label}: viewport visible`).toBe(false);
+      expect(identity.epoch, `${label}: SPA epoch unchanged`).toBe('webgpu-singleton');
+
+      const canvas = shell.locator('icexiv-viewport canvas');
+      await expect(canvas).toBeVisible();
+      const stats = await analyzeViewport(canvas);
+      console.log(`[singleton-webgpu] ${label}`, { wasmInitCount, nonBgRatio: Number(stats.nonBgRatio.toFixed(4)), lumaSpan: stats.lumaSpan });
+      expect(stats.nonBgRatio, `${label}: nonBgRatio`).toBeGreaterThanOrEqual(minNonBgRatio);
+      expect(stats.lumaSpan, `${label}: lumaSpan`).toBeGreaterThan(24);
+
+      const diag = await shell.locator('icexiv-viewport').evaluate(vp => vp.getDiagnostics());
+      const viewportWasmInits = (diag.logs ?? []).filter(entry => String(entry?.message ?? '').includes('[icexiv-worker] init WASM:')).length;
+      expect(diag.deviceLoss, `${label}: deviceLoss`).toBeNull();
+      expect(diag.gpu?.uncapturedErrors ?? [], `${label}: uncapturedErrors`).toEqual([]);
+      expect(diag.panics ?? [], `${label}: panics`).toEqual([]);
+      expect(viewportWasmInits, `${label}: viewport worker init WASM strictly 1`).toBe(1);
+      if (isFirst) {
+        expect(wasmInitCount, `${label}: initial console WASM inits (probe + viewport worker)`).toBeLessThanOrEqual(2);
+        station1WasmInitCount = wasmInitCount;
+      } else {
+        expect(wasmInitCount, `${label}: zero additional WASM inits after Station 1`).toBe(station1WasmInitCount);
+      }
+      return { shell, stats, diag, viewportWasmInits };
+    };
+
+    const softNavViaLookup = async (queryText, hrefPart) => {
+      const input = page.locator('#lookup-query');
+      await input.click();
+      await input.fill(queryText);
+      const link = page.locator(`#lookup-results a[href*="${hrefPart}"]`).first();
+      await expect(link).toBeVisible({ timeout: 15000 });
+      await link.click();
+    };
+
+    // Station 1: Item A (#30690)
+    await page.goto('items/30690.html');
+    await page.evaluate(() => { window.__spaEpoch = 'webgpu-singleton'; });
+    await waitAndVerifyStation('Station 1 Item #30690', '查看 3D 模型', 0.03, { isFirst: true });
+
+    // Station 2: Soft-navigate to Quest Workspace -> viewport parks hidden + paused
+    await page.locator('nav.primary-nav a[title="任务星图与目录"]').click();
+    await expect(page).toHaveURL(/\/quests\/index\.html/);
+    await expect(page.locator('#quest-workspace')).toHaveAttribute('data-ready', 'true');
+    await page.waitForTimeout(500);
+    const parked = await page.evaluate(() => {
+      const vp = document.querySelector('#icexiv-viewport-park icexiv-viewport');
+      return {
+        epoch: window.__spaEpoch,
+        parkedInHost: Boolean(vp),
+        sameInstance: Object.is(window.__vp0, vp),
+        hidden: vp?.hidden ?? null,
+        paused: vp?.paused ?? null,
+        shellCount: document.querySelectorAll('icexiv-preview-shell').length,
+      };
+    });
+    console.log('[singleton-webgpu] Station 2 Quest Workspace park', { wasmInitCount, ...parked });
+    expect(parked).toEqual({
+      epoch: 'webgpu-singleton',
+      parkedInHost: true,
+      sameInstance: true,
+      hidden: true,
+      paused: true,
+      shellCount: 0,
+    });
+    expect(wasmInitCount).toBe(station1WasmInitCount);
+    if (shotsDir) {
+      await page.screenshot({ path: resolve(shotsDir, '01-parked-quest-workspace.png') });
+    }
+
+    // Station 3: Soft-navigate to Item B (#47470 兽牧手斧)
+    await softNavViaLookup('47470', 'items/47470.html');
+    await expect(page).toHaveURL(/\/items\/47470\.html/);
+    await expect(page.locator('h1')).toContainText('兽牧手斧');
+    await waitAndVerifyStation('Station 3 Item #47470', '查看 3D 模型', 0.015);
+
+    // Station 4: Soft-navigate to NPC (#1000100 缪恩)
+    await softNavViaLookup('1000100', 'npcs/1000100.html');
+    await expect(page).toHaveURL(/\/npcs\/1000100\.html/);
+    await expect(page.locator('h1')).toContainText('缪恩');
+    const npcStation = await waitAndVerifyStation('Station 4 NPC #1000100', '查看 3D 外观', 0.02);
+    if (shotsDir) {
+      const rawPng = await npcStation.shell.locator('icexiv-viewport').evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      writeFileSync(resolve(shotsDir, '02-reused-singleton-npc-1000100.png'), Buffer.from(rawPng));
+    }
+
+    // Station 5: Soft-navigate to Emote (#50 坐下)
+    await softNavViaLookup('/sit', 'emotes/50.html');
+    await expect(page).toHaveURL(/\/emotes\/50\.html/);
+    await expect(page.locator('h1')).toContainText('坐下');
+    await waitAndVerifyStation('Station 5 Emote #50', '查看动作', 0.015);
+
+    expect(wasmInitCount).toBe(station1WasmInitCount);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+});

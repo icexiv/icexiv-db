@@ -8,6 +8,8 @@ export const SLOT_KEYS = [
 
 export const ARMOR_SLOTS = ['head', 'body', 'hands', 'legs', 'feet'];
 export const ACCESSORY_SLOTS = ['ear', 'neck', 'wrist', 'ring', 'facewear'];
+// Reserved slot keys for Wardrobe Phase 2 dual-ring support (right/left ring).
+export const DUAL_RING_SLOTS = ['rir', 'ril'];
 export const PRIMARY_GRID_ROW1 = ['main', 'head', 'body', 'hands'];
 export const PRIMARY_GRID_ROW2 = ['off', 'legs', 'feet'];
 
@@ -23,6 +25,8 @@ export const SLOT_LABELS = {
   neck: '颈部',
   wrist: '腕部',
   ring: '戒指',
+  rir: '右戒',
+  ril: '左戒',
   facewear: '面饰',
 };
 
@@ -38,6 +42,8 @@ export const SLOT_SHORT_LABELS = {
   neck: '颈',
   wrist: '腕',
   ring: '指',
+  rir: '右戒',
+  ril: '左戒',
   facewear: '面饰',
 };
 
@@ -108,11 +114,25 @@ export function slotKeyForItem(item) {
   return NUMERIC_TO_SLOT_KEY[raw] ?? null;
 }
 
-export function occupiesSlotKeys(item) {
+export function occupiesSlotKeys(item, { allowHeadWithFacewear = false } = {}) {
   const raw = rawSlotForItem(item);
-  if (SLOT_OCCUPIES[raw]) return [...SLOT_OCCUPIES[raw]];
-  const key = NUMERIC_TO_SLOT_KEY[raw];
-  return key ? [key] : [];
+  const keys = SLOT_OCCUPIES[raw]
+    ? [...SLOT_OCCUPIES[raw]]
+    : (NUMERIC_TO_SLOT_KEY[raw] ? [NUMERIC_TO_SLOT_KEY[raw]] : []);
+  if (!allowHeadWithFacewear) return keys;
+  if (raw === 100) return ['facewear'];
+  return keys.filter(k => k !== 'facewear');
+}
+
+export function resolveRingTargetSlot(wardrobe, preferredSlot = null) {
+  if (preferredSlot === 'rir' || preferredSlot === 'ril' || preferredSlot === 'ring') {
+    return preferredSlot;
+  }
+  if (!wardrobe?.slots?.rir) return 'rir';
+  if (!wardrobe?.slots?.ril) return 'ril';
+  const active = wardrobe?.activeSlot;
+  if (active === 'rir' || active === 'ril') return active;
+  return 'rir';
 }
 
 export function isCombinedArmorItem(item) {
@@ -202,13 +222,13 @@ export function createWardrobeState(initialItem = null, options = {}) {
   };
 }
 
-export function getLockedSlots(wardrobe) {
+export function getLockedSlots(wardrobe, { allowHeadWithFacewear = false } = {}) {
   const locked = {};
   const slots = wardrobe?.slots ?? {};
   for (const [ownerKey, equipped] of Object.entries(slots)) {
     if (!equipped?.item) continue;
     const item = equipped.item;
-    const occ = occupiesSlotKeys(item);
+    const occ = occupiesSlotKeys(item, { allowHeadWithFacewear });
     for (const targetKey of occ) {
       if (targetKey === ownerKey) continue;
       if (ownerKey === 'head' && targetKey === 'facewear') {
@@ -252,17 +272,25 @@ export function getLockedSlots(wardrobe) {
 export function equipWardrobeItem(wardrobe, rawItem, options = {}) {
   const item = normalizeSpecToWearable(rawItem);
   if (!item) return {state: wardrobe, notices: []};
-  const targetKey = slotKeyForItem(item);
+  const allowHeadWithFacewear = Boolean(options.allowHeadWithFacewear);
+  const inferredKey = slotKeyForItem(item);
+  const targetKey = (inferredKey === 'ring' && (options.targetSlot === 'rir' || options.targetSlot === 'ril'))
+    ? options.targetSlot
+    : inferredKey;
   if (!targetKey) return {state: wardrobe, notices: []};
 
   const notices = [];
   const nextSlots = {...(wardrobe?.slots ?? {})};
-  const newOccupies = new Set(occupiesSlotKeys(item));
+  const newOccupies = new Set(occupiesSlotKeys(item, { allowHeadWithFacewear }));
+  if (targetKey === 'rir' || targetKey === 'ril') {
+    newOccupies.delete('ring');
+    newOccupies.add(targetKey);
+  }
 
   // Detect and clear conflicting slots (combined armor, 2H/offhand, facewear/head)
   for (const [existingKey, existing] of Object.entries(nextSlots)) {
     if (existingKey === targetKey || !existing?.item) continue;
-    const existingOccupies = occupiesSlotKeys(existing.item);
+    const existingOccupies = occupiesSlotKeys(existing.item, { allowHeadWithFacewear });
     const conflict = newOccupies.has(existingKey) || existingOccupies.includes(targetKey);
     if (!conflict) continue;
 
