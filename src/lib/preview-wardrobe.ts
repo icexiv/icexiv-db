@@ -85,7 +85,8 @@ export const SLOT_OCCUPIES: Record<number, number[]> = {
   21: [4, 7, 8],
   22: [3, 4],
   23: [4, 5],
-  100: [3],
+  24: [24],
+  100: [100],
 };
 
 const CORE_ARMOR_SLOTS = [3, 4, 5, 7, 8];
@@ -99,10 +100,11 @@ const MEMBER_SLOT_ORDER = new Map<number, number>([
   [10, 6],
   [11, 7],
   [12, 8],
-  [100, 9],
-  [1, 10],
-  [13, 11],
-  [2, 12],
+  [24, 9],
+  [100, 10],
+  [1, 11],
+  [13, 12],
+  [2, 13],
 ]);
 
 const MAX_SAME_MODEL_RETURNED = 24;
@@ -163,7 +165,7 @@ function canonicalSlotFor(kind: 'equipment' | 'weapon' | 'facewear', slot: numbe
 }
 
 function occupiesFor(kind: 'equipment' | 'weapon' | 'facewear', slot: number): number[] {
-  if (kind === 'facewear') return [3];
+  if (kind === 'facewear') return [100];
   return SLOT_OCCUPIES[slot] ? [...SLOT_OCCUPIES[slot]] : (slot > 0 ? [slot] : []);
 }
 

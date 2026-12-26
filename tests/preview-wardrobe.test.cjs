@@ -104,38 +104,50 @@ test('wardrobe conflict matrix covers all combined armor slots 15-23, 2H/offhand
   assert.ok(mState.notices.some(n => n.includes('武僧拳套')), 'monk glove weapon warns about hands override');
   assert.equal(getLockedSlots(mState.state).hands?.softOverride, true);
 
-  // Facewear <-> head mutual exclusion (default) + Phase 2 co-equip opt-in + dual ring slots
+  // Facewear + head coexist by default on v0.7.0; legacy mutual exclusion remains opt-in
   const {
+    ACCESSORY_SLOTS,
     DUAL_RING_SLOTS,
+    normalizeWardrobeState,
     resolveRingTargetSlot,
   } = await import('../src/client/preview-wardrobe.js');
+  assert.deepEqual(ACCESSORY_SLOTS, ['ear', 'neck', 'wrist', 'rir', 'ril', 'facewear']);
   const glasses = makeGear(301, '幻象椭圆眼镜', 0, {kind: 'facewear', dyeCount: 0});
-  let fState = createWardrobeState(head);
-  const fRes = equipWardrobeItem(fState, glasses);
+  const coRes = equipWardrobeItem(createWardrobeState(head), glasses);
+  assert.equal(coRes.state.slots.head.item.id, 1, 'head remains equipped alongside facewear');
+  assert.equal(coRes.state.slots.facewear.item.id, 301, 'facewear equips independently');
+  assert.equal(coRes.notices.length, 0);
+  assert.equal(getLockedSlots(coRes.state).head, undefined);
+  assert.equal(getLockedSlots(coRes.state).facewear, undefined);
+  const headAfterGlasses = equipWardrobeItem(createWardrobeState(glasses), head);
+  assert.equal(headAfterGlasses.state.slots.head.item.id, 1);
+  assert.equal(headAfterGlasses.state.slots.facewear.item.id, 301);
+
+  // Legacy opt-out: head <-> facewear mutual exclusion when allowHeadWithFacewear: false
+  const fRes = equipWardrobeItem(createWardrobeState(head), glasses, {allowHeadWithFacewear: false});
   assert.equal(fRes.state.slots.facewear.item.id, 301);
-  assert.equal(fRes.state.slots.head, undefined, 'facewear replaces head by default');
+  assert.equal(fRes.state.slots.head, undefined, 'facewear replaces head when allowHeadWithFacewear is false');
   assert.ok(fRes.notices.some(n => n.includes('面饰')));
-  const hRes = equipWardrobeItem(fRes.state, head);
+  const hRes = equipWardrobeItem(fRes.state, head, {allowHeadWithFacewear: false});
   assert.equal(hRes.state.slots.head.item.id, 1);
-  assert.equal(hRes.state.slots.facewear, undefined, 'head replaces facewear by default');
+  assert.equal(hRes.state.slots.facewear, undefined, 'head replaces facewear when allowHeadWithFacewear is false');
 
-  // Phase 2 opt-in: head + facewear co-equip when renderer supports independent facewear slot
-  const coRes = equipWardrobeItem(createWardrobeState(head), glasses, {allowHeadWithFacewear: true});
-  assert.equal(coRes.state.slots.head.item.id, 1);
-  assert.equal(coRes.state.slots.facewear.item.id, 301);
-  assert.equal(getLockedSlots(coRes.state, {allowHeadWithFacewear: true}).head, undefined);
-
-  // Phase 2 dual ring slot contract (rir / ril)
+  // Dual ring slots (rir / ril) + automatic second-ring placement + legacy 'ring' migration
   assert.deepEqual(DUAL_RING_SLOTS, ['rir', 'ril']);
   const ringA = makeGear(311, '测试右戒', 12, {modelMain: '65580'});
   const ringB = makeGear(312, '测试左戒', 12, {modelMain: '65581'});
   let rState = createWardrobeState(body);
   assert.equal(resolveRingTargetSlot(rState), 'rir');
-  rState = equipWardrobeItem(rState, ringA, {targetSlot: 'rir'}).state;
+  rState = equipWardrobeItem(rState, ringA).state;
+  assert.equal(rState.slots.rir.item.id, 311);
   assert.equal(resolveRingTargetSlot(rState), 'ril');
-  rState = equipWardrobeItem(rState, ringB, {targetSlot: 'ril'}).state;
+  rState = equipWardrobeItem(rState, ringB).state;
   assert.equal(rState.slots.rir.item.id, 311);
   assert.equal(rState.slots.ril.item.id, 312);
+  const migrated = normalizeWardrobeState({activeSlot: 'ring', slots: {ring: {item: ringA, stainIds: [0, 0]}}});
+  assert.equal(migrated.activeSlot, 'rir');
+  assert.equal(migrated.slots.rir.item.id, 311);
+  assert.equal(migrated.slots.ring, undefined);
 
   // Per-slot dye, applyDyeToAllSlots, and plain-text recipe output
   const body1Dye = makeGear(401, '单染上衣', 4, {dyeCount: 1});
@@ -190,20 +202,42 @@ test('buildPreviewScene compiles multi-slot independent dual dyes, graceful miss
     id: 12, name: '缺失腿甲', icon: 3, slot: 7, canonicalSlot: 7, occupies: [7], dyeCount: 2,
     preview: {kind: 'equipment', itemId: 12, slot: 7, modelMain: String(999 + (1 << 16)), dyeCount: 2},
   };
+  const glasses = {
+    id: 13, name: '椭圆眼镜', icon: 4, slot: 0, canonicalSlot: 100, occupies: [100], dyeCount: 0,
+    preview: {kind: 'facewear', itemId: 13, glasses: 1, model: String(5501 + (1 << 16)), style: 0},
+  };
+  const ringR = {
+    id: 14, name: '测试右戒', icon: 5, slot: 12, canonicalSlot: 12, occupies: [12], dyeCount: 0,
+    preview: {kind: 'equipment', itemId: 14, slot: 12, modelMain: String(1 + (1 << 16))},
+  };
+  const ringL = {
+    id: 15, name: '测试左戒', icon: 6, slot: 12, canonicalSlot: 12, occupies: [12], dyeCount: 0,
+    preview: {kind: 'equipment', itemId: 15, slot: 12, modelMain: String(2 + (1 << 16))},
+  };
 
   let wd = createWardrobeState(head);
   wd = equipWardrobeItem(wd, body).state;
   wd = equipWardrobeItem(wd, legs).state;
+  wd = equipWardrobeItem(wd, glasses).state;
+  wd = equipWardrobeItem(wd, ringR).state;
+  wd = equipWardrobeItem(wd, ringL).state;
   wd = setSlotStain(wd, 'head', 0, 11).state;
   wd = setSlotStain(wd, 'head', 1, 22).state;
   wd = setSlotStain(wd, 'body', 0, 33).state;
 
-  // Mock VFS source where e0671 & e0672 exist, but e0999 is missing for this race
+  // Mock VFS source where e0671, e0672, facewear e5501, and rings a0001 (_rir) / a0002 (_ril) exist,
+  // while e0999 is missing for this race.
   const present = new Set([
     'chara/equipment/e0671/e0671.imc',
     'chara/equipment/e0671/model/c1401e0671_met.mdl',
     'chara/equipment/e0672/e0672.imc',
     'chara/equipment/e0672/model/c1401e0672_top.mdl',
+    'chara/equipment/e5501/e5501.imc',
+    'chara/equipment/e5501/model/c0101e5501_met.mdl',
+    'chara/accessory/a0001/a0001.imc',
+    'chara/accessory/a0001/model/c0101a0001_rir.mdl',
+    'chara/accessory/a0002/a0002.imc',
+    'chara/accessory/a0002/model/c0101a0002_ril.mdl',
   ]);
   const source = {
     exists: async p => present.has(p),
@@ -218,16 +252,38 @@ test('buildPreviewScene compiles multi-slot independent dual dyes, graceful miss
   const headEnt = res.scene.entities.find(e => e.id === 'gear:head');
   const bodyEnt = res.scene.entities.find(e => e.id === 'gear:body');
   const legsEnt = res.scene.entities.find(e => e.id === 'gear:legs');
+  const fwEnt = res.scene.entities.find(e => e.id === 'gear:facewear');
+  const rirEnt = res.scene.entities.find(e => e.id === 'gear:rir');
+  const rilEnt = res.scene.entities.find(e => e.id === 'gear:ril');
 
   assert.ok(headEnt, 'head entity mounted');
   assert.ok(bodyEnt, 'body entity mounted');
   assert.equal(legsEnt, undefined, 'missing VFS legs gracefully skipped');
+  assert.ok(fwEnt, 'facewear entity mounted alongside head');
+  assert.equal(fwEnt.asset.equipSlotCategory, 100);
+  assert.equal(fwEnt.asset.slotVariant, 'facewear');
+  assert.ok(rirEnt, 'right ring entity mounted');
+  assert.equal(rirEnt.asset.equipSlotCategory, 12);
+  assert.equal(rirEnt.asset.slotVariant, 'rir');
+  assert.ok(rilEnt, 'left ring entity mounted when _ril.mdl is present');
+  assert.equal(rilEnt.asset.equipSlotCategory, 24);
+  assert.equal(rilEnt.asset.slotVariant, 'ril');
   assert.deepEqual(headEnt.asset.stainIds, [11, 22], 'head preserves independent dual dye');
   assert.deepEqual(bodyEnt.asset.stainIds, [33, 0], 'body preserves independent single dye');
   assert.equal(res.skippedSlots.length, 1);
   assert.equal(res.skippedSlots[0].slotKey, 'legs');
   assert.match(res.notice, /缺失腿甲/);
-  assert.equal(res.scene.attachments.filter(a => a.kind === 'wear').length, 2);
+  assert.equal(res.scene.attachments.filter(a => a.kind === 'wear').length, 5);
+
+  // When _ril.mdl is absent from VFS, buildPreviewScene gracefully skips ril without failing
+  present.delete('chara/accessory/a0002/model/c0101a0002_ril.mdl');
+  const noRilRes = await buildPreviewScene(
+    {kind: 'equipment', itemId: 11, slot: 4, modelMain: body.preview.modelMain, dyeCount: 1},
+    {mode: 'actor', race: '6', gender: 1, wardrobe: wd},
+    {actors, source},
+  );
+  assert.equal(noRilRes.scene.entities.find(e => e.id === 'gear:ril'), undefined);
+  assert.ok(noRilRes.skippedSlots.some(s => s.slotKey === 'ril'));
 });
 
 test('server wardrobe registry clusters #30690, #2900 gap-fill, #42773 weapon series, dual-dye sort, and giant bucket truncation', {

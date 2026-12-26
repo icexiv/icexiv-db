@@ -20,6 +20,7 @@ import {
   getLockedSlots,
   isWearableKind,
   normalizeSpecToWearable,
+  resolveRingTargetSlot,
   setSlotStain,
   slotKeyForItem,
   unequipWardrobeSlot,
@@ -31,6 +32,7 @@ import {
   availableGenders,
   buildPreviewScene,
   describeCapabilities,
+  equipmentAvailable,
   loadEmoteProgram,
   preferWearerTransport,
   usesActor,
@@ -63,15 +65,15 @@ import {
 import {formatPreviewLoading} from './preview-loading.js';
 import {
   applyStainUpdate,
+  buildStainUpdates,
   commitWardrobeDelta,
-  resolveStainTargetEntities,
 } from './preview-v07-hooks.js';
 import {
   acquireSingletonViewport,
   markSingletonDeviceLost,
 } from './viewport-singleton.js';
 
-export const RENDERER_RELEASE = 'v0.6.3';
+export const RENDERER_RELEASE = 'v0.7.0';
 
 export const BACKGROUND_PRESETS = [
   {id: 'studio', label: '默认深灰', mode: 'studio', color: '#252c31', swatch: '#252c31'},
@@ -1281,8 +1283,8 @@ button:disabled, select:disabled, input:disabled {
 }
 .wd-acc-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
 }
 .wd-slot {
   position: relative;
@@ -2656,6 +2658,12 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
       fileSnapshot: null,
       lastSnapshotKey: '',
       error: null,
+      incremental: {
+        stainHits: 0,
+        stainFallbacks: 0,
+        slotHits: 0,
+        slotFallbacks: 0,
+      },
       timings: {
         sdkImportMs: null,
         metaLoadMs: null,
@@ -5347,12 +5355,20 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
                 wardrobeState = setSlotStain(wardrobeState, wardrobeState.activeSlot, ch, id).state;
               }
               renderInspector();
-              const targets = resolveStainTargetEntities({mode: state.mode, spec, slotKey: wardrobeState?.activeSlot, wardrobe: null});
+              const updates = buildStainUpdates({
+                mode: state.mode,
+                slotKey: wardrobeState?.activeSlot,
+                wardrobe: null,
+                stainIds: state.stainIds,
+              });
               applyStainUpdate({
                 viewport: vp,
-                updates: targets.map(entityId => ({entityId, stainIds: [...state.stainIds]})),
+                updates,
                 scene: debugCtx.scene,
                 fallback: () => scheduleCommitScene({applyPreset: false}),
+              }).then(res => {
+                if (res?.incremental) debugCtx.incremental.stainHits++;
+                else debugCtx.incremental.stainFallbacks++;
               });
             },
           });
@@ -5501,33 +5517,49 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         syncWardrobeToSceneState({weaponChanged});
         renderModeSeg();
         renderInspector();
+        if (notices.length > 0) showNotice(notices.join('；'), {reportable: false});
         const fallback = () => scheduleCommitScene({applyPreset: false, immediate});
         if (Array.isArray(stainOnlySlots) && stainOnlySlots.length > 0 && hasRenderedOnce && state.mode === 'actor') {
           const updates = [];
           for (const sk of stainOnlySlots) {
             const eq = wardrobeState?.slots?.[sk];
             if (!eq) continue;
-            const entities = resolveStainTargetEntities({mode: state.mode, spec, slotKey: sk, wardrobe: wardrobeState});
-            for (const entityId of entities) updates.push({entityId, stainIds: [...(eq.stainIds ?? [0, 0])]});
+            updates.push(...buildStainUpdates({
+              mode: state.mode,
+              slotKey: sk,
+              wardrobe: wardrobeState,
+              stainIds: eq.stainIds ?? [0, 0],
+            }));
           }
-          applyStainUpdate({viewport: vp, updates, scene: debugCtx.scene, fallback});
-        } else {
-          commitWardrobeDelta({
-            viewport: vp,
-            prevWardrobe,
-            nextWardrobe,
-            mode: state.mode,
-            hasRenderedOnce,
-            weaponChanged,
-            scene: debugCtx.scene,
-            signal,
-            onHeadChanged: async () => {
-              if (!debugCtx.scene) return;
-              const entity = await visorTarget(debugCtx.scene, baseSource, signal);
-              if (signal.aborted) return;
-              visor.hidden = !entity;
-              if (entity) {
-                visor.dataset.entity = entity;
+          return applyStainUpdate({viewport: vp, updates, scene: debugCtx.scene, fallback}).then(res => {
+            if (res?.incremental) {
+              debugCtx.incremental.stainHits++;
+              console.log(`[icexiv-preview] hot-stain incremental=true slots=${stainOnlySlots.join(',')}`);
+            } else {
+              debugCtx.incremental.stainFallbacks++;
+            }
+            return res;
+          });
+        }
+        const actorKey = `${state.race}-${state.gender}`;
+        const clade = actors[actorKey]?.sklb?.split('/')[2];
+        const raceCode = Number(clade?.slice(1)) || (state.gender === 1 ? 201 : 101);
+        return commitWardrobeDelta({
+          viewport: vp,
+          prevWardrobe,
+          nextWardrobe,
+          mode: state.mode,
+          hasRenderedOnce,
+          weaponChanged,
+          scene: debugCtx.scene,
+          signal,
+          checkPieceAvailable: piece => equipmentAvailable(source, piece, raceCode, state.gender, signal),
+          onHeadChanged: async ({visorSupported} = {}) => {
+            if (signal.aborted) return;
+            if (typeof visorSupported === 'boolean') {
+              visor.hidden = !visorSupported;
+              if (visorSupported) {
+                visor.dataset.entity = 'wearer';
                 visor.setAttribute('aria-pressed', String(Boolean(state.visorEnabled)));
               } else {
                 delete visor.dataset.entity;
@@ -5535,11 +5567,35 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
                 visor.setAttribute('aria-pressed', 'false');
               }
               renderInspector();
-            },
-            fallback,
-          });
-        }
-        if (notices.length > 0) showNotice(notices.join('；'), {reportable: false});
+              return;
+            }
+            if (!debugCtx.scene) return;
+            const entity = await visorTarget(debugCtx.scene, baseSource, signal);
+            if (signal.aborted) return;
+            visor.hidden = !entity;
+            if (entity) {
+              visor.dataset.entity = entity;
+              visor.setAttribute('aria-pressed', String(Boolean(state.visorEnabled)));
+            } else {
+              delete visor.dataset.entity;
+              state.visorEnabled = false;
+              visor.setAttribute('aria-pressed', 'false');
+            }
+            renderInspector();
+          },
+          fallback,
+        }).then(res => {
+          if (res?.skippedMissingAsset) {
+            showNotice(`当前资产库暂无「${res.itemName}」模型，已跳过该部位渲染。`, {reportable: false});
+            console.log(`[icexiv-preview] hot-slot skipped-missing slot=${res.slotKey}->${res.sdkSlot ?? ''}`);
+          } else if (res?.incremental) {
+            debugCtx.incremental.slotHits++;
+            console.log(`[icexiv-preview] hot-slot incremental=true slot=${res.slotKey}->${res.sdkSlot ?? ''}`);
+          } else {
+            debugCtx.incremental.slotFallbacks++;
+          }
+          return res;
+        });
       }
 
       function renderWardrobeUi(buildDyePicker) {
@@ -5838,14 +5894,18 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
         }
 
         // Quick restore from set if this slot has a set member that's not currently worn
-        const setSlotMember = setMembers?.find(m => slotKeyForItem(m) === activeKey) ?? null;
+        const setSlotMember = setMembers?.find(m => {
+          const k = slotKeyForItem(m);
+          return k === activeKey || (k === 'rir' && activeKey === 'ril');
+        }) ?? null;
         if (setSlotMember && setSlotMember.id !== activeItem?.id) {
           const restoreBtn = document.createElement('button');
           restoreBtn.type = 'button';
           restoreBtn.className = 'wd-btn';
           restoreBtn.textContent = `穿回套装件：${setSlotMember.name}`;
           restoreBtn.onclick = () => {
-            const res = equipWardrobeItem(wardrobeState, setSlotMember, {preserveStain: false});
+            const targetSlot = (activeKey === 'rir' || activeKey === 'ril') ? activeKey : undefined;
+            const res = equipWardrobeItem(wardrobeState, setSlotMember, {preserveStain: false, targetSlot});
             applyWardrobeUpdate(res.state, {
               notices: res.notices,
               weaponChanged: activeKey === 'main' || activeKey === 'off',
@@ -5873,8 +5933,13 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
             btn.type = 'button';
             btn.className = 'wd-cand';
             btn.dataset.candId = String(cand.id);
+            const candSlot = slotKeyForItem(cand);
             const isEquipped = activeItem?.id === cand.id
-              || wardrobeState.slots[slotKeyForItem(cand)]?.item?.id === cand.id;
+              || (candSlot !== 'rir' && wardrobeState.slots[candSlot]?.item?.id === cand.id)
+              || (candSlot === 'rir'
+                && ((activeKey === 'rir' || activeKey === 'ril')
+                  ? wardrobeState.slots[activeKey]?.item?.id === cand.id
+                  : wardrobeState.slots.rir?.item?.id === cand.id));
             btn.setAttribute('aria-pressed', String(isEquipped));
             if (cand.icon) {
               const img = document.createElement('img');
@@ -5900,10 +5965,15 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
               btn.append(b);
             }
             btn.onclick = () => {
-              const targetSlot = slotKeyForItem(cand);
+              const candSlot = slotKeyForItem(cand);
+              const targetSlot = (candSlot === 'rir' && (activeKey === 'rir' || activeKey === 'ril'))
+                ? activeKey
+                : (candSlot === 'rir' ? resolveRingTargetSlot(wardrobeState) : undefined);
+              const effectiveSlot = targetSlot ?? candSlot;
               const isWeapon = cand.preview?.kind === 'weapon';
               const res = equipWardrobeItem(wardrobeState, cand, {
-                preserveStain: !isWeaponSeries && targetSlot === activeKey,
+                preserveStain: !isWeaponSeries && effectiveSlot === activeKey,
+                targetSlot,
               });
               applyWardrobeUpdate(res.state, {
                 notices: res.notices,
@@ -6164,21 +6234,32 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           return;
         }
         const wasStandalone = state.mode !== 'actor';
-        const res = equipWardrobeItem(wardrobeState, targetSpec, {preserveStain: false});
-        wardrobeState = res.state;
+        const targetSlot = slotKeyForItem(targetSpec) === 'rir'
+          ? resolveRingTargetSlot(wardrobeState)
+          : undefined;
+        const res = equipWardrobeItem(wardrobeState, targetSpec, {preserveStain: false, targetSlot});
         state.mode = 'actor';
         modeChoice = 'tryon';
         activeInspectorTab = 'wardrobe';
         poseMenuOpen = false;
+        syncCameraHud();
+        if (!wasStandalone && hasRenderedOnce) {
+          await applyWardrobeUpdate(res.state, {
+            notices: res.notices,
+            weaponChanged: targetSpec.preview?.kind === 'weapon',
+            immediate: true,
+          });
+          return;
+        }
+        wardrobeState = res.state;
         syncWardrobeToSceneState({weaponChanged: targetSpec.preview?.kind === 'weapon'});
         renderModeSeg();
-        syncCameraHud();
         renderInspector();
         if (res.notices.length) showNotice(res.notices.join('；'), {reportable: false});
         await scheduleCommitScene({applyPreset: wasStandalone, immediate: true});
       }
 
-      activeApi = {tryOnItem: tryOnExternalItem};
+      activeApi = {tryOnItem: tryOnExternalItem, getIncrementalStats: () => ({...debugCtx.incremental})};
 
       // Non-blocking prefetch of wardrobe metadata for mode bar & candidates
       if (canWardrobe && pageItemId > 0) {
@@ -6187,17 +6268,15 @@ export function mountPreview(host, spec, assets, root, {canReport = true} = {}) 
           rootWardrobeData = data;
           if (wardrobeState && data.current) {
             const key = slotKeyForItem(data.current);
-            if (key && wardrobeState.slots[key]?.item?.id === data.current.id) {
-              wardrobeState = {
-                ...wardrobeState,
-                slots: {
-                  ...wardrobeState.slots,
-                  [key]: {
-                    ...wardrobeState.slots[key],
-                    item: data.current,
-                  },
-                },
-              };
+            const candidateKeys = key === 'rir' ? ['rir', 'ril'] : (key ? [key] : []);
+            let nextSlots = null;
+            for (const ck of candidateKeys) {
+              if (wardrobeState.slots[ck]?.item?.id === data.current.id) {
+                nextSlots = {...(nextSlots ?? wardrobeState.slots), [ck]: {...wardrobeState.slots[ck], item: data.current}};
+              }
+            }
+            if (nextSlots) {
+              wardrobeState = {...wardrobeState, slots: nextSlots};
             }
           }
           renderModeSeg();

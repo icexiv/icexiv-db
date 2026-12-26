@@ -200,62 +200,105 @@ test('viewport-singleton uses native v0.7.0 keepAlive/park/resume and tolerates 
   mockManager.destroy();
 });
 
-test('preview-v07-hooks routes stain updates and single-slot armor swaps through v0.7.0 APIs with safe fallback', async () => {
+test('preview-v07-hooks routes stain updates and single-slot armor swaps through v0.7.0 canonical slot names with safe fallback', async () => {
   const {
+    WARDROBE_KEY_TO_SDK_SLOT,
+    resolveSdkEquipmentSlot,
     resolveStainTargetEntities,
+    buildStainUpdates,
     applyStainUpdate,
     detectSimpleSingleSlotArmorDelta,
     commitWardrobeDelta,
   } = await import(pathToFileURL(path.join(ROOT, 'src/client/preview-v07-hooks.js')).href);
 
-  // Target entity mapping (standalone, body, monk glove, paired weapon)
+  // Full slot key -> canonical SDK EquipmentSlotName mapping
+  const expectedMapping = {
+    head: 'met',
+    body: 'top',
+    hands: 'glv',
+    legs: 'dwn',
+    feet: 'sho',
+    ear: 'ear',
+    neck: 'nek',
+    wrist: 'wrs',
+    ring: 'rir',
+    rir: 'rir',
+    ril: 'ril',
+    facewear: 'facewear',
+  };
+  for (const [k, sdkSlot] of Object.entries(expectedMapping)) {
+    assert.equal(WARDROBE_KEY_TO_SDK_SLOT[k], sdkSlot);
+    assert.equal(resolveSdkEquipmentSlot(k), sdkSlot);
+    assert.equal(resolveSdkEquipmentSlot(sdkSlot), sdkSlot);
+  }
+  assert.equal(resolveSdkEquipmentSlot('main'), null);
+  assert.equal(resolveSdkEquipmentSlot('off'), null);
+
+  // Target entity mapping (standalone, body, rir, ril, monk glove, paired weapon)
   assert.deepEqual(resolveStainTargetEntities({mode: 'standalone', slotKey: 'body'}), ['item']);
   assert.deepEqual(resolveStainTargetEntities({mode: 'actor', slotKey: 'body', wardrobe: {slots: {}}}), ['gear:body']);
+  assert.deepEqual(resolveStainTargetEntities({mode: 'actor', slotKey: 'ril', wardrobe: {slots: {}}}), ['gear:ril']);
   assert.deepEqual(resolveStainTargetEntities({
     mode: 'actor',
     slotKey: 'main',
     wardrobe: {slots: {main: {item: {preview: {kind: 'weapon', modelMain: String(1601 + (1 << 16)), modelSub: String(8801 + (1 << 16))}}}}},
   }), ['gear:glv', 'item', 'item:sub']);
 
-  // 1) v0.6.3 fallback when setEquipmentStain is absent
+  // buildStainUpdates emits 3-arg actor+slot for worn gear and 2-arg entityId for weapons/standalone
+  assert.deepEqual(
+    buildStainUpdates({mode: 'actor', slotKey: 'head', wardrobe: {slots: {}}, stainIds: [5, 7]}),
+    [{actorId: 'wearer', slot: 'met', entityId: 'gear:head', stainIds: [5, 7]}],
+  );
+  assert.deepEqual(
+    buildStainUpdates({mode: 'actor', slotKey: 'ril', wardrobe: {slots: {}}, stainIds: [9, 0]}),
+    [{actorId: 'wearer', slot: 'ril', entityId: 'gear:ril', stainIds: [9, 0]}],
+  );
+  assert.deepEqual(
+    buildStainUpdates({mode: 'standalone', slotKey: 'body', wardrobe: null, stainIds: [1, 2]}),
+    [{entityId: 'item', stainIds: [1, 2]}],
+  );
+
+  // 1) Fallback when setEquipmentStain is absent
   let fallbackCalls = 0;
   const rFallback = await applyStainUpdate({
     viewport: {},
-    updates: [{entityId: 'gear:body', stainIds: [12, 0]}],
+    updates: [{actorId: 'wearer', slot: 'top', entityId: 'gear:body', stainIds: [12, 0]}],
     fallback: async () => { fallbackCalls++; },
   });
   assert.equal(rFallback.incremental, false);
   assert.equal(fallbackCalls, 1);
 
-  // 2) v0.7.0 single & batch stain incremental update also patches scene.entities
+  // 2) v0.7.0 3-arg (actor, slot, stains) & 2-arg (entity, stains) stain update patches scene.entities
   const stainCalls = [];
-  const batchCalls = [];
-  const scene = {entities: [{id: 'gear:body', asset: {stainIds: [0, 0]}}, {id: 'item:sub', asset: {stainIds: [0, 0]}}]};
+  const scene = {
+    entities: [
+      {id: 'wearer', asset: {kind: 'actor'}},
+      {id: 'gear:body', asset: {kind: 'equipment', equipSlotCategory: 4, stainIds: [0, 0]}},
+      {id: 'item:sub', asset: {kind: 'weapon', stainIds: [0, 0]}},
+    ],
+    attachments: [{kind: 'wear', parent: 'wearer', child: 'gear:body'}],
+  };
   const vp = {
-    setEquipmentStain: async (id, stains) => stainCalls.push([id, stains]),
-    setEquipmentStains: async list => batchCalls.push(list),
+    setEquipmentStain: async (...args) => stainCalls.push(args),
   };
   const rSingle = await applyStainUpdate({
     viewport: vp,
-    updates: [{entityId: 'gear:body', stainIds: [5, 7]}],
+    updates: [
+      {actorId: 'wearer', slot: 'top', entityId: 'gear:body', stainIds: [5, 7]},
+      {entityId: 'item:sub', stainIds: [3, 4]},
+    ],
     scene,
     fallback: async () => { fallbackCalls++; },
   });
   assert.equal(rSingle.incremental, true);
-  assert.deepEqual(stainCalls, [['gear:body', [5, 7]]]);
-  assert.deepEqual(scene.entities[0].asset.stainIds, [5, 7]);
+  assert.deepEqual(stainCalls, [
+    ['wearer', 'top', [5, 7]],
+    ['item:sub', [3, 4]],
+  ]);
+  assert.deepEqual(scene.entities[1].asset.stainIds, [5, 7]);
+  assert.deepEqual(scene.entities[2].asset.stainIds, [3, 4]);
 
-  const rBatch = await applyStainUpdate({
-    viewport: vp,
-    updates: [{entityId: 'gear:body', stainIds: [1, 2]}, {entityId: 'item:sub', stainIds: [3, 4]}],
-    scene,
-    fallback: async () => { fallbackCalls++; },
-  });
-  assert.equal(rBatch.incremental, true);
-  assert.equal(batchCalls.length, 1);
-  assert.deepEqual(scene.entities[1].asset.stainIds, [3, 4]);
-
-  // 3) commitWardrobeDelta: single-slot armor swap -> setActorEquipmentSlot + head visor callback
+  // 3) commitWardrobeDelta: single-slot armor swap maps 'head' -> 'met', patches scene, consumes visorSupported
   const makeItem = (id, slot, modelMain) => ({
     id,
     slot,
@@ -265,12 +308,16 @@ test('preview-v07-hooks routes stain updates and single-slot armor swaps through
   const nextW = {slots: {head: {item: makeItem(2, 3, '65573'), stainIds: [10, 0]}}};
   const delta = detectSimpleSingleSlotArmorDelta(prevW, nextW);
   assert.equal(delta?.slotKey, 'head');
+  assert.equal(delta?.sdkSlot, 'met');
   assert.equal(delta?.itemChanged, true);
 
   const slotCalls = [];
-  let headChangedCalls = 0;
+  const headEvents = [];
   const vpSlot = {
-    setActorEquipmentSlot: async (actor, slot, piece) => slotCalls.push({actor, slot, piece}),
+    setActorEquipmentSlot: async (actor, slot, piece) => {
+      slotCalls.push({actor, slot, piece});
+      return {entity: actor, slot: 3, visorSupported: true, residents: []};
+    },
   };
   const rSlot = await commitWardrobeDelta({
     viewport: vpSlot,
@@ -278,15 +325,78 @@ test('preview-v07-hooks routes stain updates and single-slot armor swaps through
     nextWardrobe: nextW,
     mode: 'actor',
     hasRenderedOnce: true,
-    onHeadChanged: async () => { headChangedCalls++; },
+    scene,
+    onHeadChanged: async info => { headEvents.push(info); },
     fallback: async () => { fallbackCalls++; },
   });
   assert.equal(rSlot.incremental, true);
   assert.equal(rSlot.slotKey, 'head');
+  assert.equal(rSlot.sdkSlot, 'met');
+  assert.equal(rSlot.visorSupported, true);
   assert.equal(slotCalls.length, 1);
   assert.equal(slotCalls[0].actor, 'wearer');
-  assert.equal(slotCalls[0].slot, 'head');
-  assert.equal(headChangedCalls, 1);
+  assert.equal(slotCalls[0].slot, 'met');
+  assert.equal(headEvents.length, 1);
+  assert.equal(headEvents[0].visorSupported, true);
+  assert.equal(scene.entities.find(e => e.id === 'gear:head')?.asset?.modelMain, '65573');
+  assert.ok(scene.attachments.some(a => a.kind === 'wear' && a.child === 'gear:head'));
+
+  // 3b) Hot-equipping independent facewear & left ring (ril) uses canonical SDK slot + slotVariant
+  const fwItem = {
+    id: 44259,
+    slot: 0,
+    canonicalSlot: 100,
+    preview: {kind: 'facewear', itemId: 44259, glasses: 1, model: '71037', style: 0},
+  };
+  const withFw = {slots: {...nextW.slots, facewear: {item: fwItem, stainIds: [0, 0]}}};
+  const rFw = await commitWardrobeDelta({
+    viewport: vpSlot,
+    prevWardrobe: nextW,
+    nextWardrobe: withFw,
+    mode: 'actor',
+    hasRenderedOnce: true,
+    scene,
+    fallback: async () => { fallbackCalls++; },
+  });
+  assert.equal(rFw.incremental, true);
+  assert.equal(rFw.sdkSlot, 'facewear');
+  assert.equal(slotCalls.at(-1).slot, 'facewear');
+  assert.equal(slotCalls.at(-1).piece.equipSlotCategory, 100);
+  assert.equal(slotCalls.at(-1).piece.slotVariant, 'facewear');
+  assert.equal(scene.entities.find(e => e.id === 'gear:facewear')?.asset?.equipSlotCategory, 100);
+
+  const leftRing = makeItem(51186, 12, '196729');
+  const withRil = {slots: {...withFw.slots, ril: {item: leftRing, stainIds: [0, 0]}}};
+  const rRil = await commitWardrobeDelta({
+    viewport: vpSlot,
+    prevWardrobe: withFw,
+    nextWardrobe: withRil,
+    mode: 'actor',
+    hasRenderedOnce: true,
+    scene,
+    fallback: async () => { fallbackCalls++; },
+  });
+  assert.equal(rRil.incremental, true);
+  assert.equal(rRil.sdkSlot, 'ril');
+  assert.equal(slotCalls.at(-1).slot, 'ril');
+  assert.equal(slotCalls.at(-1).piece.equipSlotCategory, 24);
+  assert.equal(slotCalls.at(-1).piece.slotVariant, 'ril');
+  assert.equal(scene.entities.find(e => e.id === 'gear:ril')?.asset?.equipSlotCategory, 24);
+
+  // 3c) Unequipping a slot removes it from scene.entities & attachments
+  const rUnequip = await commitWardrobeDelta({
+    viewport: vpSlot,
+    prevWardrobe: withRil,
+    nextWardrobe: withFw,
+    mode: 'actor',
+    hasRenderedOnce: true,
+    scene,
+    fallback: async () => { fallbackCalls++; },
+  });
+  assert.equal(rUnequip.incremental, true);
+  assert.equal(slotCalls.at(-1).slot, 'ril');
+  assert.equal(slotCalls.at(-1).piece, null);
+  assert.equal(scene.entities.find(e => e.id === 'gear:ril'), undefined);
 
   // 4) Combined armor (slot 15) must bypass incremental and fall back to full loadScene
   const comboW = {slots: {body: {item: makeItem(99, 15, '65600'), stainIds: [0, 0]}}};

@@ -398,12 +398,14 @@ test.describe('real WebGPU wardrobe phase 1 gate', () => {
     const swapStats = await analyzeViewport(canvas);
     expect(swapStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
 
-    // Per-slot dye on body only
+    // Per-slot dye on body only (v0.7.0 hot-stain updates in place without emitting scenechange)
+    const sceneCountBeforeDye = await page.evaluate(() => Number(document.body.dataset.sceneCount || '0'));
     const swatch = shell.locator('.swatch-grid .swatch:not(.original)').nth(2);
-    await waitNextScene(page, () => swatch.click());
+    await swatch.click();
+    await expect.poll(async () => (await analyzeViewport(canvas)).brightness, { timeout: 15000 }).not.toBe(swapStats.brightness);
     const dyedStats = await analyzeViewport(canvas);
     expect(dyedStats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
-    expect(dyedStats.brightness).not.toBe(swapStats.brightness);
+    expect(await page.evaluate(() => Number(document.body.dataset.sceneCount || '0'))).toBe(sceneCountBeforeDye);
 
     // Back camera preset
     await shell.locator('.cam-hud [data-preset="back"]').click();
@@ -780,6 +782,7 @@ test.describe('singleton WebGPU cross-page soft navigation gate', () => {
 
       const diag = await shell.locator('icexiv-viewport').evaluate(vp => vp.getDiagnostics());
       const viewportWasmInits = (diag.logs ?? []).filter(entry => String(entry?.message ?? '').includes('[icexiv-worker] init WASM:')).length;
+      expect(diag.keepAlive, `${label}: v0.7.0 native keepAlive`).toBe(true);
       expect(diag.deviceLoss, `${label}: deviceLoss`).toBeNull();
       expect(diag.gpu?.uncapturedErrors ?? [], `${label}: uncapturedErrors`).toEqual([]);
       expect(diag.panics ?? [], `${label}: panics`).toEqual([]);
@@ -863,6 +866,150 @@ test.describe('singleton WebGPU cross-page soft navigation gate', () => {
     await waitAndVerifyStation('Station 5 Emote #50', '查看动作', 0.015);
 
     expect(wasmInitCount).toBe(station1WasmInitCount);
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('v0.7.0 incremental hot-stain, single-slot hot-swap, head+facewear co-equip, and dual rings (rir+ril)', async ({ page }) => {
+    test.setTimeout(120000);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const root = resolve(process.env.GAME_ASSETS_DIR || 'cdn/assets');
+    const useLocalAssets = existsSync(resolve(root, 'manifest.json'));
+    const pageErrors = [];
+    const consoleErrors = [];
+    const hotLogs = [];
+    page.on('pageerror', err => pageErrors.push(err?.message ?? String(err)));
+    page.on('console', msg => {
+      const text = msg.text();
+      if (msg.type() === 'error') consoleErrors.push(text);
+      if (text.includes('[icexiv-preview] hot-')) hotLogs.push(text);
+    });
+
+    await page.route('**/_analytics/tracker.js', route => route.fulfill({ contentType: 'application/javascript', body: '' }));
+    if (useLocalAssets) {
+      await page.route('https://cdn.icexiv.top/assets/**', async route => {
+        const rawPath = new URL(route.request().url()).pathname;
+        const rel = rawPath.replace(/^\/assets/, '');
+        const headers = { 'Access-Control-Allow-Origin': '*' };
+        const file = resolve(root, '.' + rel);
+        if (!/^\/(manifest\.json|(?:icons|index|blobs)\/[a-z0-9./]+)$/.test(rel) || rel.includes('..') || !existsSync(file)) {
+          return route.fulfill({ status: 404, headers, body: 'missing asset' });
+        }
+        await route.fulfill({
+          path: file,
+          headers,
+          contentType: rel.endsWith('.json') ? 'application/json' : rel.endsWith('.webp') ? 'image/webp' : 'application/octet-stream',
+        });
+      });
+    }
+
+    await page.goto('items/30690.html');
+    await page.getByRole('button', { name: '查看 3D 模型' }).click();
+    const shell = page.locator('icexiv-preview-shell');
+    await expect(shell.locator('.mode-seg [data-mode="set"]')).toBeVisible({ timeout: 65000 });
+    await shell.locator('.mode-seg [data-mode="set"]').click();
+    await expect(shell.locator('.load-pill')).toBeHidden({ timeout: 65000 });
+    await page.waitForTimeout(600);
+
+    // Spy on viewport.loadScene, setEquipmentStain, and setActorEquipmentSlot
+    await shell.locator('icexiv-viewport').evaluate(vp => {
+      window.__v07Spy = { loadScene: 0, stain: [], slot: [] };
+      const origLoad = vp.loadScene.bind(vp);
+      vp.loadScene = (...args) => { window.__v07Spy.loadScene++; return origLoad(...args); };
+      const origStain = vp.setEquipmentStain.bind(vp);
+      vp.setEquipmentStain = (...args) => { window.__v07Spy.stain.push(args); return origStain(...args); };
+      const origSlot = vp.setActorEquipmentSlot.bind(vp);
+      vp.setActorEquipmentSlot = (e, s, p, opts) => {
+        window.__v07Spy.slot.push({ entity: e, slot: s, cat: p?.equipSlotCategory ?? null, variant: p?.slotVariant ?? null });
+        return origSlot(e, s, p, opts);
+      };
+    });
+
+    // 1) Hot-swap body to #30685 via setActorEquipmentSlot('wearer', 'top', ...) with 0 loadScene fallback
+    const variantBtn = shell.locator('.wd-cand[data-cand-id="30685"]');
+    await expect(variantBtn).toBeVisible();
+    await variantBtn.click();
+    await expect.poll(() => hotLogs.some(l => l.includes('hot-slot incremental=true slot=body->top')), { timeout: 20000 }).toBe(true);
+
+    // 2) Hot-stain body via setEquipmentStain('wearer', 'top', ...) with 0 loadScene fallback
+    await shell.locator('.swatch-grid .swatch:not(.original)').first().click();
+    await expect.poll(() => hotLogs.some(l => l.includes('hot-stain incremental=true slots=body')), { timeout: 15000 }).toBe(true);
+
+    // 3) Co-equip independent 7.0 facewear (#44260 金边墨镜) alongside helmet (#44650 冬季护耳帽)
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 44650 } }));
+    });
+    await expect.poll(() => hotLogs.some(l => l.includes('hot-slot incremental=true slot=head->met')), { timeout: 20000 }).toBe(true);
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 44260 } }));
+    });
+    await expect.poll(() => hotLogs.some(l => l.includes('hot-slot incremental=true slot=facewear->facewear')), { timeout: 20000 }).toBe(true);
+
+    // 4) Equip dual rings (#51186 -> rir, #50969 -> ril) incrementally (gracefully skipping _ril.mdl if not yet in VFS)
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 51186 } }));
+    });
+    await expect.poll(() => hotLogs.some(l => l.includes('hot-slot incremental=true slot=rir->rir')), { timeout: 20000 }).toBe(true);
+
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 50969 } }));
+    });
+    await expect.poll(
+      () => hotLogs.some(l => l.includes('slot=ril->ril')),
+      { timeout: 20000 },
+    ).toBe(true);
+
+    // Verify 0 loadScene fallbacks and 3x2 accessory grid + co-equipped state
+    const spy = await page.evaluate(() => window.__v07Spy);
+    expect(spy.loadScene, '0 full loadScene fallbacks during hot-swap & hot-stain').toBe(0);
+    expect(spy.stain.length).toBeGreaterThanOrEqual(1);
+    const rilWasRendered = hotLogs.some(l => l.includes('hot-slot incremental=true slot=ril->ril'));
+    expect(spy.slot.map(s => s.slot)).toEqual(
+      rilWasRendered ? ['top', 'met', 'facewear', 'rir', 'ril'] : ['top', 'met', 'facewear', 'rir'],
+    );
+
+    await expect(shell.locator('.wd-acc-row .wd-slot')).toHaveCount(6);
+    await expect(shell.locator('.wd-slot[data-slot="head"]')).toHaveAttribute('aria-label', /冬季护耳帽/);
+    await expect(shell.locator('.wd-slot[data-slot="facewear"]')).toHaveAttribute('aria-label', /金边墨镜/);
+    await expect(shell.locator('.wd-slot[data-slot="rir"]')).toHaveAttribute('aria-label', /改良型宫廷爱人咏咒指环/);
+    await expect(shell.locator('.wd-slot[data-slot="ril"]')).toHaveAttribute('aria-label', /前魔导咏咒指环/);
+
+    await page.waitForTimeout(500);
+    const canvas = shell.locator('icexiv-viewport canvas');
+    const stats = await analyzeViewport(canvas);
+    expect(stats.nonBgRatio).toBeGreaterThanOrEqual(0.03);
+    expect(stats.lumaSpan).toBeGreaterThan(24);
+
+    const v07ShotsDir = process.env.V070_SHOTS_DIR || '';
+    if (v07ShotsDir) {
+      mkdirSync(v07ShotsDir, { recursive: true });
+      await shell.screenshot({ path: resolve(v07ShotsDir, '01-desktop-3x2-head-facewear-dual-rings.png') });
+      await shell.locator('.cam-hud [data-preset="head"]').click();
+      await page.waitForTimeout(500);
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const headPng = await shell.locator('icexiv-viewport').evaluate(async vp => {
+        const blob = await vp.captureScreenshot({ type: 'image/png' });
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      writeFileSync(resolve(v07ShotsDir, '02-head-plus-facewear-closeup.png'), Buffer.from(headPng));
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(400);
+      await shell.screenshot({ path: resolve(v07ShotsDir, '03-mobile-390x844-wardrobe.png') });
+      const mobOverflow = await shell.evaluate(el => ({
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+        inspOverflow: el.shadowRoot.querySelector('aside.inspector').scrollWidth - el.shadowRoot.querySelector('aside.inspector').clientWidth,
+      }));
+      expect(mobOverflow.docOverflow).toBeLessThanOrEqual(0);
+      expect(mobOverflow.inspOverflow).toBeLessThanOrEqual(0);
+    }
+
+    const diag = await shell.locator('icexiv-viewport').evaluate(vp => vp.getDiagnostics());
+    expect(diag.keepAlive).toBe(true);
+    expect(diag.deviceLoss).toBeNull();
+    expect(diag.gpu?.uncapturedErrors ?? []).toEqual([]);
+    expect(diag.gpu?.panics ?? []).toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });

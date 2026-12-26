@@ -206,18 +206,18 @@ test.describe('without JavaScript', () => {
   test('changelog content and date navigation are available without JavaScript', async ({ page, baseURL }) => {
     await page.goto('index.html');
     const trigger = page.locator('.changelog-trigger');
-    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-25.html', baseURL).pathname);
-    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-25');
+    await expect(trigger).toHaveAttribute('href', new URL('updates/2026-12-26.html', baseURL).pathname);
+    await expect(page.locator('.changelog-trigger-date')).toHaveText('12-26');
     await trigger.click();
-    await expect(page).toHaveURL(new URL('updates/2026-12-25.html', baseURL).href);
-    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 25 日更新');
-    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-25');
+    await expect(page).toHaveURL(new URL('updates/2026-12-26.html', baseURL).href);
+    await expect(page.locator('.update-detail h1')).toHaveText('2026 年 12 月 26 日更新');
+    await expect(page.locator('.update-sidebar a[aria-current="page"]')).toHaveText('2026-12-26');
     const sidebarList = page.locator('.update-sidebar ol');
-    await expect(sidebarList.locator('a')).toHaveCount(21);
+    await expect(sidebarList.locator('a')).toHaveCount(22);
     expect(await sidebarList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.6.3）');
-    await expect(page.locator('.update-detail article')).toContainText('v0.6.3');
-    await expect(page.locator('.update-detail article')).toContainText('埃斯蒂尼安');
+    await expect(page.locator('.update-detail article h2').first()).toHaveText('3D 预览（渲染器 v0.7.0）');
+    await expect(page.locator('.update-detail article')).toContainText('v0.7.0');
+    await expect(page.locator('.update-detail article')).toContainText('左右双戒');
     await page.goto('updates/2026-12-05.html');
     await expect(page.locator('.update-detail article a[href$="/issues/2"]')).toHaveText('#2');
   });
@@ -231,12 +231,12 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   const dialog = page.getByRole('dialog', { name: '更新日志' });
   await expect(dialog).toBeVisible();
   const entries = dialog.locator('.changelog-dialog-entry');
-  await expect(entries).toHaveCount(21);
-  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-25');
-  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('埃斯蒂尼安');
-  await expect(entries.nth(10).locator('a[href$="/issues/2"]')).toHaveText('#2');
-  await expect(entries.nth(8).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
-  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-25.html', baseURL).pathname);
+  await expect(entries).toHaveCount(22);
+  await expect(entries.first().locator(':scope > time')).toHaveText('2026-12-26');
+  await expect(entries.first().locator('[data-changelog-preview]')).toContainText('v0.7.0');
+  await expect(entries.nth(11).locator('a[href$="/issues/2"]')).toHaveText('#2');
+  await expect(entries.nth(9).locator('[data-changelog-preview]')).toHaveClass(/is-truncated/);
+  await expect(entries.first().locator('.changelog-dialog-more')).toHaveAttribute('href', new URL('updates/2026-12-26.html', baseURL).pathname);
   const body = dialog.locator('.changelog-dialog-body');
   await expect(body).toHaveCSS('overflow-y', 'auto');
   expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
@@ -246,7 +246,7 @@ test('the header changelog dialog shows a scrollable list with truncated preview
   await expect(dialog).toBeHidden();
   await trigger.click();
   await entries.first().locator('.changelog-dialog-more').click();
-  await expect(page).toHaveURL(new URL('updates/2026-12-25.html', baseURL).href);
+  await expect(page).toHaveURL(new URL('updates/2026-12-26.html', baseURL).href);
 });
 
 test('a filtered catalog round trip preserves the query and the deployment base', async ({ page, baseURL }) => {
@@ -2558,6 +2558,8 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
     window.__wardrobeScenes = [];
     window.__wardrobeCamera = { yaw: 0.35, pitch: 0.1, roll: 0, zoom: 1, pan: [0, 0] };
     window.__wardrobeShots = [];
+    window.__wardrobeSlotCalls = [];
+    window.__wardrobeStainCalls = [];
   });
   await page.route('https://cdn.icexiv.top/assets/**', route => route.fulfill({ status: 404, body: '' }));
   await page.route('**/model-sdk/icexiv-viewport.js*', route => route.fulfill({
@@ -2566,6 +2568,9 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
     body: `
       if (!customElements.get('icexiv-viewport')) {
         customElements.define('icexiv-viewport', class extends HTMLElement {
+          keepAlive = false;
+          async park() { return { parked: true, releasedTransientBytes: 0, offscreenPeakBytes: 0 }; }
+          async resume() { return { parked: false }; }
           async getRenderCapabilities() { return { version: 1, settings: [] }; }
           async getRenderSetting() { return null; }
           async setRenderSetting() {}
@@ -2584,6 +2589,16 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
             window.__wardrobeShots.push(opts);
             return new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
           }
+          async setEquipmentStain(...args) {
+            window.__wardrobeStainCalls.push(args);
+            return { updated: true, entity: args[0], slot: args.length === 3 ? args[1] : null, stainIds: args.at(-1) };
+          }
+          async setActorEquipmentSlot(entity, slot, piece) {
+            window.__wardrobeSlotCalls.push({ entity, slot, piece });
+            const detail = { selected: {}, warnings: [] };
+            this.dispatchEvent(new CustomEvent('scenechange', { detail }));
+            return { entity, slot, visorSupported: slot === 'met', residents: [] };
+          }
           async loadScene(scene) {
             window.__wardrobeScenes.push(scene);
             const detail = { selected: {}, warnings: [] };
@@ -2591,7 +2606,7 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
             return detail;
           }
           async getDiagnostics() {
-            return { loaded: true, workerActive: true, deviceLoss: null, gpu: { uncapturedErrors: [] }, logs: [] };
+            return { loaded: true, workerActive: true, keepAlive: this.keepAlive, deviceLoss: null, gpu: { uncapturedErrors: [] }, logs: [] };
           }
         });
       }
@@ -2626,6 +2641,12 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
       'chara/equipment/e0671/model/c1401e0671_sho.mdl': dummySha,
       'chara/equipment/e0672/e0672.imc': dummySha,
       'chara/equipment/e0672/model/c1401e0672_top.mdl': dummySha,
+      'chara/equipment/e5501/e5501.imc': dummySha,
+      'chara/equipment/e5501/model/c0101e5501_met.mdl': dummySha,
+      'chara/accessory/a0121/a0121.imc': dummySha,
+      'chara/accessory/a0121/model/c0101a0121_rir.mdl': dummySha,
+      'chara/accessory/a0186/a0186.imc': dummySha,
+      'chara/accessory/a0186/model/c0101a0186_ril.mdl': dummySha,
     },
   });
   const leafBuf = Buffer.from(leafJson, 'utf8');
@@ -2672,20 +2693,68 @@ test('wardrobe phase 1: API, set try-on, same-model swap, per-slot dye, back cam
   await expect(shell.locator('.wd-slot[data-slot="body"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(shell.locator('.wd-slot[data-slot="head"]')).toHaveAttribute('aria-label', /寄叶五三式强袭/);
 
-  // Same-model color variant (#30685) appears and swaps in-place
+  // Same-model color variant (#30685) swaps via incremental setActorEquipmentSlot('wearer', 'top', ...) with 0 full loadScene fallback
+  const scenesBeforeSwap = await page.evaluate(() => window.__wardrobeScenes.length);
   const variantBtn = shell.locator('.wd-cand[data-cand-id="30685"]');
   await expect(variantBtn).toBeVisible();
   await variantBtn.click();
   await expect(shell.locator('.wd-active-name')).toHaveText('寄叶五三式制敌军装');
+  expect(await page.evaluate(() => window.__wardrobeScenes.length)).toBe(scenesBeforeSwap);
+  const slotCallsAfterSwap = await page.evaluate(() => window.__wardrobeSlotCalls);
+  expect(slotCallsAfterSwap.at(-1)).toMatchObject({ entity: 'wearer', slot: 'top' });
 
-  // Per-slot dye on body, then verify head stays independent, then apply to all
+  // Accessory panel expands to 3x2 grid (6 slots: ear, neck, wrist, rir, ril, facewear)
+  await shell.locator('[data-wardrobe-action="toggle-acc"]').click();
+  const accSlots = shell.locator('.wd-acc-row .wd-slot');
+  await expect(accSlots).toHaveCount(6);
+  expect(await accSlots.evaluateAll(els => els.map(e => e.dataset.slot))).toEqual(['ear', 'neck', 'wrist', 'rir', 'ril', 'facewear']);
+  const accCols = await shell.locator('.wd-acc-row').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  expect(accCols).toBe(3);
+
+  // Per-slot dye on body hits incremental setEquipmentStain('wearer', 'top', ...) with 0 full loadScene fallback
   const firstSwatch = shell.locator('.swatch-grid .swatch:not(.original)').first();
   await expect(firstSwatch).toBeVisible();
   await firstSwatch.click();
   await expect(shell.locator('.wd-slot[data-slot="body"] .wd-slot-dot')).toHaveCount(1);
   await expect(shell.locator('.wd-slot[data-slot="head"] .wd-slot-dot')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__wardrobeScenes.length)).toBe(scenesBeforeSwap);
+  expect(await page.evaluate(() => window.__wardrobeStainCalls.at(-1)?.slice(0, 2))).toEqual(['wearer', 'top']);
   await shell.locator('[data-wardrobe-action="dye-all"]').click();
   await expect(shell.locator('.wd-slot[data-slot="head"] .wd-slot-dot')).toHaveCount(1);
+  expect(await page.evaluate(() => window.__wardrobeScenes.length)).toBe(scenesBeforeSwap);
+
+  // Independent 7.0 facewear coexists with head, and two rings fill rir + ril incrementally
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 44259 } }));
+  });
+  await expect(shell.locator('.wd-slot[data-slot="facewear"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(shell.locator('.wd-slot[data-slot="head"]')).toHaveAttribute('aria-label', /寄叶五三式强袭/);
+  expect(await page.evaluate(() => window.__wardrobeSlotCalls.at(-1))).toMatchObject({
+    entity: 'wearer',
+    slot: 'facewear',
+    piece: { equipSlotCategory: 100, slotVariant: 'facewear' },
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 51186 } }));
+  });
+  await expect(shell.locator('.wd-slot[data-slot="rir"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.__wardrobeSlotCalls.at(-1))).toMatchObject({
+    entity: 'wearer',
+    slot: 'rir',
+    piece: { equipSlotCategory: 12, slotVariant: 'rir' },
+  });
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('icexiv:try-on-item', { detail: { itemId: 50969 } }));
+  });
+  await expect(shell.locator('.wd-slot[data-slot="ril"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(shell.locator('.wd-slot[data-slot="rir"]')).toHaveAttribute('aria-label', /指环/);
+  expect(await page.evaluate(() => window.__wardrobeSlotCalls.at(-1))).toMatchObject({
+    entity: 'wearer',
+    slot: 'ril',
+    piece: { equipSlotCategory: 24, slotVariant: 'ril' },
+  });
+  expect(await page.evaluate(() => window.__wardrobeScenes.length)).toBe(scenesBeforeSwap);
+  await shell.locator('.wd-slot[data-slot="body"]').click();
 
   // Back camera preset + keyboard shortcut '4' & 'R'
   await shell.locator('.cam-hud [data-preset="back"]').click();

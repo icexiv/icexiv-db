@@ -14,7 +14,7 @@ import {
   resolveWeaponStyle,
   resolveWeaponTag,
 } from './game-tables.js';
-import {equipmentPiece, equipmentMdlPath} from './equipment-model.js';
+import {equipmentPiece, equipmentMdlPath, isAccessorySlotCategory} from './equipment-model.js';
 
 export const RACES = [
   ['1', '中原之民'], ['1h', '高地之民'], ['2', '精灵族'], ['3', '拉拉菲尔族'],
@@ -241,7 +241,7 @@ function pad4(n) {
 
 function equipmentImcPath(piece) {
   const id = pad4(Number(BigInt(piece.modelMain) & 65535n));
-  const acc = piece.equipSlotCategory >= 9 && piece.equipSlotCategory <= 12;
+  const acc = isAccessorySlotCategory(piece.equipSlotCategory);
   return acc ? `chara/accessory/a${id}/a${id}.imc` : `chara/equipment/e${id}/e${id}.imc`;
 }
 
@@ -255,7 +255,7 @@ function raceFallbackCodes(raceCode, gender) {
   return [...new Set(chain)];
 }
 
-async function equipmentAvailable(source, piece, raceCode, gender, signal) {
+export async function equipmentAvailable(source, piece, raceCode, gender, signal) {
   if (!source?.exists) return true;
   if (!(await source.exists(equipmentImcPath(piece), {signal}))) return false;
   for (const rc of raceFallbackCodes(raceCode, gender)) {
@@ -661,7 +661,7 @@ async function buildNpcScene(spec, state, {actors = {}, source, signal} = {}) {
       entities.push({id, asset: {kind: 'equipment', ...piece}});
       attachments.push({kind: 'wear', parent: 'wearer', child: id});
     } else {
-      const prefix = piece.equipSlotCategory >= 9 && piece.equipSlotCategory <= 12 ? 'a' : 'e';
+      const prefix = isAccessorySlotCategory(piece.equipSlotCategory) ? 'a' : 'e';
       missingParts.push(`${rawPiece.label || '装备'} ${prefix}${pad4(modelId)}`);
     }
   }
@@ -737,7 +737,10 @@ export async function preferWearerTransport(viewport, controls) {
 // Wear attachments are compiled into the actor's render instance.
 export function previewHelmet(scene) {
   const helmet = scene.entities.find(({id, asset}) =>
-    id !== 'gear:facewear' && asset?.kind === 'equipment' && asset.equipSlotCategory === 3);
+    id !== 'gear:facewear'
+    && asset?.kind === 'equipment'
+    && asset.equipSlotCategory === 3
+    && asset.slotVariant !== 'facewear');
   if (!helmet) return null;
   const owner = scene.attachments?.find(a => a.kind === 'wear' && a.child === helmet.id);
   return {entity: owner?.parent ?? helmet.id, setId: Number(BigInt(helmet.asset.modelMain) & 65535n)};
@@ -859,7 +862,7 @@ async function buildModelScene(spec, state, {actors = {}, mountMeta = null, acti
         entities: [{id: 'wearer', asset: actorAsset}, ...gear],
         attachments: gear.map(({id}) => ({kind: 'wear', parent: 'wearer', child: id})),
       },
-      recommendedPreset: !outfit && [3, 9, 10].includes(gear[0].asset.equipSlotCategory) ? 'head' : 'full',
+      recommendedPreset: !outfit && [3, 9, 10, 100].includes(gear[0].asset.equipSlotCategory) ? 'head' : 'full',
       poseContext: {
         kind: 'actor-stowed',
         clade,
@@ -1059,7 +1062,7 @@ async function buildModelScene(spec, state, {actors = {}, mountMeta = null, acti
   throw Error(`不支持的预览模式：${spec.kind} (${mode})`);
 }
 
-const WARDROBE_GEAR_ORDER = ['head', 'body', 'hands', 'legs', 'feet', 'ear', 'neck', 'wrist', 'ring', 'facewear'];
+const WARDROBE_GEAR_ORDER = ['head', 'body', 'hands', 'legs', 'feet', 'ear', 'neck', 'wrist', 'rir', 'ril', 'facewear'];
 
 async function buildWardrobeScene(state, {baseActor, clade, gender, source, signal}) {
   const slots = state.wardrobe?.slots ?? {};
@@ -1085,9 +1088,10 @@ async function buildWardrobeScene(state, {baseActor, clade, gender, source, sign
   const mountedGear = [];
   for (const slotKey of WARDROBE_GEAR_ORDER) {
     if (slotKey === 'hands' && monkGlove) continue;
-    const equipped = slots[slotKey];
+    const equipped = slots[slotKey] ?? (slotKey === 'rir' ? slots.ring : null);
     if (!equipped?.item?.preview) continue;
-    const piece = equipmentPiece(equipped.item.preview, equipped.stainIds ?? [0, 0]);
+    const slotVariant = (slotKey === 'rir' || slotKey === 'ril' || slotKey === 'facewear') ? slotKey : undefined;
+    const piece = equipmentPiece(equipped.item.preview, equipped.stainIds ?? [0, 0], {slotVariant});
     const available = await equipmentAvailable(source, piece, raceCode, gender, signal);
     if (!available) {
       skippedSlots.push({slotKey, item: equipped.item});
@@ -1233,7 +1237,7 @@ async function buildWardrobeScene(state, {baseActor, clade, gender, source, sign
 
   const singleHeadLike = !hasMainWeapon && !hasOffWeapon
     && mountedGear.length === 1
-    && [3, 9, 10].includes(mountedGear[0].piece.equipSlotCategory);
+    && [3, 9, 10, 100].includes(mountedGear[0].piece.equipSlotCategory);
 
   return {
     scene: {

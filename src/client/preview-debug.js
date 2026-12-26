@@ -73,7 +73,7 @@ const EQUIP_SLOT_LABELS = {
   9: '耳饰 (9 · ear)',
   10: '颈饰 (10 · nek)',
   11: '腕饰 (11 · wrs)',
-  12: '戒指 (12 · rir)',
+  12: '右戒 / 戒指 (12 · rir)',
   13: '双手武器 (13)',
   15: '头身连体 (15 · top)',
   16: '身手腿脚连体 (16 · top)',
@@ -84,6 +84,8 @@ const EQUIP_SLOT_LABELS = {
   21: '身腿脚连体 (21 · top)',
   22: '身手腿连体 (22 · top)',
   23: '头身手腿脚 (23 · top)',
+  24: '左戒 (24 · ril)',
+  100: '面部配饰 (100 · facewear)',
 };
 
 export const KEY_WEBGPU_FEATURES = [
